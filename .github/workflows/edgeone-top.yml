@@ -1,0 +1,23 @@
+name: "EdgeOne top usage"
+
+# 手动，只读：EdgeOne 近 24 小时请求前几名（URL／域名／状态码／浏览器／设备／国家），定位云函数用量大头。结果在日志。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  top:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m pip install --user tencentcloud-sdk-python-teo -q
+      - name: Top
+        env:
+          TENCENT_SECRET_ID: ${{ secrets.TENCENT_SECRET_ID }}
+          TENCENT_SECRET_KEY: ${{ secrets.TENCENT_SECRET_KEY }}
+          EDGEONE_ZONE_ID: ${{ secrets.EDGEONE_ZONE_ID }}
+          EDGEONE_DATA_ZONE_ID: ${{ secrets.EDGEONE_DATA_ZONE_ID }}
+        run: python3 ops/edgeone_top.py
