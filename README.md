@@ -4,7 +4,7 @@
 
 本仓库是开源古籍项目官网的源码。Next.js 16（App Router）全栈部署在腾讯云 EdgeOne Pages：静态页 + `/item/<id>` 云函数服务端渲染 + 边缘函数；
 索引数据不在站点里，由 CI 打包后走独立 CDN `data.openguji.com`（新加坡 COS；旧域名 data.kaiyuanguji.com 回源同一个桶，继续可用）；
-搜索走上海搜索机（L1：默认 Meilisearch，Postgres 后端 `search-pg/` 已就绪，经 COS 上 `search/switch.json` 切 shadow／pg，用 workflow `search-switch`）+ 浏览器内 MiniSearch 分片（L2 兜底）。
+搜索走上海搜索机（L1：Postgres 后端 `search-pg/`；Meilisearch 已于 2026-11-30 下线，原 `search-switch` 工作流已删）+ 浏览器内 MiniSearch 分片（L2 兜底）。
 所有域名（站点、数据、搜索 API、测试站……）只写在 [`config/hosts.json`](config/hosts.json)，改完跑 `node ops/sync-hosts.mjs`；不要在代码里写死域名（见 [docs/data-domain-migration.md](docs/data-domain-migration.md)）。
 
 **想弄清整体是怎么设计的**：[docs/architecture.html](docs/architecture.html)（自包含网页，下载后用浏览器打开；页面、数据、缓存、搜索、发布回滚、测试监控、SEO 都在里面）。出问题先看 [docs/runbook.md](docs/runbook.md)。
@@ -20,7 +20,7 @@
 | `nextjs/` | 网站本体 |
 | `e2e/` | **打线上站点**的验收测试（Playwright），部署后 CI 自动跑；本地 `TARGET=http://localhost:3000` |
 | `perf/` | 性能基准与旧 smoke（Playwright + CDP） |
-| `indexer/` | 跑在上海服务器上的 Meilisearch 索引器（`full-reindex.mjs`、`reindex-limited.sh`），**不在 CI 里跑** |
+| `indexer/` | 跑在上海服务器上的索引器（Meili 已下线，PG 灌库见 `search-pg/`）（`full-reindex.mjs`、`reindex-limited.sh`），**不在 CI 里跑** |
 | `edge-functions/` | EdgeOne Pages 边缘函数：用户反馈、精校票、改字意见、讨论、待审条目（`/api/pending`，见 `docs/精校页与待审条目.md`）、登录（邀请制＋邮箱登录／注册，见 `docs/membership.md`）、搜索代理等（`api/*`、`oauth/*`）。读者意见类数据 11-22 起存中心库 D1（经 Worker `/v1/web/inbox`），KV 兼容层待退役 |
 | `search-pg/` | 搜索的 Postgres 后端（search-api、入库程序、SQL），见其 README |
 | `ops/` | 全栈构建包装、清缓存、回滚计划、数据巡检、服务器救援等脚本 |
