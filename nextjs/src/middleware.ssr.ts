@@ -132,7 +132,12 @@ function itemQueryRedirect(req: NextRequest): NextResponse {
     if (cleaned === null) return NextResponse.next();
     const url = req.nextUrl.clone();
     url.search = cleaned;
-    return NextResponse.redirect(url, 308);
+    const res = NextResponse.redirect(url, 308);
+    // 11-30：去查询串的 308 只取决于 URL 本身（目标是同路径的干净地址，被并／升格的跳转在上面已先判断），
+    // 带缓存头让边缘缓存同一个带参 URL 的 308，爬虫／外链重复请求不再每次进边缘函数（云函数额度已用尽，Deploy 实测此 308 之前无缓存头）。
+    res.headers.set('Cache-Control', 'public, max-age=0, s-maxage=86400');
+    res.headers.set('Eo-Cdn-Cache-Control', 's-maxage=86400');
+    return res;
 }
 
 function bookIndexRedirect(req: NextRequest): NextResponse {
