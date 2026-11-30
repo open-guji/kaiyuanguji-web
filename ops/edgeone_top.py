@@ -21,7 +21,7 @@ def call(name, **params):
         return {'error': str(e)[:200]}
 
 
-for label, zid in (('openguji.com 区（www／data／api）', os.environ.get('EDGEONE_DATA_ZONE_ID')), ('kaiyuanguji.com 区', os.environ.get('EDGEONE_ZONE_ID'))):
+for label, zid in (('数据区（www／data／api）', os.environ.get('EDGEONE_DATA_ZONE_ID')), ('旧站区', os.environ.get('EDGEONE_ZONE_ID'))):
     if not zid:
         continue
     print(f'\n===== {label} 近 24h =====')
