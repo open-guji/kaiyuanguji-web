@@ -307,6 +307,13 @@ describe('middleware.ssr：/item/<id>?多余参数 → 308 干净地址（overvi
         }
     });
 
+    it('去查询串的 308 带边缘缓存头（11-30 云函数额度：爬虫随机查询串不再每次执行函数）', async () => {
+        const r = await run(`/item/${ID}?x=1`);
+        expect(r.status).toBe(308);
+        expect(r.cacheControl).toContain('s-maxage=86400');
+        expect(r.edgeCache).toBe('s-maxage=86400');
+    });
+
     it('白名单里的参数保留（顺序、值不变），只去掉多余的', async () => {
         expect((await run(`/item/${ID}?utm_source=x&tab=lineage&fbclid=1&page=2`)).location)
             .toBe(`https://staging.kaiyuanguji.com/item/${ID}?tab=lineage&page=2`);

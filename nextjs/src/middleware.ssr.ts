@@ -118,6 +118,17 @@ async function itemRedirect(req: NextRequest): Promise<NextResponse> {
     return res;
 }
 
+/**
+ * 去查询串的 308 只由路径与查询串决定，与数据无关：让边缘缓存它（11-30 EdgeOne 云函数额度用尽：
+ * 爬虫带随机查询串，308 没有缓存头，每次都执行一次函数）。
+ */
+function cacheableRedirect(url: URL): NextResponse {
+    const res = NextResponse.redirect(url, 308);
+    res.headers.set('Cache-Control', 'public, max-age=3600, s-maxage=86400');
+    res.headers.set('Eo-Cdn-Cache-Control', 's-maxage=86400');
+    return res;
+}
+
 function noStore(res: NextResponse): void {
     res.headers.set('Cache-Control', 'no-store');
     res.headers.set('Eo-Cdn-Cache-Control', 'no-store');
@@ -132,7 +143,7 @@ function itemQueryRedirect(req: NextRequest): NextResponse {
     if (cleaned === null) return NextResponse.next();
     const url = req.nextUrl.clone();
     url.search = cleaned;
-    return NextResponse.redirect(url, 308);
+    return cacheableRedirect(url);
 }
 
 function bookIndexRedirect(req: NextRequest): NextResponse {
