@@ -28,7 +28,7 @@ export const LEGACY_STORED_SITE = LEGACY_SITE_ORIGIN;
 const NAME_RE = /^(?:sitemap-index|(?:work|book|collection|entity)-\d{3,}|nodes-001)$/;
 
 // 不带 stale-while-revalidate：数据上线后 sitemap 最迟一小时内换新（边缘 s-maxage），不再多挂一天旧的
-export const SITEMAP_CACHE_CONTROL = 'public, max-age=300, s-maxage=3600';
+export const SITEMAP_CACHE_CONTROL = 'public, max-age=300, s-maxage=21600';
 
 export function isSitemapName(name: string): boolean {
     return NAME_RE.test(name);

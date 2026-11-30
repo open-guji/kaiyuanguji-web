@@ -14,11 +14,11 @@ export default function robots(): MetadataRoute.Robots {
         };
     }
     return {
-        rules: {
-            userAgent: '*',
-            allow: '/',
-            disallow: '/private/',
-        },
+        rules: [
+            { userAgent: '*', allow: '/', disallow: '/private/' },
+            // 云函数额度（11-30 用尽）：纯 SEO／数据贩卖爬虫对开源古籍没有价值，却会逐条抓条目页，全部禁掉
+            { userAgent: ['Bytespider', 'SemrushBot', 'AhrefsBot', 'MJ12bot', 'DotBot', 'PetalBot', 'BLEXBot', 'DataForSeoBot'], disallow: '/' },
+        ],
         // 全栈构建的 /sitemap.xml 只列静态页，条目在 /sitemaps/* 分片里，由 sitemap-index.xml 汇总
         sitemap: process.env.KYG_RENDER_MODE === 'fullstack'
             ? `${SITE_URL}/sitemap-index.xml`

@@ -48,10 +48,10 @@ import { startRenderTiming, serverTimingValue, timed, withHopTiming, type Render
 import { withSpeculation, type SpeculativeGetter } from '@/lib/server/speculative-get';
 import { isReadSeedEnabled, loadReadSeed, withReadSeed } from '@/lib/server/read-seed';
 
-// ISR（与条目页同一套，overview#322）：CDN 按 s-maxage 缓存 1 小时，构建时一条都不预渲染。
+// ISR（与条目页同一套，overview#322）：CDN 按 s-maxage 缓存 1 天（11-30 云函数额度用尽后由 1 小时放长），构建时一条都不预渲染。
 // 有了 generateStaticParams 页面就是 SSG／ISR：此后页面里一读 searchParams 就抛 DYNAMIC_SERVER_USAGE、全 500，
 // 所以 Props 里没有 searchParams（overview#220 的教训）。
-export const revalidate = 3600;
+export const revalidate = 86400;
 export const dynamicParams = true;
 
 export async function generateStaticParams(): Promise<{ id: string; seg?: string[] }[]> {

@@ -27,7 +27,10 @@ describe('app/robots.ts（T1 测试站全禁）', () => {
         delete process.env.KYG_RENDER_MODE;
         const { default: robots } = await import('../robots');
         const result = robots();
-        expect(result.rules).toEqual({ userAgent: '*', allow: '/', disallow: '/private/' });
+        expect(result.rules).toEqual([
+            { userAgent: '*', allow: '/', disallow: '/private/' },
+            expect.objectContaining({ disallow: '/', userAgent: expect.arrayContaining(['Bytespider', 'SemrushBot']) }),
+        ]);
         expect(result.sitemap).toContain('/sitemap.xml');
     });
 
@@ -38,7 +41,10 @@ describe('app/robots.ts（T1 测试站全禁）', () => {
         const { default: robots } = await import('../robots');
         const { SITE_URL } = await import('@/lib/constants');
         const result = robots();
-        expect(result.rules).toEqual({ userAgent: '*', allow: '/', disallow: '/private/' });
+        expect(result.rules).toEqual([
+            { userAgent: '*', allow: '/', disallow: '/private/' },
+            expect.objectContaining({ disallow: '/', userAgent: expect.arrayContaining(['Bytespider', 'SemrushBot']) }),
+        ]);
         expect(result.sitemap).toBe(`${SITE_URL}/sitemap-index.xml`);
     });
 
