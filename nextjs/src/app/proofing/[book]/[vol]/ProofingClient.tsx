@@ -363,7 +363,10 @@ function SentLine({ sent, at }: { sent: PendingSent; at: string }) {
     );
 }
 
-/** 本位前后各十个字（跨列、跨页）。本位标红框；也在待审的字标橙色；换列处留一道细线 */
+/** 上下文里的标点：不加字距，颜色略淡，不抢字的眼 */
+const PUNCT_STYLE: React.CSSProperties = { letterSpacing: 0, color: '#78716c' };
+
+/** 本位前后各十个字（跨列、跨页；这章已标点就带上标点）。本位标红框；也在待审的字标橙色；换列处留一道细线 */
 function ContextLine({ ctx, at, atChar, pendingSet }: { ctx: CellContext; at: string; atChar?: string; pendingSet: Set<string> }) {
     const colKey = (a: string) => pageColOf(a)?.join(':') ?? '';
     const pieces: React.ReactNode[] = [];
@@ -372,6 +375,7 @@ function ContextLine({ ctx, at, atChar, pendingSet }: { ctx: CellContext; at: st
         const key = colKey(slot.a);
         if (prev !== null && key !== prev) pieces.push(<span key={`sep-${slot.a}`} aria-hidden style={{ display: 'inline-block', width: 1, height: '1em', background: '#ccc', margin: '0 4px', verticalAlign: 'middle' }} />);
         prev = key;
+        if (slot.pre) pieces.push(<span key={`pre-${slot.a}`} data-testid="ctx-punct" style={PUNCT_STYLE}>{slot.pre}</span>);
         if (isAt) {
             pieces.push(<mark key={slot.a} data-testid="ctx-at" style={{ background: 'none', border: '2px solid #d33', padding: '0 2px', color: 'inherit' }}>{!isPlaceholder(slot.c) ? <Zi c={slot.c} /> : '？'}</mark>);
         } else if (pendingSet.has(slot.a)) {
@@ -379,9 +383,10 @@ function ContextLine({ ctx, at, atChar, pendingSet }: { ctx: CellContext; at: st
         } else {
             pieces.push(<span key={slot.a} title={`格 ${slot.a}`}>{slot.c ? <Zi c={slot.c} /> : '□'}</span>);
         }
+        if (slot.post) pieces.push(<span key={`post-${slot.a}`} data-testid="ctx-punct" style={PUNCT_STYLE}>{slot.post}</span>);
     };
     ctx.before.forEach(s => push(s, false));
-    push({ a: at, c: atChar ?? '' }, true);
+    push({ ...(ctx.self ?? {}), a: at, c: atChar ?? '' }, true);
     ctx.after.forEach(s => push(s, false));
     return (
         <div data-testid="context" style={{ fontSize: 20, lineHeight: '30px', fontFamily: ZI_FONT }}>
@@ -515,6 +520,21 @@ function CellRow({ cell, spriteSrc, spriteBase, onSpriteFail, imageUrl, crop, pa
     // 切坏格（GUJI-624）：字块图不完整，卡片先给书影裁图（带四周），提示直接写字
     const segDefect = isSegDefect(cell);
     const noteWide = noteOpen || note.length > 0;
+    // 已提交且没选中：收成一行（用户 11-27 定稿样稿 F），点「改」或这一行就展开
+    if (done && !selected) {
+        const flagLabel = doneFlag ? KIND_OPTS.find(o => o.choice === doneFlag)?.label : undefined;
+        const what = flagLabel ? `${flagLabel}${doneChar ? `「${zis(doneChar)}」` : ''}` : `「${zis(doneChar ?? done)}」`;
+        return (
+            <li id={`cell-${cell.a}`} data-testid="cell-card" data-collapsed="1"
+                onClickCapture={() => onSelect(cell.a)} onFocusCapture={() => onSelect(cell.a)}
+                style={{ border: '1px solid #e3d8c4', borderRadius: 10, padding: '8px 14px', marginBottom: 8, listStyle: 'none', background: '#fffdf8', opacity: 0.75, scrollMarginTop: 96, display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', fontSize: 13, color: '#6b5a48' }}>
+                <span>{cellPlace(cell.a)}</span>
+                <span data-testid="done-badge" title={`已提交：${zis(done)}`} style={{ ...CHIP, background: '#e3f3e8', color: '#166534' }}>已提交{what}</span>
+                {sentNote ? <span style={{ flex: '1 1 160px', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: '#78716c' }}>备注：{sentNote}</span> : <span style={{ flex: 1 }} />}
+                <button type="button" onClick={() => onSelect(cell.a)} className={BTN_CLASS} style={pillStyle(false, false)}>改</button>
+            </li>
+        );
+    }
     return (
         <li id={`cell-${cell.a}`} data-testid="cell-card" data-selected={selected ? '1' : undefined}
             onClickCapture={() => onSelect(cell.a)} onFocusCapture={() => onSelect(cell.a)}
