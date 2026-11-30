@@ -21,6 +21,14 @@ def call(name, **params):
 
 rules = call('DescribeL7AccRules', ZoneId=zone, Limit=100, Offset=0).get('Rules', [])
 print('现有规则：', [(r['RuleName'], r['RuleId'], r.get('RulePriority')) for r in rules])
+if '--delete' in sys.argv:  # 11-30：规则对真实流量无效（正式站是 www.openguji.com），用户同意删除，只删这一条同名规则
+    hit = [r for r in rules if r['RuleName'] == RULE_NAME]
+    if len(hit) != 1:
+        sys.exit(f'✗ 同名规则 {len(hit)} 条，不删')
+    call('DeleteL7AccRules', ZoneId=zone, RuleIds=[hit[0]['RuleId']])
+    left = [r['RuleName'] for r in call('DescribeL7AccRules', ZoneId=zone, Limit=100, Offset=0).get('Rules', [])]
+    print('已删除，现有规则：', left)
+    sys.exit(0 if RULE_NAME not in left else 1)
 if any(r['RuleName'] == RULE_NAME for r in rules):
     print('已存在同名规则，不重复创建'); sys.exit(0)
 rule = {

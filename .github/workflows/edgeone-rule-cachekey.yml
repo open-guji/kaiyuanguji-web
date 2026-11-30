@@ -4,6 +4,10 @@ name: "EdgeOne rule cachekey ignore query"
 on:
   workflow_dispatch:
     inputs:
+      delete:
+        description: 删除该规则（用户 11-30 同意，规则无效）
+        type: boolean
+        default: false
       apply:
         description: 真改（默认只读）
         type: boolean
@@ -25,5 +29,6 @@ jobs:
           TENCENT_SECRET_KEY: ${{ secrets.TENCENT_SECRET_KEY }}
           EDGEONE_ZONE_ID: ${{ secrets.EDGEONE_ZONE_ID }}
           APPLY: ${{ inputs.apply }}
+          DELETE: ${{ inputs.delete }}
         run: |
-          if [ "$APPLY" = true ]; then python3 ops/edgeone_rule_cachekey.py --apply; else python3 ops/edgeone_rule_cachekey.py; fi
+          if [ "$DELETE" = true ]; then python3 ops/edgeone_rule_cachekey.py --delete; elif [ "$APPLY" = true ]; then python3 ops/edgeone_rule_cachekey.py --apply; else python3 ops/edgeone_rule_cachekey.py; fi
