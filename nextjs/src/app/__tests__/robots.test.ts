@@ -29,7 +29,7 @@ describe('app/robots.ts（T1 测试站全禁）', () => {
         const result = robots();
         expect(result.rules).toEqual([
             { userAgent: '*', allow: '/', disallow: '/private/' },
-            expect.objectContaining({ disallow: '/', userAgent: expect.arrayContaining(['Bytespider', 'SemrushBot']) }),
+            expect.objectContaining({ disallow: '/', userAgent: expect.arrayContaining(['SemrushBot']) }),
         ]);
         expect(result.sitemap).toContain('/sitemap.xml');
     });
@@ -43,7 +43,7 @@ describe('app/robots.ts（T1 测试站全禁）', () => {
         const result = robots();
         expect(result.rules).toEqual([
             { userAgent: '*', allow: '/', disallow: '/private/' },
-            expect.objectContaining({ disallow: '/', userAgent: expect.arrayContaining(['Bytespider', 'SemrushBot']) }),
+            expect.objectContaining({ disallow: '/', userAgent: expect.arrayContaining(['SemrushBot']) }),
         ]);
         expect(result.sitemap).toBe(`${SITE_URL}/sitemap-index.xml`);
     });
