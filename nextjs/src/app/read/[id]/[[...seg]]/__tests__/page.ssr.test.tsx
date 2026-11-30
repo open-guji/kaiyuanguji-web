@@ -322,10 +322,10 @@ describe('阅读页 page.ssr（路径式地址）', () => {
         expect(el.props.seed).toEqual({});
     });
 
-    it('ISR（overview#322）：revalidate 1 小时、构建时不预渲染；不再 force-dynamic', async () => {
+    it('ISR（overview#322）：revalidate 1 天、构建时不预渲染；不再 force-dynamic', async () => {
         const mod: Record<string, unknown> = await import('../page.ssr');
         expect(mod.dynamic).toBeUndefined();
-        expect(mod.revalidate).toBe(3600);
+        expect(mod.revalidate).toBe(86400);
         expect(mod.dynamicParams).toBe(true);
         await expect((mod.generateStaticParams as () => Promise<unknown[]>)()).resolves.toEqual([]);
     });

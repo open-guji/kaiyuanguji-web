@@ -25,9 +25,9 @@ import { simplifyMetadata } from '@/lib/server/simplify';
 import { getSiteT } from '@/i18n/translate';
 
 // 页面缓存：CDN 按 s-maxage 缓存（EdgeOne 上 Next 自己的 ISR 缓存不持久，25 卡）。
-// W2-3 做完「发版按改动清缓存」后再放长到 30 天（31 卡 §A.6）；在那之前取 1 小时，
-// 数据发布后测试站最多滞后 1 小时。
-export const revalidate = 3600;
+// 12-01 起 1 天（EdgeOne 免费档云函数 11-30 用尽：每次缓存过期＝一次云函数执行，爬虫一遍十几万条目）。
+// 数据发布后由 /internal/revalidate 与发布后清缓存按改动失效，不靠过期。
+export const revalidate = 86400;
 export const dynamicParams = true;
 
 // 构建时一条都不预渲染（31 卡 §A.2：每页 10 个文件，全量上不了 EdgeOne）
