@@ -1022,6 +1022,23 @@ export type ProofingLoad =
 
 const SAFE_FILE = /^[\w.-]+$/;
 
+/** 文件名里的章号写法互认（001／01／1）：数据站上的章目录写 001.char.json、文件实际是 01.char.json 时不至于取不到（史記 11-27 起）。先取原名，404/出错再试别的写法 */
+export function chapterFileVariants(file: string): string[] {
+    const m = /^(\d{1,3})(\..+)$/.exec(file);
+    if (!m) return [file];
+    const n = String(Number(m[1]));
+    const all = [file, ...[n, n.padStart(2, '0'), n.padStart(3, '0')].map(x => x + m[2])];
+    return [...new Set(all)];
+}
+
+async function getChapterFile(deps: ProofingDeps, book: string, key: string, file: string): Promise<unknown> {
+    for (const f of chapterFileVariants(file)) {
+        const raw = await deps.getFile(book, key, f).catch(() => null);
+        if (raw) return raw;
+    }
+    return null;
+}
+
 /** 取待审单与（若有）cord、char。没有该册、没声明、取不到都不抛，回 status */
 export async function loadProofing(deps: ProofingDeps, book: string, vol: string): Promise<ProofingLoad> {
     try {
@@ -1041,9 +1058,9 @@ export async function loadProofing(deps: ProofingDeps, book: string, vol: string
             const punctFile = named('reader_punct_file') ?? named('punct_file');
             const [pendingRaw, cordRaw, charRaw, punctRaw] = await Promise.all([
                 cosRaw ?? deps.getFile(book, versionKey, pendingFile),
-                cordFile ? deps.getFile(book, versionKey, cordFile).catch(() => null) : null,
-                charFile ? deps.getFile(book, versionKey, charFile).catch(() => null) : null,
-                charFile && punctFile ? deps.getFile(book, versionKey, punctFile).catch(() => null) : null,
+                cordFile ? getChapterFile(deps, book, versionKey, cordFile) : null,
+                charFile ? getChapterFile(deps, book, versionKey, charFile) : null,
+                charFile && punctFile ? getChapterFile(deps, book, versionKey, punctFile) : null,
             ]);
             if (!pendingRaw) return { status: 'error' };
             const pending = parsePending(pendingRaw);

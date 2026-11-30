@@ -4,7 +4,7 @@
 import {
     itemFields, parsePending, parseCord, alignFacsToCord, resolveCrop, estimateBox, resolvePage, cropRect, versionKeys, pickProofingChapter, loadProofing, submitReview,
     parseExtras, parseCands, pickFields, candSourceWord, hardPairChoices, parsePending, whyLabel, whyLabels, boxInCrop, shownCandidates, preselect, spriteUrl, ctxWorthShowing, proofInvite,
-    readingOrder, cutConflict, contextAround, attachPunct, positionIndex, pageColOf, classLabel, refOpLabel,
+    readingOrder, cutConflict, chapterFileVariants, contextAround, attachPunct, positionIndex, pageColOf, classLabel, refOpLabel,
     parseProofIndex, proofState, loadProofIndex, loadLiveCounts, applyLiveCounts, loadProofIndexLive, resetProofIndexCache, loadCosPending, loadPendingDoc, pickChapterByStem, canonicalProofVol, ALT_MAX,
 } from '../proofing';
 
@@ -775,5 +775,15 @@ describe('cutConflict：条目 u 与框是否同源', () => {
         expect(cutConflict({ a: '11:12:2', u: 971, box: [1, 2, 3, 4] }, order, pos).conflict).toBe(false);
         expect(cutConflict({ a: '11:12:2' }, order, pos).conflict).toBe(false);
         expect(cutConflict({ a: '11:12:2', u: 971 }, [], new Map()).conflict).toBe(false);
+    });
+});
+
+describe('chapterFileVariants：章号写法互认', () => {
+    it('001.char.json → 先原名，再 1／01', () => {
+        expect(chapterFileVariants('001.char.json')).toEqual(['001.char.json', '1.char.json', '01.char.json']);
+        expect(chapterFileVariants('01.cord.json')).toEqual(['01.cord.json', '1.cord.json', '001.cord.json']);
+    });
+    it('不是章号开头的文件名原样', () => {
+        expect(chapterFileVariants('vol01.char.json')).toEqual(['vol01.char.json']);
     });
 });
