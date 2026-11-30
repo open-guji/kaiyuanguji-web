@@ -916,7 +916,7 @@ export const PLACEHOLDERS: ReadonlySet<string> = new Set([LACUNA, '〓', '▣'])
 export const isPlaceholder = (c: string | undefined | null): boolean => !c || PLACEHOLDERS.has(c);
 
 /** 一个字位：格号与这一格现在的字（char_file 里的字；待审格就是机器读的字） */
-export interface ReadSlot { a: string; c: string; /** 点校标在这字前、后的标点（punct_file；没标点就没有） */ pre?: string; post?: string }
+export interface ReadSlot { a: string; c: string; /** char 文件里这格的字格永久编号（和 cord 框同一次切分） */ u?: number; /** 点校标在这字前、后的标点（punct_file；没标点就没有） */ pre?: string; post?: string }
 
 /** 格号「页:列:格[a|b]」（格可为 -1：抬头格，框外上方）→ [页, 列]；不合式返回 null */
 export function pageColOf(a: string): [number, number] | null {
@@ -935,7 +935,7 @@ export function readingOrder(charRaw: unknown): ReadSlot[] {
         for (const col of [...cols].sort((x, y) => (Number(x.col) || 0) - (Number(y.col) || 0))) {
             for (const cell of Array.isArray(col.cells) ? col.cells : []) {
                 const co = asObject(cell);
-                if (co && typeof co.a === 'string' && pageColOf(co.a)) out.push({ a: co.a, c: typeof co.c === 'string' ? co.c : '' });
+                if (co && typeof co.a === 'string' && pageColOf(co.a)) out.push({ a: co.a, c: typeof co.c === 'string' ? co.c : '', ...(isU(co.u) ? { u: co.u } : {}) });
             }
         }
     }
@@ -985,6 +985,23 @@ export function attachPunct(order: ReadSlot[], punctRaw: unknown, charRaw: unkno
     }
     if (!pre.size && !post.size) return order;
     return order.map(s => (pre.has(s.a) || post.has(s.a) ? { ...s, ...(pre.has(s.a) ? { pre: pre.get(s.a) } : {}), ...(post.has(s.a) ? { post: post.get(s.a) } : {}) } : s));
+}
+
+/**
+ * 票里的字格编号 u 与框是否同源。u 来自待审条目，框默认按格号 `a` 去 cord 里查；
+ * cord 与 char 是同一次切分的产物，所以 char 里 `a` 这一格的 u 必须等于条目的 u。
+ * 对不上（有 alt 列的页换过切分：条目的 u 取自新 char，框却是旧主切框）就是冲突：这张票不能交，交了会按 u 绑错框。
+ * 条目自带框（cell.box）时 u 与框同出一源，不查；没有 char 或条目没有 u 时查不了，当不冲突。
+ * 返回 conflict 与 uBox（框所在切分里这一格的 u，提交时随票带上，服务端再核一次）。
+ */
+export function cutConflict(cell: { a: string; u?: number; box?: Box }, order: ReadSlot[], pos: Map<string, number>): { conflict: boolean; uBox?: number } {
+    if (cell.box || !isU(cell.u) || !order.length) return { conflict: false };
+    const i = pos.get(rawA(cell.a));
+    const slot = i === undefined ? undefined : order[i];
+    if (slot) return isU(slot.u) ? { conflict: slot.u !== cell.u, uBox: slot.u } : { conflict: false };
+    // char 里没有这个格号：条目的 u 若在别的格号上，也是两次切分对不上
+    const elsewhere = order.some(s => s.u === cell.u);
+    return { conflict: elsewhere };
 }
 
 export function positionIndex(order: ReadSlot[]): Map<string, number> {
@@ -1107,6 +1124,8 @@ export interface ReviewDraft {
     pivot?: string;
     /** 点 cands 候选时，该卡 cands.by（候选表由哪套算法出） */
     cands_by?: string;
+    /** 框所在切分里这格的 u（char 的 `a`→u）；与 u 不等服务端拒收，见 cutConflict */
+    u_box?: number;
 }
 
 /** 提交一条意见；失败返回错误文案，成功返回 null。不抛 */

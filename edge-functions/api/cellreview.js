@@ -85,6 +85,12 @@ export function validateReview(body) {
   if (a !== undefined && a !== null && a !== '' && (typeof a !== 'string' || !RE_CELL.test(a))) return { error: 'a（格位坐标）无效' };
   const uv = optU(body.u);
   if (uv.error) return { error: uv.error };
+  // u_box：页面显示的框所在切分里这一格的 u。与 u 不等＝u 与框不同源（换过切分的页、alt 列），不落库，免得按 u 绑错框
+  if (body.u_box !== undefined && body.u_box !== null) {
+    const ub = optU(body.u_box);
+    if (ub.error) return { error: 'u_box 无效' };
+    if (uv.value && ub.value && ub.value !== uv.value) return { error: 'u 与框不一致（冲突），未记录这张票', conflict: true };
+  }
   if (typeof choice !== 'string' || !CHOICES.includes(choice)) return { error: 'choice 无效' };
   if (typeof body.aid !== 'string' || !RE_AID.test(body.aid)) return { error: 'aid 无效' };
   // 条目 id（必填）与版本：每格独立，票按条目记，没有批号
@@ -224,7 +230,7 @@ export async function onRequestPost(context) {
     let body;
     try { body = await context.request.json(); } catch { return json(headers, 400, { success: false, error: '请求体不是合法 JSON' }); }
     const v = validateReview(body);
-    if (v.error) return json(headers, 400, { success: false, error: v.error });
+    if (v.error) return json(headers, v.conflict ? 409 : 400, { success: false, error: v.error, ...(v.conflict ? { conflict: true } : {}) });
     const limited = memRateLimit(context.request);
     if (!limited.ok) {
       return new Response(JSON.stringify({ success: false, error: '提交太频繁，请稍后再试' }), {
