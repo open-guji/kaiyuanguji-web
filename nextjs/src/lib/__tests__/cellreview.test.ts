@@ -54,6 +54,15 @@ afterEach(() => { delete g.FEEDBACK_ADMIN_TOKEN; });
 afterAll(() => inbox.restore());
 
 describe('POST 校验', () => {
+    it('u 与框所在切分的 u（u_box）不等：409 冲突，不写库；相等照收', async () => {
+        const bad = await fn.onRequestPost(post({ ...base, u: 969, u_box: 971, choice: 'char', char: '于' }));
+        expect(bad.status).toBe(409);
+        expect((await bad.json()).conflict).toBe(true);
+        expect(crKeys()).toHaveLength(0);
+        const ok = await fn.onRequestPost(post({ ...base, u: 969, u_box: 969, choice: 'char', char: '于' }));
+        expect(ok.status).toBe(200);
+        expect(crKeys()).toHaveLength(1);
+    });
     it('choice=char 带单字：写入 cr:i:<book>:<item>:<voter>，值不含 aid 与 IP', async () => {
         const res = await fn.onRequestPost(post({ ...base, choice: 'char', char: '于', note: ' 看图是于 ' }));
         expect(res.status).toBe(200);

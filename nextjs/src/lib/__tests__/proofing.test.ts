@@ -4,7 +4,7 @@
 import {
     itemFields, parsePending, parseCord, alignFacsToCord, resolveCrop, estimateBox, resolvePage, cropRect, versionKeys, pickProofingChapter, loadProofing, submitReview,
     parseExtras, parseCands, pickFields, candSourceWord, hardPairChoices, parsePending, whyLabel, whyLabels, boxInCrop, shownCandidates, preselect, spriteUrl, ctxWorthShowing, proofInvite,
-    readingOrder, contextAround, attachPunct, positionIndex, pageColOf, classLabel, refOpLabel,
+    readingOrder, cutConflict, chapterFileVariants, contextAround, attachPunct, positionIndex, pageColOf, classLabel, refOpLabel,
     parseProofIndex, proofState, loadProofIndex, loadLiveCounts, applyLiveCounts, loadProofIndexLive, resetProofIndexCache, loadCosPending, loadPendingDoc, pickChapterByStem, canonicalProofVol, ALT_MAX,
 } from '../proofing';
 
@@ -754,5 +754,36 @@ describe('cands/1 候选字线（CV3）', () => {
         expect(candSourceWord({ c: '大', src: ['c'] }, cell)).toBe('现字·图像');
         expect(candSourceWord({ c: '於' }, { a: '1', prior: { c: '於' } })).toBe('上次人裁');
         expect(candSourceWord({ c: '天', score: 0.5 }, cell)).toBe('字形');
+    });
+});
+
+describe('cutConflict：条目 u 与框是否同源', () => {
+    const char = { pages: [{ page: 11, columns: [{ col: 12, cells: [{ a: '11:12:2', c: '虚', u: 969 }, { a: '11:12:4', c: '第', u: 971 }] }] }] };
+    const order = readingOrder(char);
+    const pos = positionIndex(order);
+    it('char 里该格的 u 与条目 u 相同：不冲突，并给出 uBox', () => {
+        expect(cutConflict({ a: '11:12:2', u: 969 }, order, pos)).toEqual({ conflict: false, uBox: 969 });
+    });
+    it('不同（条目 u 取自新切分、框来自旧切分）：冲突', () => {
+        expect(cutConflict({ a: '11:12:2', u: 971 }, order, pos).conflict).toBe(true);
+    });
+    it('格号在 char 里没有、但 u 在别的格上：冲突；u 哪都没有：查不了，不算冲突', () => {
+        expect(cutConflict({ a: '11:12:9', u: 971 }, order, pos).conflict).toBe(true);
+        expect(cutConflict({ a: '11:12:9', u: 5 }, order, pos).conflict).toBe(false);
+    });
+    it('条目自带框、没有 u、没有 char：不查', () => {
+        expect(cutConflict({ a: '11:12:2', u: 971, box: [1, 2, 3, 4] }, order, pos).conflict).toBe(false);
+        expect(cutConflict({ a: '11:12:2' }, order, pos).conflict).toBe(false);
+        expect(cutConflict({ a: '11:12:2', u: 971 }, [], new Map()).conflict).toBe(false);
+    });
+});
+
+describe('chapterFileVariants：章号写法互认', () => {
+    it('001.char.json → 先原名，再 1／01', () => {
+        expect(chapterFileVariants('001.char.json')).toEqual(['001.char.json', '1.char.json', '01.char.json']);
+        expect(chapterFileVariants('01.cord.json')).toEqual(['01.cord.json', '1.cord.json', '001.cord.json']);
+    });
+    it('不是章号开头的文件名原样', () => {
+        expect(chapterFileVariants('vol01.char.json')).toEqual(['vol01.char.json']);
     });
 });

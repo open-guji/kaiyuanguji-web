@@ -1145,13 +1145,11 @@ jobs:
           NEXT_PUBLIC_SITEMAP_PROXY: ${{ needs.resolve.outputs.split == 'true' && '1' || '' }}
           NEXT_PUBLIC_SITE_ENV: ''
           NEXT_PUBLIC_SITE_URL: ${{ env.HOST_SITE }}
-          # Hybrid 搜索：L1 = Meilisearch on 上海云（EdgeOne 反代）
+          # 搜索：L1 = Postgres 搜索机（经 /api/search 边缘代理；Meili 已于 2026-11-30 下线）
           # L1 失败时自动 fallback 到 worker 索引（L2，COS 或 /data/search）
           NEXT_PUBLIC_MEILI_URL: ${{ env.HOST_API }}
-          # 兜底值是「公开只读搜索 key」（本来就随 JS 发给每个浏览器，非机密；
-          # 绝不能在这里放 master key）。secret 缺失曾导致构建时 key 为空、
-          # 线上搜索全 401（2026-08 事故）。轮换 key 后请同步更新这里和 secret。
-          NEXT_PUBLIC_MEILI_KEY: ${{ secrets.MEILI_SEARCH_KEY || '1b0b438f7eadd34e1a6b53c76d63bd3614822d3ec9856251c9340a78456c5465' }}
+          # Meili 已下线，不再带搜索 key（浏览器不直连，走 /api/search）
+          NEXT_PUBLIC_MEILI_KEY: ''
           # 访问统计站点 ID（G-24）：仓库 Settings → Variables 里配 BAIDU_TONGJI_ID / GA_ID。
           # 非机密（本来就写在页面里）；没配则不加载统计脚本。
           # 双跑期 ssr-test 不带（免得与 www 重复计数）；现在它就是 www，照旧带上
@@ -1203,7 +1201,7 @@ jobs:
           NEXT_PUBLIC_SITE_URL: ${{ env.HOST_STAGING }}
           NEXT_PUBLIC_MEILI_URL: ${{ env.HOST_API }}
           # 兜底值同正式站那一步：公开只读搜索 key，非机密
-          NEXT_PUBLIC_MEILI_KEY: ${{ secrets.MEILI_SEARCH_KEY || '1b0b438f7eadd34e1a6b53c76d63bd3614822d3ec9856251c9340a78456c5465' }}
+          NEXT_PUBLIC_MEILI_KEY: ''
           # 测试站不上报统计
           NEXT_PUBLIC_BAIDU_TONGJI_ID: ''
           NEXT_PUBLIC_GA_ID: ''
@@ -1877,13 +1875,11 @@ jobs:
           NEXT_PUBLIC_SITEMAP_PROXY: ${{ needs.resolve.outputs.split == 'true' && '1' || '' }}
           NEXT_PUBLIC_SITE_ENV: ''
           NEXT_PUBLIC_SITE_URL: ${{ env.HOST_SITE }}
-          # Hybrid 搜索：L1 = Meilisearch on 上海云（EdgeOne 反代）
+          # 搜索：L1 = Postgres 搜索机（经 /api/search 边缘代理；Meili 已于 2026-11-30 下线）
           # L1 失败时自动 fallback 到 worker 索引（L2，COS 或 /data/search）
           NEXT_PUBLIC_MEILI_URL: ${{ env.HOST_API }}
-          # 兜底值是「公开只读搜索 key」（本来就随 JS 发给每个浏览器，非机密；
-          # 绝不能在这里放 master key）。secret 缺失曾导致构建时 key 为空、
-          # 线上搜索全 401（2026-08 事故）。轮换 key 后请同步更新这里和 secret。
-          NEXT_PUBLIC_MEILI_KEY: ${{ secrets.MEILI_SEARCH_KEY || '1b0b438f7eadd34e1a6b53c76d63bd3614822d3ec9856251c9340a78456c5465' }}
+          # Meili 已下线，不再带搜索 key（浏览器不直连，走 /api/search）
+          NEXT_PUBLIC_MEILI_KEY: ''
           # 访问统计站点 ID（G-24）：仓库 Settings → Variables 里配 BAIDU_TONGJI_ID / GA_ID。
           # 非机密（本来就写在页面里）；没配则不加载统计脚本。
           # 双跑期 ssr-test 不带（免得与 www 重复计数）；现在它就是 www，照旧带上
