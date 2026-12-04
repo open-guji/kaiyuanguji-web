@@ -37,7 +37,7 @@ export { optU, optUPair, U_MAX };
 export const CHOICES = ['char', 'none', 'unsure', 'cut', 'jiazhu', 'main', 'figure', 'unrec', 'damaged', 'ai_confirm_none', 'released_unsure'];
 // ai_confirm_none（AI 判无字、人点确认；collect 落 v=nochar_ack）与 released_unsure（放行错判给不出字；落 v=release_withdraw）：GM2 12-04，定稿前不上线写库
 const RELEASED_CHOICES = ['char', 'ai_confirm_none', 'released_unsure'];
-// 参校本二遍复核（kind=ref_review，GM2 12-04）：book＝照书文、ref＝照参校字、char＝另写一字、unclear＝看不清（放回待审）；不收 none
+// 参校本二遍复核（kind=refcheck，GM2 12-04）：book＝照书文、ref＝照参校字、char＝另写一字、unclear＝看不清（放回待审）；不收 none
 const REF_CHOICES = ['book', 'ref', 'char', 'unclear'];
 // 选的字从哪儿点来（只用来量相似字有没有用，下游不据此落裁决）：候选、相似字、机器读字、自己写、确认预勾、特殊符号
 export const PICK_SRCS = ['cand', 'alt', 'machine', 'custom', 'preselect', 'symbol'];
@@ -95,7 +95,7 @@ export function validateReview(body) {
     if (ub.error) return { error: 'u_box 无效' };
     if (uv.value && ub.value && ub.value !== uv.value) return { error: 'u 与框不一致（冲突），未记录这张票', conflict: true };
   }
-  const refReview = body.kind === 'ref_review';
+  const refReview = body.kind === 'refcheck';
   if (typeof choice !== 'string' || !(refReview ? REF_CHOICES : CHOICES).includes(choice)) return { error: 'choice 无效' };
   if (refReview) {
     if (!uv.value) return { error: '参校复核须带 u' };
@@ -194,7 +194,7 @@ export function validateReview(body) {
       refF[k] = v;
     }
   }
-  return { value: { book, vol: normalizeVol(vol), ...(a ? { a } : {}), ...(uv.value ? { u: uv.value } : {}), ...(releasedWrong ? { kind: 'released_wrong', ...(char ? { chosen_char: char } : {}) } : {}), ...(refReview ? { kind: 'ref_review', ...refF, ...(char ? { chosen_char: char } : {}) } : {}), ...itemF, choice, ...(char ? { char } : {}), ...(alt ? { alt } : {}), ...(unk ? { unk } : {}), note, shown, ...pick, aid: body.aid } };
+  return { value: { book, vol: normalizeVol(vol), ...(a ? { a } : {}), ...(uv.value ? { u: uv.value } : {}), ...(releasedWrong ? { kind: 'released_wrong', ...(char ? { chosen_char: char } : {}) } : {}), ...(refReview ? { kind: 'refcheck', ...refF, ...(char ? { chosen_char: char } : {}) } : {}), ...itemF, choice, ...(char ? { char } : {}), ...(alt ? { alt } : {}), ...(unk ? { unk } : {}), note, shown, ...pick, aid: body.aid } };
 }
 
 /** 按 IP 的固定窗口限速；max／prefix 缺省是精校的口径，charfix 传自己的（互不占名额） */
@@ -259,7 +259,7 @@ async function ipHash(context, ip) {
 
 /** 票的 KV 键：按条目 `cr:i:<书>:<条目>:<投票人>`。没有批号 */
 export function voteKey(v, voter) {
-  if (v.kind === 'ref_review') return `rf:${v.book}:${normalizeVol(v.vol)}:${v.u}:${voter}`;
+  if (v.kind === 'refcheck') return `rf:${v.book}:${normalizeVol(v.vol)}:${v.u}:${voter}`;
   if (v.kind === 'released_wrong') return `rw:${v.book}:${normalizeVol(v.vol)}:${v.u}:${voter}`;
   return `cr:i:${v.book}:${v.item}:${voter}`;
 }
@@ -287,7 +287,7 @@ export async function onRequestPost(context) {
     const iph = ip ? await ipHash(context, ip) : '';
     const record = { v: 1, ...rest, voter, ...(iph ? { iph } : {}), ts: Date.now() };
     // D1 是真源：写不成回 500，读者端会排队重试（同键同值幂等）
-    await writeInboxStrict(context, rest.kind === 'released_wrong' || rest.kind === 'ref_review' ? rest.kind : 'cellreview', key, record, record.ts);
+    await writeInboxStrict(context, rest.kind === 'released_wrong' || rest.kind === 'refcheck' ? rest.kind : 'cellreview', key, record, record.ts);
     return json(headers, 200, { success: true });
   } catch (e) {
     console.error('Cellreview POST error:', e);
