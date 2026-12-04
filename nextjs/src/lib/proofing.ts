@@ -455,6 +455,8 @@ export function shownCandidates(cell: PendingCell, limit = 3): { top: ShownCand[
     if (cell.ref?.c && [...cell.ref.c].length === 1) add(cell.ref.c, ['ref']);
     for (const cd of cell.cand ?? []) add(cd.c, cd.src);
     for (const x of (cell.libTop ?? []).slice(0, 3)) add(x.c);
+    // 条目没带任何候选（如复审条目只有说明＋AI 备注）：把 AI 倾向字补成一个可点候选，来源标「AI 文意」，仍不预选
+    if (!all.length && cell.ai?.c && [...cell.ai.c].length === 1 && cell.ai.c !== cell.c) add(cell.ai.c, ['ai']);
     return { top: all.slice(0, limit), more: all.slice(limit) };
 }
 

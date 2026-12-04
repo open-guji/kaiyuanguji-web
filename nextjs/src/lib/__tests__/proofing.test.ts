@@ -326,6 +326,11 @@ describe('guji-proof/0.2 新字段（GUJI-557）', () => {
         expect(parseExtras({ cands: { v: 'cands/9', list: [{ c: '甲' }] } }).cands).toBeUndefined();
         expect(parseExtras({ cands: { v: 'cands/1', list: [{ c: 'ab' }] } }).cands).toBeUndefined();
         expect(shownCandidates({ a: 'x', libTop: [{ c: '曰', s: 0.9 }] }).top.map(x => x.c)).toEqual(['曰']);
+        // 没有任何候选时，AI 倾向字补成候选（来源 AI 文意）；有候选时不补
+        const aiOnly = shownCandidates({ a: 'x', c: '瀧', ai: { c: '隴', k: 'mid' } } as never).top;
+        expect(aiOnly.map(x => x.c)).toEqual(['隴']);
+        expect(candSourceWord(aiOnly[0], { a: 'x', c: '瀧' } as never)).toBe('AI 文意');
+        expect(shownCandidates({ a: 'x', ai: { c: '隴' }, libTop: [{ c: '曰', s: 0.9 }] } as never).top.map(x => x.c)).toEqual(['曰']);
     });
 
     it('点 cands 候选时随票带 cands_by；点别处不带', () => {
