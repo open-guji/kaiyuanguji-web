@@ -1,4 +1,4 @@
-// 整册读者意见的公开读（GUJI-597）：直接读 KV，刚提的意见、刚发的回复马上能看到。
+// 整册读者意见的公开读（GUJI-597）：直接读中心库 D1 收件箱（web_inbox），刚提的意见、刚发的回复马上能看到。
 //
 //   GET /api/fixes?book=<书>&volume=<册>
 //   → { success, book, volumes: {<册>: [条目]}, threads?: {<册>: {<target>: {agree, disagree, replies}}} }
@@ -6,15 +6,13 @@
 // 形状与每日 proofing-sync 发到 COS 的 proof/fixes/<书>.json 一致（nextjs/scripts/lib/fixes-sync.mjs 的 toPublicFix／buildPublicFixes），
 // 网站同一套解析、同一个页面；这条是实时的，COS 清单是兜底（本接口取不到时页面退回它）。
 // 公开口径与清单相同：voter 只给 6 位、正文脱敏、不带 aid／IP。写入仍走 /api/charfix、/api/thread，本接口只读。
-// 站方「隐藏单」（hidden.txt）在中心库，这里读不到，所以直读不应用它；真有要藏的条目，先在 KV 里删。
+// 站方「隐藏单」（hidden.txt）在中心库的文件里，这里不读，所以直读不应用它；真有要藏的条目，先从收件箱里删。
 
 import { getCorsHeaders, ALLOWED_ORIGINS, checkAdminAuth, checkMemberCookie, bearerToken, desensitizeText, readInboxAll, writeInboxStrict } from './feedback.js';
 import { RE_TARGET } from './thread.js';
 
 const RE_BOOK = /^[0-9a-z]{4,24}$/;
 const RE_VOL = /^[A-Za-z0-9._-]{1,16}$/;
-const LIST_MAX = 256;
-const GET_BATCH = 20;
 const MAX_KEYS = 1000; // 一册一类的上限：超过就截断，免得一次读太多
 export const STATES = ['open', 'adopted', 'rejected', 'discussing'];
 const TEAM_NAME = '整理组';
@@ -45,11 +43,11 @@ export function fixAt(r) {
   return r.anchor && r.anchor.start ? r.anchor.start : '';
 }
 
-/** 与 fixes-sync.mjs 的 toPublicFix 同形（单测里对过） */
+/** 公开形（每日发 COS 的清单 nextjs/scripts/lib/fixes-sync.mjs 也用这一份） */
 export function toPublicFix(r) {
   const o = { kind: r.kind, at: fixAt(r), who: voterTag(r.voter).slice(0, 6), ts: typeof r.ts === 'number' ? r.ts : undefined };
   if (r.kind === 'char') Object.assign(o, { tv: r.text_version, old: r.old_char || undefined, new: r.new_char, note: clean(r.basis), fig: r.figure ? 1 : undefined, alt: r.figure ? clean(r.alt) : undefined });
-  else if (r.kind === 'span') Object.assign(o, { tv: r.text_version, end: r.end, sub: r.sub, old: r.old_text || undefined, new: r.new_text || undefined, note: clean(r.note) });
+  else if (r.kind === 'span') Object.assign(o, { tv: r.text_version, pv: r.punct_version, end: r.end, sub: r.sub, old: r.old_text || undefined, new: r.new_text || undefined, note: clean(r.note) });
   else Object.assign(o, { end: r.anchor && r.anchor.end, ev: r.entity_version, eid: r.entity_id, old: r.text, note: clean(r.note) });
   // 字格永久编号（guji-char v0.6）：改字 u；一段、专名 u＝首格、ue＝末格。老记录没有就不出
   Object.assign(o, r.kind === 'char' ? { u: r.u } : { u: r.u_start, ue: r.u_end });
@@ -64,7 +62,7 @@ export function targetOf(r) {
   return `${r.kind}~${fixAt(r)}~${end}~${sub}`;
 }
 
-/** KV 记录 → 公开清单形状（单册） */
+/** 收件箱记录 → 公开清单形状（单册） */
 export function buildLive(book, volume, fixRecs, voteRecs, replyRecs, stateRecs = []) {
   const fixes = fixRecs
     .filter((r) => r && r.book_id === book && r.volume === volume && typeof r.voter === 'string' && fixAt(r))
@@ -153,7 +151,7 @@ export async function onRequestPost(context) {
     const ts = Date.now();
     if (state !== undefined) {
       const key = `fs:${book_id}:${volume}:${target}`;
-      // open＝撤回状态：写一条 open 记录顶掉旧的（读取时跳过），不依赖 KV 的删除接口
+      // open＝撤回状态：写一条 open 记录顶掉旧的（读取时跳过），不删行
       await writeInboxStrict(context, 'fixstate', key, { v: 1, book_id, volume, target, state, ...(version ? { version } : {}), ...(reason ? { reason } : {}), ts }, ts);
     }
     if (reply) {

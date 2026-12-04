@@ -62,7 +62,7 @@ describe('TextFixesContent', () => {
     it('列出本册各处意见：位置链到阅读页该格，类别、原文、建议、人数、说明；可按类别筛', async () => {
         const fetchImpl = routed(LIST);
         await act(async () => { render(<TextFixesContent fetchImpl={fetchImpl as unknown as typeof fetch} />); });
-        // 直读 KV：刚提的马上看到；有了实时结果就不用 COS 清单
+        // 直读收件箱：刚提的马上看到；有了实时结果就不用 COS 清单
         expect(fetchImpl.mock.calls[0][0]).toBe('/api/fixes?book=96mid1ogzk&volume=002');
         expect(fetchImpl).toHaveBeenCalledTimes(1);
         // 页头与校对页同一个：返回阅读、书名、状态标、第几册

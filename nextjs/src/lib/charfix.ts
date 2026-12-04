@@ -1,11 +1,12 @@
 /**
- * 阅读页「改字」（GUJI-561）：算专名命中、提交到 /api/charfix。
- * 规格见 ai-team 仓 team/网站/GUJI-561-charfix-接口规格.md。纯 web：格位就是 char.json 的格位 a（阅读器插件接口给出）。
+ * 阅读页「改字」（GUJI-561）、「这段有问题」、「专名有误」与「编辑正文」：算专名命中、提交到 /api/charfix。
+ * 全链路见 docs/读者反馈.md。格位就是 char.json 的格位 a（阅读器插件接口给出），有 u 一并带上。
  * old_char 一律取 char.json 里该格的原字（不取显示的字：阅读页有繁简切换，显示的字可能是转换后的）。
  */
 import { getAid } from '@/lib/proofing';
 import { getSiteT, type SiteT } from '@/i18n/translate';
 import { isU, uField, uPairFields } from '@/lib/cell-u';
+import type { EditItem } from '@/lib/text-edit';
 
 export const CHARFIX_API = '/api/charfix';
 
@@ -52,6 +53,8 @@ export interface CharFixCtx {
      * 改字记录要按版本落键、下游按版本核，猜一个版本会把意见挂错，所以此时不收改字（浮条里说明），专名意见照收（它只认 entity_version）
      */
     textVersion: string;
+    /** 标点线版本（章条目的 punct_version，缺则 punct.json 的 version）；没有为空串或不给。标点、分段类意见带上 */
+    punctVersion?: string;
     /** 格位 → char.json 里的原字 */
     chars: Map<string, string>;
     /** 格位 → 字格永久编号 u（guji-char v0.6）；char.json 没有 u 时为空或不给，提交就不带 u */
@@ -63,20 +66,6 @@ export interface CharFixCtx {
 }
 
 const asObj = (v: unknown): Record<string, unknown> | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
-
-/** adaptCharCord 的产物 → 格位到原字（阙文的 □ 也在，old_char 就是 □） */
-export function collectChars(pages: unknown): Map<string, string> {
-    const out = new Map<string, string>();
-    for (const p of Array.isArray(pages) ? pages : []) {
-        for (const col of Array.isArray(asObj(p)?.columns) ? (asObj(p)!.columns as unknown[]) : []) {
-            for (const ch of Array.isArray(asObj(col)?.chars) ? (asObj(col)!.chars as unknown[]) : []) {
-                const c = asObj(ch);
-                if (c && typeof c.id === 'string' && typeof c.char === 'string') out.set(c.id, c.char);
-            }
-        }
-    }
-    return out;
-}
 
 /** entity.json（`entities[]` 或直接数组）→ id、anchor 起止与原文；缺 anchor 的丢弃 */
 export function collectEntities(raw: unknown): CharFixEntity[] {
@@ -208,6 +197,8 @@ export async function submitEntityFix(ctx: CharFixCtx, d: { entity: CharFixEntit
 export const SPAN_SUBS = ['wrong', 'missing', 'extra', 'order', 'punct', 'para', 'heading', 'note', 'entity', 'other'] as const;
 export type SpanSub = (typeof SPAN_SUBS)[number];
 export const SPAN_TEXT_MAX = 64;
+/** 走标点线的类别（接口同口径）：带 punct_version */
+const PUNCT_LINE_SUBS: readonly SpanSub[] = ['punct', 'para', 'heading'];
 
 /** 选区落在的对读字：首末格位与这段原字（按 char.json，不取 DOM 文字）。选区里没有对读字就是 null */
 export interface SpanSel {
@@ -254,9 +245,27 @@ export async function submitSpanFix(ctx: CharFixCtx, d: SpanFixDraft, fetchImpl:
         end: d.span.end,
         ...uPairFields(ctx.u?.get(d.span.start), ctx.u?.get(d.span.end)),
         sub: d.sub,
+        ...(PUNCT_LINE_SUBS.includes(d.sub) && ctx.punctVersion && VERSION_RE.test(ctx.punctVersion) ? { punct_version: ctx.punctVersion } : {}),
         ...(d.span.text ? { old_text: d.span.text } : {}),
         ...(d.newText ? { new_text: d.newText } : {}),
         ...(d.note ? { note: d.note } : {}),
+        aid: getAid(),
+    }, fetchImpl, t);
+}
+
+/**
+ * 「编辑正文」一次交的多处（kind=edit；差异由 lib/text-edit 比出）。失败返回错误文案，成功返回 null。不抛。
+ * items 里的 para（第几段）只给前端用，不交。
+ */
+export async function submitTextEdit(ctx: CharFixCtx, items: readonly EditItem[], note: string, fetchImpl: typeof fetch = fetch, t: SiteT = HANT): Promise<string | null> {
+    return post({
+        kind: 'edit',
+        book_id: ctx.book,
+        volume: ctx.volume,
+        text_version: ctx.textVersion,
+        ...(ctx.punctVersion && VERSION_RE.test(ctx.punctVersion) ? { punct_version: ctx.punctVersion } : {}),
+        ...(note ? { note } : {}),
+        items: items.map(({ para: _para, ...it }) => it),
         aid: getAid(),
     }, fetchImpl, t);
 }
