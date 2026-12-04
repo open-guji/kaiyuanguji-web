@@ -8,7 +8,7 @@ on:
       mode:
         description: dry-run / apply / revert
         type: choice
-        options: [dry-run, apply, revert]
+        options: [dry-run, apply, revert, noop]
         default: dry-run
 
 permissions:
@@ -30,6 +30,7 @@ jobs:
         run: |
           case "$MODE" in
             apply) python3 ops/edgeone_rule_pointer_ttl.py --apply ;;
+            noop) python3 ops/edgeone_rule_pointer_ttl.py --noop ;;
             revert) python3 ops/edgeone_rule_pointer_ttl.py --revert ;;
             *) python3 ops/edgeone_rule_pointer_ttl.py ;;
           esac

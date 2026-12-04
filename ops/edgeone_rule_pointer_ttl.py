@@ -65,8 +65,10 @@ def build(params):
 
 revert = '--revert' in sys.argv
 candidates = [build(NOCACHE)] if revert else [build(v) for v in VARIANTS]
+if '--noop' in sys.argv:
+    candidates = [copy.deepcopy(br)]  # 原样提交，用来判断写接口本身是否可用
 print('改后分支（首选）：', json.dumps(candidates[0], ensure_ascii=False))
-if '--apply' not in sys.argv and not revert:
+if '--apply' not in sys.argv and not revert and '--noop' not in sys.argv:
     print('（dry-run，未写）'); sys.exit(0)
 for new in candidates:
     body = {'RuleId': rule['RuleId'], 'RuleName': rule['RuleName'], 'Status': rule['Status'], 'Branches': new}
