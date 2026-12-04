@@ -49,6 +49,8 @@ export interface AiAnalysis {
     /** 放行档位 A/B/G 与证据来源 vision/search（GM3 12-04，只放行格有；不是放行通道 ch） */
     tier?: 'A' | 'B' | 'G';
     ev?: 'vision' | 'search';
+    /** AI 判这一格没有字（空白、污渍、框线、印章）；卡上给「确认：非字」一键（人点了算人裁） */
+    nc?: boolean;
     d?: string;
     log?: AiLogItem[];
     refs?: { u: string; t: string }[];
@@ -67,6 +69,7 @@ export function parseAi(raw: unknown): AiAnalysis | undefined {
     if (o.k === 'high' || o.k === 'mid' || o.k === 'low') out.k = o.k;
     if (o.st === 'pending' || o.st === 'released' || o.st === 'unsure') out.st = o.st;
     if (o.out_of_cands === true) out.oot = true;
+    if (o.nochar === true) out.nc = true;
     if (o.lv === 'L1' || o.lv === 'L2' || o.lv === 'L3') out.lv = o.lv;
     if (str(o.d)) out.d = (o.d as string).slice(0, 600);
     if (Array.isArray(o.log)) {

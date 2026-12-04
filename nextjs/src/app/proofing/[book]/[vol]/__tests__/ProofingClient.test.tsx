@@ -320,6 +320,22 @@ describe('精校页显示（GUJI-557）', () => {
         localStorage.clear();                                   // 别让后面的用例以为这两格回应过
     });
 
+    it('AI 判无字：卡上有一键「确认：非字」，交 ai_confirm_none，不带字', async () => {
+        const fetchSpy = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ success: true }) });
+        (global as { fetch?: unknown }).fetch = fetchSpy;
+        localStorage.clear();
+        loadProofing.mockResolvedValue(ok([{ a: '1:1:1', c: '口', cand: [{ c: '日' }], ai: { s: '图上是污渍', nc: true } }]));
+        render(<ProofingClient book="b13" vol="vol01" />);
+        const card = within((await screen.findAllByTestId('cell-card'))[0]);
+        expect(card.getByTestId('ai-nochar').textContent).toContain('没有字');
+        fireEvent.click(card.getByRole('button', { name: '确认：非字' }));
+        await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+        const b = JSON.parse(fetchSpy.mock.calls[0][1].body);
+        expect(b).toMatchObject({ a: '1:1:1', choice: 'none' });
+        expect(b.char).toBeUndefined();
+        localStorage.clear();
+    });
+
     it('破损、阙字（damaged）：带不带字都能交；其他＝unsure；字框、符号各映射到各自的档', async () => {
         const fetchSpy = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ success: true }) });
         (global as { fetch?: unknown }).fetch = fetchSpy;
