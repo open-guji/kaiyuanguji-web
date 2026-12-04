@@ -70,6 +70,8 @@ export function parseAi(raw: unknown): AiAnalysis | undefined {
     if (o.st === 'pending' || o.st === 'released' || o.st === 'unsure') out.st = o.st;
     if (o.out_of_cands === true) out.oot = true;
     if (o.nochar === true) out.nc = true;
+    if (o.tier === 'A' || o.tier === 'B' || o.tier === 'G') out.tier = o.tier;
+    if (o.ev === 'vision' || o.ev === 'search') out.ev = o.ev;
     if (o.lv === 'L1' || o.lv === 'L2' || o.lv === 'L3') out.lv = o.lv;
     if (str(o.d)) out.d = (o.d as string).slice(0, 600);
     if (Array.isArray(o.log)) {
