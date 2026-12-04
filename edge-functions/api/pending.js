@@ -1,7 +1,7 @@
 // 待审单直读端点（A31 11-10；2026-11-28 清理：整张单路径已删）
 //
 //   GET  公开 —— ?book=<书>&vol=<章> 返回该章当前待审格，由条目现拼（Worker /v1/web/pending-doc：无 rev，落定与 AI 摘要已算好），
-//        边缘短缓存 15 秒。Worker 读不到或这章没有条目给 404，页面退回读 COS（COS 上是发站时的静态总表）。
+//        边缘短缓存 15 秒。Worker 读不到或这章没有条目给 404；页面不再退回 COS 上发站时的静态整张单（已删）。
 //        整张单（KV／web_inbox `pending` 行、POST put／hide／unhide／delete）已退役：land 停导整张单，manager `guji pending --kv` 同日删除。
 //        撤下／放回请用 `guji pending withdraw／restore`（改条目，经中心库生效）。
 //

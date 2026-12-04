@@ -603,17 +603,6 @@ export function proofInvite(index: ProofIndex | null, book: string, stem: string
     return typeof pendingFile === 'string' ? { pendingFile } : 'no';
 }
 
-/** 取 COS 上的一章待审单；没有给 null */
-export async function loadCosPending(book: string, vol: string, fetchImpl: typeof fetch = fetch, base = PROOF_BASE): Promise<unknown> {
-    if (!/^[\w-]+$/.test(book) || !SAFE_FILE.test(vol)) return null;
-    try {
-        const res = await fetchImpl(`${base}/${book}/${vol}.pending.json`);
-        return res.ok ? await res.json() : null;
-    } catch {
-        return null;
-    }
-}
-
 export const PENDING_INDEX_API = '/api/pending-index';
 
 /** 现算的各章剩余格数（`/api/pending-index`，按事件现算）：取不到给 null，页面沿用发站时的静态总表 */
@@ -650,10 +639,11 @@ export async function loadProofIndexLive(book: string): Promise<ProofIndex | nul
 export const PENDING_API = '/api/pending';
 
 /**
- * 取一章现行待审单：先读站点 KV（`/api/pending`，撤下一格、加一格当场生效，不等 COS 发布与 CDN），
- * 没有或读不到再退回 COS 的 pending.json。坏参数不发请求。
+ * 取一章现行待审单：只读 `/api/pending`（由条目现拼，撤下一格、加一格当场生效）。
+ * 没有或读不到给 null——不再退回 COS 的 `<章>.pending.json`（整张单已停导出，那里只剩旧数据，会把已裁定的格再显示出来）。
+ * 坏参数不发请求。
  */
-export async function loadPendingDoc(book: string, vol: string, fetchImpl: typeof fetch = fetch, base = PROOF_BASE, api = PENDING_API): Promise<unknown> {
+export async function loadPendingDoc(book: string, vol: string, fetchImpl: typeof fetch = fetch, api = PENDING_API): Promise<unknown> {
     if (!/^[\w-]+$/.test(book) || !SAFE_FILE.test(vol)) return null;
     try {
         const res = await fetchImpl(`${api}?book=${encodeURIComponent(book)}&vol=${encodeURIComponent(vol)}`);
@@ -661,8 +651,8 @@ export async function loadPendingDoc(book: string, vol: string, fetchImpl: typeo
             const doc = await res.json();
             if (doc && typeof doc === 'object' && Array.isArray((doc as { cells?: unknown }).cells)) return doc;
         }
-    } catch { /* 退回 COS */ }
-    return loadCosPending(book, vol, fetchImpl, base);
+    } catch { /* 读不到：交给调用方 */ }
+    return null;
 }
 
 const isBox = (v: unknown): v is Box =>

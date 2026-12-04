@@ -5,7 +5,7 @@ import {
     itemFields, parsePending, parseCord, alignFacsToCord, resolveCrop, estimateBox, resolvePage, cropRect, versionKeys, pickProofingChapter, loadProofing, submitReview,
     parseExtras, parseCands, pickFields, candSourceWord, hardPairChoices, parsePending, whyLabel, whyLabels, boxInCrop, shownCandidates, preselect, spriteUrl, ctxWorthShowing, proofInvite,
     readingOrder, cutConflict, chapterFileVariants, contextAround, attachPunct, positionIndex, pageColOf, classLabel, refOpLabel,
-    parseProofIndex, proofState, loadProofIndex, loadLiveCounts, applyLiveCounts, loadProofIndexLive, resetProofIndexCache, loadCosPending, loadPendingDoc, pickChapterByStem, canonicalProofVol, ALT_MAX,
+    parseProofIndex, proofState, loadProofIndex, loadLiveCounts, applyLiveCounts, loadProofIndexLive, resetProofIndexCache, loadPendingDoc, pickChapterByStem, canonicalProofVol, ALT_MAX,
 } from '../proofing';
 
 const pending = {
@@ -493,29 +493,20 @@ describe('COS 上的待审单（中心库发布）', () => {
         resetProofIndexCache();
         expect(await loadProofIndex((async () => { throw new Error('net'); }) as unknown as typeof fetch)).toBeNull();
     });
-    it('取一章待审单：地址按书与章拼；坏参数不发请求', async () => {
-        const f = jest.fn(async () => res(200, { rev: 'r', cells: [] }));
-        expect(await loadCosPending('b1', '001', f as unknown as typeof fetch, 'https://x/proof')).toEqual({ rev: 'r', cells: [] });
-        expect(f).toHaveBeenCalledWith('https://x/proof/b1/001.pending.json');
-        expect(await loadCosPending('b/1', '001', f as unknown as typeof fetch)).toBeNull();
-        expect(f).toHaveBeenCalledTimes(1);
-        expect(await loadCosPending('b1', '001', (async () => res(404)) as unknown as typeof fetch)).toBeNull();
-    });
-    it('loadPendingDoc：先读 KV 接口，没有或坏了退回 COS', async () => {
-        const kvDoc = { rev: 'r2', cells: [{ cell: '1:1:1' }] };
-        const cosDoc = { rev: 'r1', cells: [] };
-        const mk = (kv: () => Promise<unknown>) => jest.fn(async (u: string) => (u.startsWith('/api/pending') ? kv() : res(200, cosDoc)));
-        const f1 = mk(async () => res(200, kvDoc));
-        expect(await loadPendingDoc('b1', '001', f1 as unknown as typeof fetch, 'https://x/proof')).toEqual(kvDoc);
+    it('loadPendingDoc：只读 /api/pending；没有、坏了、读不到都给 null，不退回 COS；坏参数不发请求', async () => {
+        const doc = { cells: [{ cell: '1:1:1' }] };
+        const f1 = jest.fn(async () => res(200, doc));
+        expect(await loadPendingDoc('b1', '001', f1 as unknown as typeof fetch)).toEqual(doc);
         expect(f1).toHaveBeenCalledWith('/api/pending?book=b1&vol=001');
         expect(f1).toHaveBeenCalledTimes(1);
-        const f2 = mk(async () => res(404));
-        expect(await loadPendingDoc('b1', '001', f2 as unknown as typeof fetch, 'https://x/proof')).toEqual(cosDoc);
-        const f3 = mk(async () => { throw new Error('net'); });
-        expect(await loadPendingDoc('b1', '001', f3 as unknown as typeof fetch, 'https://x/proof')).toEqual(cosDoc);
-        const f4 = mk(async () => res(200, { success: false }));
-        expect(await loadPendingDoc('b1', '001', f4 as unknown as typeof fetch, 'https://x/proof')).toEqual(cosDoc);
-        expect(await loadPendingDoc('b/1', '001', f4 as unknown as typeof fetch)).toBeNull();
+        for (const bad of [async () => res(404), async () => { throw new Error('net'); }, async () => res(200, { success: false })]) {
+            const f = jest.fn(bad);
+            expect(await loadPendingDoc('b1', '001', f as unknown as typeof fetch)).toBeNull();
+            expect(f).toHaveBeenCalledTimes(1);          // 只问一次接口，没有第二次去 COS
+        }
+        const f5 = jest.fn(async () => res(200, doc));
+        expect(await loadPendingDoc('b/1', '001', f5 as unknown as typeof fetch)).toBeNull();
+        expect(f5).not.toHaveBeenCalled();
     });
     it('loadProofing：COS 有待审单就用它，章按文件名找（不看 proofing 标记）', async () => {
         const index = { chapters: [{ file: '001', title: '卷首', cord_file: '001.cord.json' }] };
