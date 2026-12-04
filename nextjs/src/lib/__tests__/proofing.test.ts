@@ -87,6 +87,9 @@ describe('cord / 裁剪', () => {
         expect(resolveCrop(y, c)?.box).toEqual([10, 20, 30, 40]);
         expect(resolveCrop(x, null)).toBeNull();
         expect(resolveCrop({ a: '9:1:1' }, c)).toBeNull();
+        const ab = parseCord({ pages: [{ page: 18, canvas: { seq: '0018', width: 2000, height: 3000 }, cells: [{ a: '18:6:1a', box: [1342, 724, 103, 126] }, { a: '18:6:1b', box: [1248, 702, 105, 154] }] }] });
+        expect(resolveCrop({ a: '18:6:1' }, ab)?.box).toEqual([1248, 702, 197, 154]);   // 无后缀格号：取 a／b 两半格外接，不估位
+        expect(resolveCrop({ a: '18:6:1a' }, ab)?.box).toEqual([1342, 724, 103, 126]);
     });
     it('排除格没有框：按同列相邻字推算，同列无框则只给整页', () => {
         const cd = parseCord({ pages: [{ page: 141, canvas: { seq: '0141', width: 1000, height: 1500 }, cells: [
