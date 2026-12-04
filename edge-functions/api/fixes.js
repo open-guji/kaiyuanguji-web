@@ -11,7 +11,7 @@
 import { getCorsHeaders, ALLOWED_ORIGINS, checkAdminAuth, checkMemberCookie, bearerToken, desensitizeText, readInboxAll, writeInboxStrict } from './feedback.js';
 import { RE_TARGET } from './thread.js';
 
-const RE_BOOK = /^[0-9a-z]{3,24}$/;
+const RE_BOOK = /^[0-9a-z]{4,24}$/;
 const RE_VOL = /^[A-Za-z0-9._-]{1,16}$/;
 const LIST_MAX = 256;
 const GET_BATCH = 20;

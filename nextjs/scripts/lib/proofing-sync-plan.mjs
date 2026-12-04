@@ -11,7 +11,7 @@ import { createHash } from 'node:crypto';
 
 export const WEB_PREFIX = 'feedback/lists/web/';
 
-const RE_BOOK = /^[0-9a-z]{3,24}$/; // 与 edge-functions/api/cellreview.js 同
+const RE_BOOK = /^[0-9a-z]{4,24}$/; // 与 edge-functions/api/cellreview.js 同
 
 /**
  * 总索引 proof/index.json：{books: {<书>: {<章>: {n}}}}，n＝开着的条目数（发站时的静态值，页面再用现算的盖掉；没有 rev）。

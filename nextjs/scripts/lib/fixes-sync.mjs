@@ -16,7 +16,7 @@ import { validateTeamWrite } from '../../../edge-functions/api/fixes.js';
 export const FIX_KINDS = ['char', 'span', 'entity'];
 /** /api/thread 管理读的两类：表态（同意／有不同看法）、回复 */
 export const THREAD_KINDS = ['vote', 'reply'];
-const RE_BOOK = /^[0-9a-z]{3,24}$/;
+const RE_BOOK = /^[0-9a-z]{4,24}$/;
 
 export function fixesSnapshotPath(book) {
     if (!RE_BOOK.test(book)) throw new Error(`book 无效：${book}`);
