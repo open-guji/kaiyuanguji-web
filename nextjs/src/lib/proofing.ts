@@ -1005,7 +1005,7 @@ export interface ProofingDeps {
     getManifest: (id: string) => Promise<unknown>;
     getIndex: (id: string, key: string) => Promise<unknown>;
     getFile: (id: string, key: string, file: string) => Promise<unknown>;
-    /** 中心库发到 COS 的待审单（`proof/<书>/<章>.pending.json`）；取不到给 null，退回 book-text 的 pending_file */
+    /** 中心库发到 COS 的待审单（`proof/<书>/<章>.pending.json`）；取不到给 null（页面回 none）；不再按 book-text 章条目的 pending_file 读旧单 */
     getCosPending?: (book: string, vol: string) => Promise<unknown>;
 }
 
@@ -1035,27 +1035,27 @@ async function getChapterFile(deps: ProofingDeps, book: string, key: string, fil
 /** 取待审单与（若有）cord、char。没有该册、没声明、取不到都不抛，回 status */
 export async function loadProofing(deps: ProofingDeps, book: string, vol: string): Promise<ProofingLoad> {
     try {
-        // 待审单先读 COS（中心库每日发布）；没有再按 book-text 章条目的 pending_file 找（过渡期）
+        // 待审单只读现拼的 /api/pending（getCosPending）；没有就是没有，不再按 book-text 章条目的 pending_file 退回旧整张单
         const cosRaw = deps.getCosPending && SAFE_FILE.test(vol) ? await deps.getCosPending(book, vol).catch(() => null) : null;
-        const manifest = await deps.getManifest(book).catch(() => (cosRaw ? null : Promise.reject(new Error('manifest'))));
+        if (!cosRaw) return { status: 'none' };
+        const manifest = await deps.getManifest(book).catch(() => null);
         for (const versionKey of versionKeys(manifest)) {
             // 某一版本的目录取不到不挡其他版本
             const index = await deps.getIndex(book, versionKey).catch(() => null);
-            const chapter = cosRaw ? pickChapterByStem(index, vol) : pickProofingChapter(index, vol);
-            const pendingFile = cosRaw ? `${vol}.pending.json` : chapter?.pending_file;
-            if (!chapter || typeof pendingFile !== 'string' || !SAFE_FILE.test(pendingFile)) continue;
+            const chapter = pickChapterByStem(index, vol);
+            const pendingFile = `${vol}.pending.json`;
+            if (!chapter || !SAFE_FILE.test(pendingFile)) continue;
             const named = (k: string) => (typeof chapter[k] === 'string' && SAFE_FILE.test(chapter[k] as string) ? (chapter[k] as string) : null);
             const cordFile = named('cord_file');
             const charFile = named('char_file');
             // 已标点的章：上下文带上标点（阅读器瘦身副本小一些、读过的人浏览器里也可能已有，优先用它）
             const punctFile = named('reader_punct_file') ?? named('punct_file');
             const [pendingRaw, cordRaw, charRaw, punctRaw] = await Promise.all([
-                cosRaw ?? deps.getFile(book, versionKey, pendingFile),
+                cosRaw,
                 cordFile ? getChapterFile(deps, book, versionKey, cordFile) : null,
                 charFile ? getChapterFile(deps, book, versionKey, charFile) : null,
                 charFile && punctFile ? getChapterFile(deps, book, versionKey, punctFile) : null,
             ]);
-            if (!pendingRaw) return { status: 'error' };
             const pending = parsePending(pendingRaw);
             // 规范的 pending 先不带 c／cand：机器读字从 char_file 补
             if (charRaw && pending.cells.some(c => !c.c)) {
@@ -1067,8 +1067,7 @@ export async function loadProofing(deps: ProofingDeps, book: string, vol: string
             return { status: 'ok', pending, cord: cordRaw ? parseCord(cordRaw) : null, versionKey, pendingFile, order: charRaw ? attachPunct(readingOrder(charRaw), punctRaw, charRaw) : [], chapterTitle };
         }
         // COS 上有待审单、文本目录里却找不到这一章：照样给待审单，只是没有整页框和前后文
-        if (cosRaw) return { status: 'ok', pending: parsePending(cosRaw), cord: null, versionKey: 'default', pendingFile: `${vol}.pending.json`, order: [] };
-        return { status: 'none' };
+        return { status: 'ok', pending: parsePending(cosRaw), cord: null, versionKey: 'default', pendingFile: `${vol}.pending.json`, order: [] };
     } catch {
         return { status: 'error' };
     }

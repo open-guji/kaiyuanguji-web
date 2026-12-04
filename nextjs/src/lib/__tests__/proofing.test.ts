@@ -56,23 +56,25 @@ describe('规范形（book-text#148）：cells 键为 cell、无 c／cand／box'
     });
     it('机器读字从 char_file 补', async () => {
         const char = { version: '1.0.0', book_id: 'b', volume: 1, pages: [{ page: 3, columns: [{ col: 1, cells: [{ a: '3:1:1', c: '欽' }, { a: '3:1:2', c: '定' }] }] }] };
-        const idx = { chapters: [{ vol: '001', proofing: true, pending_file: '001.pending.json', char_file: '001.char.json', cord_file: '001.cord.json' }] };
+        const idx = { chapters: [{ file: '001.json', vol: '001', proofing: true, pending_file: '001.pending.json', char_file: '001.char.json', cord_file: '001.cord.json' }] };
         const r = await loadProofing({
             getManifest: async () => ({ versions: [{ key: 'original' }] }),
             getIndex: async () => idx,
-            getFile: async (_i, _k, f) => (f.includes('pending') ? { rev: '001-r1', cells: [{ cell: '3:1:2', review: 'pending' }] } : f.includes('char') ? char : { pages: [{ page: 3, canvas: { seq: '0003', width: 100 }, cells: [] }] }),
+            getCosPending: async () => ({ rev: '001-r1', cells: [{ cell: '3:1:2', review: 'pending' }] }),
+            getFile: async (_i, _k, f) => (f.includes('char') ? char : { pages: [{ page: 3, canvas: { seq: '0003', width: 100 }, cells: [] }] }),
         }, 'b', '001');
         expect(r.status).toBe('ok');
         if (r.status === 'ok') expect(r.pending.cells[0].c).toBe('定');
     });
     it('文本层的整理本占位〓▣、缺字□不当机器读字', async () => {
         const char = { version: '1.0.0', book_id: 'b', volume: 1, pages: [{ page: 3, columns: [{ col: 1, cells: [{ a: '3:1:1', c: '〓' }, { a: '3:1:2', c: '▣' }, { a: '3:1:3', c: '□' }, { a: '3:1:4', c: '定' }] }] }] };
-        const idx = { chapters: [{ vol: '001', proofing: true, pending_file: '001.pending.json', char_file: '001.char.json' }] };
+        const idx = { chapters: [{ file: '001.json', vol: '001', proofing: true, pending_file: '001.pending.json', char_file: '001.char.json' }] };
         const cells = ['3:1:1', '3:1:2', '3:1:3', '3:1:4'].map(cell => ({ cell, review: 'pending' }));
         const r = await loadProofing({
             getManifest: async () => ({ versions: [{ key: 'original' }] }),
             getIndex: async () => idx,
-            getFile: async (_i, _k, f) => (f.includes('pending') ? { rev: '001-r1', cells } : char),
+            getCosPending: async () => ({ rev: '001-r1', cells }),
+            getFile: async () => char,
         }, 'b', '001');
         expect(r.status).toBe('ok');
         if (r.status === 'ok') expect(r.pending.cells.map(c => c.c ?? '')).toEqual(['', '', '', '定']);
@@ -126,7 +128,8 @@ describe('loadProofing', () => {
     const deps = (over: Record<string, unknown> = {}) => ({
         getManifest: async () => manifest,
         getIndex: async () => index,
-        getFile: async (_i: string, _k: string, f: string) => (f.includes('pending') ? pending : cord),
+        getCosPending: async () => pending,
+        getFile: async () => cord,
         ...over,
     });
     it('版本与章的挑选', () => {
@@ -142,9 +145,10 @@ describe('loadProofing', () => {
         expect(r.status).toBe('ok');
     });
     it('没声明、取不到、抛错都不抛', async () => {
-        expect((await loadProofing(deps({ getManifest: async () => null }), 'b1', 'vol01')).status).toBe('none');
-        expect((await loadProofing(deps({ getFile: async () => null }), 'b1', 'vol01')).status).toBe('error');
-        expect((await loadProofing(deps({ getIndex: async () => { throw new Error('x'); } }), 'b1', 'vol01')).status).toBe('none');
+        expect((await loadProofing(deps({ getManifest: async () => null }), 'b1', 'vol01')).status).toBe('ok');   // 没有文本目录也给待审单（无整页框）
+        expect((await loadProofing(deps({ getCosPending: async () => null }), 'b1', 'vol01')).status).toBe('none');
+        expect((await loadProofing(deps({ getCosPending: async () => { throw new Error('x'); } }), 'b1', 'vol01')).status).toBe('none');
+        expect((await loadProofing(deps({ getIndex: async () => { throw new Error('x'); } }), 'b1', 'vol01')).status).toBe('ok');
         // 第一个版本目录抛错，第二个版本照样能取到
         let n = 0;
         expect((await loadProofing(deps({ getIndex: async () => { if (n++ === 0) throw new Error('x'); return index; } }), 'b1', 'vol01')).status).toBe('ok');
@@ -155,15 +159,16 @@ describe('loadProofing', () => {
         const asked: string[] = [];
         const r = await loadProofing(deps({ getIndex: async () => idx, getFile: async (_i: string, _k: string, f: string) => {
             asked.push(f);
-            return f.includes('pending') ? pending : f.includes('char') ? ch : f === 'vol01.punct.reader.json' ? { punctuations: [{ mark: '。', kind: 'point', pos: 'after', anchor: '1:1:2' }] } : null;
+            return f.includes('char') ? ch : f === 'vol01.punct.reader.json' ? { punctuations: [{ mark: '。', kind: 'point', pos: 'after', anchor: '1:1:2' }] } : null;
         } }), 'b1', 'vol01');
         expect(r.status).toBe('ok');
         expect(asked).not.toContain('vol01.punct.json');
         expect(r.status === 'ok' && r.order.map(s => s.c + (s.post ?? '')).join('')).toBe('甲乙。');
     });
-    it('文件名带路径不请求', async () => {
-        const bad = { chapters: [{ vol: 'vol01', proofing: true, pending_file: '../x.json' }] };
-        expect((await loadProofing(deps({ getIndex: async () => bad }), 'b1', 'vol01')).status).toBe('none');
+    it('章号带路径不请求', async () => {
+        const getCosPending = jest.fn(async () => pending);
+        expect((await loadProofing(deps({ getCosPending }), 'b1', '../x')).status).toBe('none');
+        expect(getCosPending).not.toHaveBeenCalled();
     });
 });
 
@@ -523,11 +528,13 @@ describe('COS 上的待审单（中心库发布）', () => {
         expect(getFile.mock.calls.map(c => (c as unknown[])[2])).toEqual(['001.cord.json']);
         expect(pickChapterByStem(index, '002')).toBeNull();
     });
-    it('loadProofing：COS 没有就退回 book-text；COS 有而目录里没这章也给待审单', async () => {
+    it('loadProofing：现拼单子没有就是 none，不退回 book-text 的 pending_file；目录里没这章也给待审单', async () => {
         const index = { chapters: [{ file: 'vol01.json', vol: 'vol01', proofing: true, pending_file: 'vol01.pending.json' }] };
-        const base = { getManifest: async () => ({ versions: [{ key: 'default' }] }), getIndex: async () => index, getFile: async () => pending };
+        const getFile = jest.fn(async () => pending);
+        const base = { getManifest: async () => ({ versions: [{ key: 'default' }] }), getIndex: async () => index, getFile };
         const r1 = await loadProofing({ ...base, getCosPending: async () => null }, 'b1', 'vol01');
-        expect(r1.status === 'ok' && r1.pendingFile).toBe('vol01.pending.json');
+        expect(r1.status).toBe('none');
+        expect(getFile).not.toHaveBeenCalled();
         const r2 = await loadProofing({ ...base, getManifest: async () => { throw new Error('x'); }, getCosPending: async () => pending }, 'b1', '009');
         expect(r2.status === 'ok' && r2.cord).toBeNull();
     });
