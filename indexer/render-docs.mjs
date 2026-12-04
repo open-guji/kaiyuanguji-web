@@ -18,7 +18,7 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
 import { once } from 'node:events';
-import { buildWorkDoc, buildBookDoc, buildCollectionDoc, buildEntityDoc, buildJuanDocs, readDetail, addEditionStats } from './lib/doc-builders.mjs';
+import { buildWorkDoc, buildBookDoc, buildCollectionDoc, buildEntityDoc, buildJuanDocs, hasSiteText, readDetail, addEditionStats } from './lib/doc-builders.mjs';
 import { iterAllRoots, insideRoot, indexDirFor } from './lib/shards.mjs';
 import { createReadStats, readStatsProblem } from './lib/derived-core.mjs';
 import { isTombstone } from './lib/tombstone.mjs';
@@ -105,7 +105,7 @@ export async function renderDocs({ draftDir, prodDir, textDir, derivedDir, outDi
             n++;
             const detail = safeDetail(rootDir, entry, isDraft);
             if (!detail || isTombstone(detail)) continue;
-            if (sinks.works) { addEditionStats(editionStats, detail, isDraft); await sinks.works.write(buildWorkDoc(entry, detail, isDraft)); }
+            if (sinks.works) { addEditionStats(editionStats, detail, isDraft); await sinks.works.write(buildWorkDoc(entry, detail, isDraft, { siteText: hasSiteText(textDir, entry) })); }
             if (sinks.juans) for (const j of buildJuanDocs(textDir, entry)) await sinks.juans.write(j);
         }
         if (sinks.juans) {   // 自校文本挂在 Book 上，按所属 work_id 出 juans
@@ -131,7 +131,7 @@ export async function renderDocs({ draftDir, prodDir, textDir, derivedDir, outDi
             n++;
             const detail = entry.path ? (safeDetail(rootDir, entry, isDraft, otherStats) ?? null) : null;
             if (isTombstone(detail)) continue;
-            await sinks.books.write(buildBookDoc(entry, detail, isDraft));
+            await sinks.books.write(buildBookDoc(entry, detail, isDraft, { siteText: hasSiteText(textDir, entry) }));
         }
     }
     for (const [name, builder] of [['collections', buildCollectionDoc], ['entities', buildEntityDoc]]) {

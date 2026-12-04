@@ -29,7 +29,7 @@ const saveName = (n: string) => { try { localStorage.setItem(NAME_KEY, n); } cat
 
 /**
  * 一处意见下的讨论：同意／有不同看法（匿名、一人一票可改）与回复（留称呼）。
- * 本页先读 /api/fixes（实时读 KV），刚提交的表态与回复刷新即可见；本页不重新拉清单，刚发的回复先标「刚刚」显示在本地。
+ * 本页先读 /api/fixes（实时读中心库收件箱），刚提交的表态与回复刷新即可见；本页不重新拉清单，刚发的回复先标「刚刚」显示在本地。
  */
 function Thread({ t, th, book, vol, target, fetchImpl }: { t: SiteT; th: FixThread; book: string; vol: string; target: string; fetchImpl?: typeof fetch }) {
     const [stance, setStance] = useState<Stance | null>(null);

@@ -42,6 +42,16 @@ export function hasTextValue(entry) {
 }
 
 /**
+ * 「外链有文本」（GUJI-359）：条目的 resources[] 里有 types 含 text 的资源（识典、维基文库等外站链接）。
+ * 与站内是否收了正文（has_site_text）互不排斥，同一条目可两者皆有。
+ */
+export function hasExtTextValue(detail) {
+    const rs = detail && detail.resources;
+    if (!Array.isArray(rs)) return false;
+    return rs.some((r) => r && typeof r === 'object' && Array.isArray(r.types) && r.types.includes('text'));
+}
+
+/**
  * swap 前的部类覆盖闸（overview#345，10-11 事故）：搜索机读原始仓，原始 Work 里没有 `classification`，
  * 部类只来自 build 产物的 `_classifications`；indexer 一旦读不到它，works 全部 classification 都是空串，
  * 但「带 classification 的过滤能跑通」那道检查（0 条也算过）发现不了——搜索页所有部类筛选恒为 0 条。

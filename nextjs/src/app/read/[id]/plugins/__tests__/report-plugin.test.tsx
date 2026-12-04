@@ -11,7 +11,10 @@ import { getSiteT } from '@/i18n/translate';
 import { fakeApi, rect } from '@/test-utils/reader-fake-api';
 
 const mockLoad = jest.fn();
-jest.mock('book-index-ui', () => ({ loadReaderFiles: (...a: unknown[]) => mockLoad(...a) }));
+jest.mock('book-index-ui', () => ({
+    loadReaderFiles: (...a: unknown[]) => mockLoad(...a),
+    adaptPunctJson: (raw: { punctuations?: unknown[] }) => raw.punctuations ?? [],
+}));
 
 import { reportPlugin } from '../report-plugin';
 
@@ -147,3 +150,113 @@ describe('report 插件：onChapter', () => {
         expect(await plugin.onChapter!(ctx({ file: '002' }))).toBeUndefined();
     });
 });
+
+describe('report 插件：编辑正文', () => {
+    const edState = (textVersion = '1.0.1') => ({
+        ...state(textVersion), punctVersion: '1.2.0', u: new Map([['3:1:4', 11], ['3:1:5', 12], ['3:1:6', 13], ['3:1:7', 14]]),
+        puncts: [{ anchor: '3:1:5', mark: '，', kind: 'point', pos: 'after' }, { anchor: '3:1:7', mark: '。', kind: 'point', pos: 'after' }],
+    });
+
+    it('onChapter 记下标点线版本与标点层', async () => {
+        mockLoad.mockResolvedValueOnce({ char: { version: '0.9.0' }, punct: { version: '0.3.1', punctuations: [{ anchor: '3:1:5', mark: '，' }] }, entity: null });
+        const { plugin } = setup(null);
+        const api = fakeApi({ ctx: { chapter: { file: '002' } as never, chapterKey: '002' } }).api;
+        expect(await plugin.onChapter!(api.ctx)).toMatchObject({ punctVersion: '0.3.1', puncts: [{ anchor: '3:1:5', mark: '，' }] });
+    });
+
+    it('缺文本版本：按钮灰掉；没有对读状态：不出按钮', () => {
+        const a = setup(edState(''));
+        render(<FeedbackProvider>{a.plugin.toolbar!.render(a.api)}</FeedbackProvider>);
+        expect(screen.getByTestId('text-edit-open')).toBeDisabled();
+        const b = setup(null);
+        const { container } = render(<FeedbackProvider>{b.plugin.toolbar!.render(b.api)}</FeedbackProvider>);
+        expect(container.textContent).toBe('');
+    });
+
+    it('点「编辑正文」→ 改字、改标点 → 检查改动列出两处 → 提交一次 kind=edit', async () => {
+        const fetchImpl = okFetch();
+        const { plugin, api } = setup(edState(), fetchImpl);
+        render(<FeedbackProvider>{plugin.toolbar!.render(api)}{plugin.overlay!(api)}</FeedbackProvider>);
+        act(() => { fireEvent.click(screen.getByTestId('text-edit-open')); });
+        const panel = screen.getByTestId('text-edit');
+        const box = within(panel).getByDisplayValue('庫全，總目。') as HTMLTextAreaElement;
+        fireEvent.input(box, { target: { value: '庫全。總日。' } });
+        fireEvent.click(within(panel).getByRole('button', { name: '检查改动' }));
+        const review = screen.getByTestId('text-edit-review');
+        expect(review.textContent).toContain('共 2 处：文字 1 处、标点 1 处');
+        await act(async () => { fireEvent.click(within(panel).getByRole('button', { name: '提交 2 处' })); });
+        expect(fetchImpl).toHaveBeenCalledTimes(1);
+        const body = JSON.parse(fetchImpl.mock.calls[0][1].body);
+        expect(body).toMatchObject({ kind: 'edit', book_id: '96mid1ogzk', volume: '002', text_version: '1.0.1', punct_version: '1.2.0' });
+        expect(body.items).toEqual([
+            { kind: 'char', cell_id: '3:1:7', u: 14, old_char: '目', new_char: '日' },
+            { kind: 'span', sub: 'punct', start: '3:1:5', end: '3:1:6', u_start: 12, u_end: 13, old_text: '全，總', new_text: '全。總' },
+        ]);
+        await waitFor(() => expect(screen.getByRole('status').textContent).toContain('已收到 2 处修改'));
+    });
+
+    it('有改动时「取消」要点两次', () => {
+        const { plugin, api } = setup(edState());
+        render(<FeedbackProvider>{plugin.toolbar!.render(api)}{plugin.overlay!(api)}</FeedbackProvider>);
+        act(() => { fireEvent.click(screen.getByTestId('text-edit-open')); });
+        fireEvent.input(screen.getByDisplayValue('庫全，總目。'), { target: { value: '庫全總目。' } });
+        fireEvent.click(screen.getByRole('button', { name: '取消' }));
+        expect(screen.getByTestId('text-edit')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: '放弃改动？再点一次' }));
+        expect(screen.queryByTestId('text-edit')).toBeNull();
+    });
+
+    /** 阅读器原地编辑接口的假身（book-index-ui 的 api.edit） */
+    function inlineEdit(edited: Record<string, string>) {
+        const ed = {
+            active: false, dirty: Object.keys(edited).length,
+            start: jest.fn(() => { ed.active = true; }),
+            stop: jest.fn(() => { ed.active = false; }),
+            read: () => new Map(Object.entries(edited)),
+        };
+        return ed;
+    }
+
+    it('阅读器支持原地编辑：在正文里改，贴底条「检查改动」读回改过的段、比出差异、提交；交完退出编辑', async () => {
+        const fetchImpl = okFetch();
+        const { plugin, api } = setup(edState(), fetchImpl);
+        const ed = inlineEdit({ '0': '庫全。總日。' });
+        (api as unknown as { edit: unknown }).edit = ed;
+        render(<FeedbackProvider>{plugin.toolbar!.render(api)}{plugin.overlay!(api)}</FeedbackProvider>);
+        act(() => { fireEvent.click(screen.getByTestId('text-edit-open')); });
+        expect(ed.start).toHaveBeenCalledWith({ paragraphs: [{ key: '0', text: '庫全，總目。', heading: undefined }], focus: '0' });
+        expect(screen.queryByTestId('text-edit')).toBeNull(); // 不出横排编辑稿
+        const bar = screen.getByTestId('text-edit-bar');
+        expect(bar.textContent).toContain('已改 1 段');
+        fireEvent.click(within(bar).getByRole('button', { name: '检查改动' }));
+        const review = screen.getByTestId('text-edit-review');
+        expect(review.textContent).toContain('共 2 处：文字 1 处、标点 1 处');
+        await act(async () => { fireEvent.click(within(review).getByRole('button', { name: '提交 2 处' })); });
+        const body = JSON.parse(fetchImpl.mock.calls[0][1].body);
+        expect(body.items).toHaveLength(2);
+        await waitFor(() => expect(screen.getByRole('status').textContent).toContain('已收到 2 处修改'));
+        fireEvent.click(within(screen.getByTestId('text-edit-review')).getByRole('button', { name: '关闭' }));
+        expect(ed.stop).toHaveBeenCalled();
+        expect(screen.queryByTestId('text-edit-bar')).toBeNull();
+    });
+
+    it('原地编辑：「继续修改」回到正文；有改动时「取消」要点两次才退出', () => {
+        const { plugin, api } = setup(edState());
+        const ed = inlineEdit({ '0': '庫全總目。' });
+        (api as unknown as { edit: unknown }).edit = ed;
+        render(<FeedbackProvider>{plugin.toolbar!.render(api)}{plugin.overlay!(api)}</FeedbackProvider>);
+        act(() => { fireEvent.click(screen.getByTestId('text-edit-open')); });
+        const bar = screen.getByTestId('text-edit-bar');
+        fireEvent.click(within(bar).getByRole('button', { name: '检查改动' }));
+        fireEvent.click(screen.getByRole('button', { name: '继续修改' }));
+        expect(screen.queryByTestId('text-edit-review')).toBeNull();
+        expect(ed.stop).not.toHaveBeenCalled();
+        fireEvent.click(within(bar).getByRole('button', { name: '取消' }));
+        expect(ed.stop).not.toHaveBeenCalled();
+        fireEvent.click(within(bar).getByRole('button', { name: '放弃改动？再点一次' }));
+        expect(ed.stop).toHaveBeenCalled();
+        expect(screen.queryByTestId('text-edit-bar')).toBeNull();
+    });
+});
+
+export {};

@@ -17,10 +17,10 @@ import { commonsResolver, displayImageUrl } from '@/lib/commons-warp';
 import { canShow, cpLabel, shownZi } from '@/lib/zi-display';
 import {
     isPlaceholder, isSegDefect, reasonGroupKey, reasonGroupLabel, loadPendingDoc, contextAround, cropRect, getAid, loadProofing, pageColOf, positionIndex, preselect, readDone, resolvePage, alignFacsToCord,
-    refOpLabel, resolveCrop, cutConflict, type PendingSent, type SentMark, shownCandidates, candSourceWord, hardPairChoices, ctxWorthShowing, isDianHint, spriteUrl, submitReview, itemFields, whyLabels, writeDone, boxInCrop,
-    type Box, type CellContext, type CordIndex, type DoneMap, type PendingCell, type ReadSlot, type ReviewChoice, type ShownCand, type SpriteRef,
+    refOpLabel, resolveCrop, cutConflict, type PendingSent, type SentMark, shownCandidates, candSourceWord, hardPairChoices, ctxWorthShowing, isDianHint, submitReview, itemFields, whyLabels, writeDone, boxInCrop,
+    type Box, type CellContext, type CordIndex, type DoneMap, type PendingCell, type ReadSlot, type ReviewChoice, type ShownCand,
     loadProofIndexLive, canonicalProofVol, volTitle, proofState, versionKeys, chapterTitles, buildToc, isAllVol, mergedKey, rawA, type ProofingLoad, type TocEntry,
-    ALT_SHOW, type AltCand, pickFields, type Pick,
+    ALT_SHOW, releasedGroup, type AltCand, pickFields, type Pick,
     QUICK_GROUPS, quickPick, readDefer, writeDefer, type AiAnalysis,
 } from '@/lib/proofing';
 
@@ -102,7 +102,7 @@ function btnStyle(kind: BtnKind, on = false, disabled = false): React.CSSPropert
     return base;
 }
 /** 卡上「字」的字体（上下文、候选、现字） */
-const ZI_FONT = "'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', serif";
+const ZI_FONT = "'KygZi', 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', serif";
 const CHIP: React.CSSProperties = { fontSize: 12, lineHeight: '20px', padding: '0 8px', borderRadius: 10, fontWeight: 500 };
 const NO_IMG: React.CSSProperties = { width: 104, height: 104, boxSizing: 'border-box', border: '1px dashed #d8ccb6', borderRadius: 6, background: '#faf7f2', fontSize: 12, color: '#8a7a66', display: 'flex', alignItems: 'center', justifyContent: 'center', textAlign: 'center', padding: 6, lineHeight: '16px' };
 /** 底部单选项：小圆角按钮，选中的深底白字 */
@@ -130,7 +130,7 @@ function loadImage(url: string): Promise<HTMLImageElement | null> {
 }
 
 /** 只负责把原页图的一块画出来，不读回像素。裁图带四周方便认字，红框标出这一格实际识别的范围（用户 2026-10-20） */
-function CellCrop({ src, crop, estimated }: { src: string; crop: { box: [number, number, number, number]; canvasWidth: number }; estimated?: boolean }) {
+function CellCrop({ src, crop, estimated, size = 160 }: { src: string; crop: { box: [number, number, number, number]; canvasWidth: number }; estimated?: boolean; size?: number }) {
     const [bx, by, bw, bh] = crop.box;
     const cw = crop.canvasWidth;
     const ref = useRef<HTMLCanvasElement>(null);
@@ -143,7 +143,7 @@ function CellCrop({ src, crop, estimated }: { src: string; crop: { box: [number,
             if (!img) return setFailed(true);
             const c = { box: [bx, by, bw, bh] as [number, number, number, number], seq: '', canvasWidth: cw };
             const [sx, sy, sw, sh] = cropRect(c, img.naturalWidth, img.naturalHeight);
-            const scale = Math.min(2, 160 / Math.max(sw, sh));
+            const scale = Math.min(2, size / Math.max(sw, sh));
             cv.width = Math.max(1, Math.round(sw * scale));
             cv.height = Math.max(1, Math.round(sh * scale));
             const g = cv.getContext('2d');
@@ -156,30 +156,13 @@ function CellCrop({ src, crop, estimated }: { src: string; crop: { box: [number,
             g.strokeRect(ix - 1, iy - 1, iw + 2, ih + 2);
         });
         return () => { cancelled = true; };
-    }, [src, bx, by, bw, bh, cw, estimated]);
+    }, [src, bx, by, bw, bh, cw, estimated, size]);
     if (failed) return <div style={{ color: '#999', fontSize: 12 }}>原图加载失败</div>;
-    return <canvas ref={ref} aria-label="原页裁图（红框是这一格）" style={{ maxWidth: 160, maxHeight: 160, background: '#eee' }} />;
-}
-
-/** 雪碧图里的一块（GUJI-557）。加载失败通知上层，由上层回退到原页 IIIF 裁图 */
-function SpriteCrop({ url, sprite, label, onFail }: { url: string; sprite: SpriteRef; label: string; onFail: (url: string) => void }) {
-    useEffect(() => {
-        let cancelled = false;
-        loadImage(url).then(img => { if (!cancelled && !img) onFail(url); });
-        return () => { cancelled = true; };
-    }, [url, onFail]);
-    return (
-        <div role="img" aria-label={label} data-testid="sprite-crop"
-            style={{ width: sprite.w, height: sprite.h, background: `#fff url(${url}) -${sprite.x}px -${sprite.y}px no-repeat`, border: '1px solid #ddd' }} />
-    );
+    return <canvas ref={ref} aria-label="原页裁图（红框是这一格）" style={{ maxWidth: size, maxHeight: size, background: '#eee' }} />;
 }
 
 interface CellRowProps {
     cell: PendingCell;
-    /** 能用的雪碧图地址（已排除加载失败的）；有就不用原页裁图 */
-    spriteSrc: string | null;
-    spriteBase: (s: string) => string | null;
-    onSpriteFail: (url: string) => void;
     imageUrl: string | null;
     crop: { box: [number, number, number, number]; canvasWidth: number; estimated?: boolean } | null;
     /** 没有框，但这一页在书影里（整页可看） */
@@ -249,7 +232,7 @@ function AiSummary({ ai }: { ai: AiAnalysis }) {
     return (
         <div data-testid="ai-summary">
             <div data-testid="ai-line">
-                <b>AI 倾向</b>：{ai.c ? <>「{zis(ai.c)}」{ai.k ? <span style={{ color: '#888' }}>（{AI_K_LABEL[ai.k]}）</span> : null}</> : '暂无倾向字'}
+                <b>AI 倾向</b>：{ai.nc ? <span data-testid="ai-nochar" style={{ color: '#8a3d06' }}>判这一格没有字</span> : ai.c ? <>「{zis(ai.c)}」{ai.k ? <span style={{ color: '#888' }}>（{AI_K_LABEL[ai.k]}）</span> : null}</> : '暂无倾向字'}
                 {' '}{ai.s}
                 {ai.oot && <span data-testid="ai-oot" style={{ color: '#b23b1d' }}>　候选里没有这个字</span>}
                 {ai.st === 'released' && <span style={{ color: '#2e7d32' }}>　已放行</span>}
@@ -278,18 +261,66 @@ function AiSummary({ ai }: { ai: AiAnalysis }) {
     );
 }
 
-/** 已放行格（AI 已核对、不在待审单里）：折叠列出，供审阅；格以永久编号 u 标识 */
-function ReleasedList({ items }: { items: { u: number; book?: string; ai: AiAnalysis }[] }) {
+/** 已放行格（AI 已核对、不在待审单里）：折叠列出，供抽查；格以永久编号 u 标识。点「看图」才裁单格图（带四周，红框标这一格） */
+interface ReleasedRow { v?: string; u: number; book?: string; ai: AiAnalysis; a?: string; imageUrl?: string | null; crop?: { box: [number, number, number, number]; canvasWidth: number; estimated?: boolean } | null }
+function ReleasedList({ items, onWrong }: { items: ReleasedRow[]; onWrong: (row: ReleasedRow, choice: 'char' | 'ai_confirm_none' | 'released_unsure', char?: string) => Promise<string | null> }) {
+    const [shownImg, setShownImg] = useState<Set<string>>(new Set());
+    const [formKey, setFormKey] = useState<string | null>(null);
+    const [wrongChar, setWrongChar] = useState('');
+    const [sent, setSent] = useState<Record<string, string>>({});
+    const [wrongErr, setWrongErr] = useState<string | null>(null);
+    const report = async (key: string, it: ReleasedRow, choice: 'char' | 'ai_confirm_none' | 'released_unsure', char?: string) => {
+        setWrongErr(null);
+        const e = await onWrong(it, choice, char);
+        if (e) return setWrongErr(e);
+        setSent(prev => ({ ...prev, [key]: choice === 'char' ? `改为「${char}」` : choice === 'ai_confirm_none' ? '这格不是字' : '看不出是什么字' }));
+        setFormKey(null); setWrongChar('');
+    };
+    const [grp, setGrp] = useState('');
     if (!items.length) return null;
+    const groups = [...new Set(items.map(it => releasedGroup(it.ai)))];
+    const shown = grp ? items.filter(it => releasedGroup(it.ai) === grp) : items;
     return (
         <details data-testid="released-list" style={{ margin: '0 0 8px', fontSize: 12, color: '#555' }}>
             <summary style={{ cursor: 'pointer', color: '#7a3b1d' }}>已放行 {items.length} 格（AI 已核对，可抽查）</summary>
+            {groups.length > 1 && (
+                <label style={{ display: 'block', margin: '4px 0' }}>按放行档看：
+                    <select data-testid="released-group" value={grp} onChange={e => setGrp(e.target.value)}>
+                        <option value="">全部（{items.length}）</option>
+                        {groups.map(g => <option key={g} value={g}>{g}（{items.filter(it => releasedGroup(it.ai) === g).length}）</option>)}
+                    </select>
+                </label>
+            )}
             <ul style={{ margin: '4px 0', paddingLeft: 0, listStyle: 'none' }}>
-                {items.map(it => (
-                    <li key={it.book ? `${it.book}:${it.u}` : it.u} style={{ padding: '4px 0', borderTop: '1px solid #eee5d0' }}>
-                        <span style={{ color: '#888' }}>字格 {it.u}　</span><AiSummary ai={it.ai} />
-                    </li>
-                ))}
+                {shown.map(it => {
+                    const key = it.book ? `${it.book}:${it.u}` : String(it.u);
+                    const open = shownImg.has(key);
+                    return (
+                        <li key={key} data-testid="released-item" style={{ padding: '4px 0', borderTop: '1px solid #eee5d0', display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+                            {open && it.imageUrl && it.crop && <div data-testid="released-img" style={{ flexShrink: 0 }}><CellCrop src={it.imageUrl} crop={it.crop} estimated={it.crop.estimated} /></div>}
+                            <div style={{ minWidth: 0 }}>
+                                <span style={{ color: '#888' }}>字格 {it.u}　{it.ai.tier ? <span data-testid="released-tier" style={{ ...CHIP, background: '#e8eefc', color: '#1e3a8a' }}>{releasedGroup(it.ai)}</span> : null}　</span>
+                                {it.crop && it.imageUrl
+                                    ? <button type="button" data-testid="released-view" onClick={() => setShownImg(prev => { const n = new Set(prev); if (n.has(key)) n.delete(key); else n.add(key); return n; })} className={BTN_CLASS} style={btnStyle('small')}>{open ? '收起图' : '看图'}</button>
+                                    : <span style={{ color: '#aaa' }}>（暂无图）</span>}
+                                {sent[key]
+                                    ? <span data-testid="released-wrong-done" style={{ marginLeft: 6, color: '#166534' }}>已登记放错：{sent[key]}</span>
+                                    : <button type="button" data-testid="released-wrong" onClick={() => { setFormKey(formKey === key ? null : key); setWrongErr(null); }} className={BTN_CLASS} style={{ ...btnStyle('small'), marginLeft: 6 }}>放错了</button>}
+                                {formKey === key && !sent[key] && (
+                                    <div data-testid="released-wrong-form" style={{ margin: '4px 0', display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                                        <span>应是</span>
+                                        <input aria-label="正确的字" value={wrongChar} onChange={e => setWrongChar(e.target.value)} maxLength={2} style={{ width: 56, height: 28, padding: '0 6px', border: '1px solid #cdbfa6', borderRadius: 6 }} />
+                                        <button type="button" disabled={[...wrongChar].length !== 1} onClick={() => report(key, it, 'char', wrongChar)} className={BTN_CLASS} style={btnStyle('primary', false, [...wrongChar].length !== 1)}>提交这个字</button>
+                                        <button type="button" onClick={() => report(key, it, 'ai_confirm_none')} className={BTN_CLASS} style={btnStyle('small')}>其实不是字</button>
+                                        <button type="button" onClick={() => report(key, it, 'released_unsure')} className={BTN_CLASS} style={btnStyle('small')}>说不出是什么字</button>
+                                        {wrongErr && <span role="alert" style={{ color: '#b23b1d' }}>{wrongErr}</span>}
+                                    </div>
+                                )}
+                                <AiSummary ai={it.ai} />
+                            </div>
+                        </li>
+                    );
+                })}
             </ul>
         </details>
     );
@@ -396,70 +427,27 @@ function ContextLine({ ctx, at, atChar, pendingSet }: { ctx: CellContext; at: st
     );
 }
 
-function Examples({ cell, spriteBase }: { cell: PendingCell; spriteBase: (s: string) => string | null }) {
-    const [bad, setBad] = useState<Set<string>>(new Set());
-    const entries = Object.entries(cell.ex ?? {});
-    const urlKey = [...new Set(entries.flatMap(([, list]) => list.map(sp => spriteBase(sp.s)).filter((u): u is string => !!u)))].join('\n');
-    useEffect(() => {
-        let cancelled = false;
-        // 例子图没传到桶（或加载失败）就不显示，不留空白框
-        (urlKey ? urlKey.split('\n') : []).forEach(u => loadImage(u).then(img => { if (!cancelled && !img) setBad(prev => (prev.has(u) ? prev : new Set(prev).add(u))); }));
-        return () => { cancelled = true; };
-    }, [urlKey]);
-    const shown = entries
-        .map(([ch, list]) => [ch, list.filter(sp => { const u = spriteBase(sp.s); return !!u && !bad.has(u); })] as const)
-        .filter(([, list]) => list.length > 0);
-    if (!shown.length) return null;
-    return (
-        <div data-testid="examples" style={{ marginTop: 8, fontSize: 12, color: '#555' }}>
-            本书别处这几个字的样子
-            {shown.map(([ch, list]) => (
-                <div key={ch} style={{ display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap' }}>
-                    <b style={{ fontSize: 16 }}>{ch}</b>
-                    {list.map((sp, i) => (
-                        <div key={i} role="img" aria-label={`「${ch}」例 ${i + 1}`}
-                            style={{ width: sp.w, height: sp.h, border: '1px solid #ddd', background: `#fff url(${spriteBase(sp.s)}) -${sp.x}px -${sp.y}px no-repeat` }} />
-                    ))}
-                </div>
-            ))}
-        </div>
-    );
-}
-
 /**
- * 相似字（以字找字）：近似字的异体族按这格字图排好的前几名，带字体字形图（扩展区字不靠读者电脑的字体）。
+ * 相似字（以字找字）：近似字的异体族按这格字图排好的前几名，直接显示字（扩展区字靠本站网页字体 KygZi，显示不出的显示码位）。
  * 缺省展开 ALT_SHOW 个，其余点「再看」。点一个就提交，和候选按钮一样。数据在出待审单时算好，这里只显示。
  */
-function AltGrid({ alt, spriteBase, busy, picked: pickedChar, onPick }: {
-    alt: AltCand[]; spriteBase: (s: string) => string | null; busy: boolean; picked?: string; onPick: (c: string, pick: Pick) => void;
+function AltGrid({ alt, busy, picked: pickedChar, onPick }: {
+    alt: AltCand[]; busy: boolean; picked?: string; onPick: (c: string, pick: Pick) => void;
 }) {
     const [all, setAll] = useState(false);
-    const [bad, setBad] = useState<Set<string>>(new Set());
-    const urlKey = [...new Set(alt.map(a => (a.g ? spriteBase(a.g.s) : null)).filter((u): u is string => !!u))].join('\n');
-    useEffect(() => {
-        let cancelled = false;
-        // 字形图没传到桶（或加载失败）就只显示字，不留空白框
-        (urlKey ? urlKey.split('\n') : []).forEach(u => loadImage(u).then(img => { if (!cancelled && !img) setBad(prev => (prev.has(u) ? prev : new Set(prev).add(u))); }));
-        return () => { cancelled = true; };
-    }, [urlKey]);
     const shown = all ? alt : alt.slice(0, ALT_SHOW);
     return (
         <div data-testid="alt-grid" style={{ marginTop: 8 }}>
             <div style={{ fontSize: 12, color: '#555', marginBottom: 4 }}>相似字（按和这格字图的相像程度排，点一个就提交）</div>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 {shown.map((a, i) => {
-                    const u = a.g ? spriteBase(a.g.s) : null;
-                    const img = a.g && u && !bad.has(u) ? a.g : null;
                     const picked = pickedChar === a.c;
                     const tip = [a.p && a.p !== a.c ? `从「${shownZi(a.p)}」查到` : '', a.s !== undefined ? `像 ${pct(a.s)}` : '', canShow(a.c) ? '' : cpLabel(a.c)].filter(Boolean).join('，') || `选「${a.c}」`;
                     return (
                         <button key={a.c} type="button" disabled={busy} aria-pressed={picked} aria-label={`选「${a.c}」`} title={tip}
                             onClick={() => onPick(a.c, { src: 'alt', rank: i + 1, ...(a.p ? { pivot: a.p } : {}) })} className={BTN_CLASS}
                             style={{ ...btnStyle('cand', picked, busy), display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: 4, minWidth: 48, minHeight: 48 }}>
-                            {/* 只出一个字：有字体字形图（扩展区字不靠读者电脑的字体）就用图，没有才用文字；不再在下面重复一个小字 */}
-                            {img
-                                ? <span role="img" aria-hidden style={{ width: img.w, height: img.h, zoom: 0.42, background: `#fff url(${u}) -${img.x}px -${img.y}px no-repeat` }} />
-                                : <span style={{ fontSize: 24, lineHeight: '40px' }}><Zi c={a.c} /></span>}
+                            <span style={{ fontSize: 24, lineHeight: '40px' }}><Zi c={a.c} /></span>
                         </button>
                     );
                 })}
@@ -473,7 +461,7 @@ function AltGrid({ alt, spriteBase, busy, picked: pickedChar, onPick }: {
     );
 }
 
-function CellRow({ cell, spriteSrc, spriteBase, onSpriteFail, imageUrl, crop, pageOnly, done, failedErr, onSubmit, context, pendingSet, selected, onSelect }: CellRowProps) {
+function CellRow({ cell, imageUrl, crop, pageOnly, done, failedErr, onSubmit, context, pendingSet, selected, onSelect }: CellRowProps) {
     const [custom, setCustom] = useState('');
     const [note, setNote] = useState('');
     const [busy, setBusy] = useState(false);
@@ -553,13 +541,12 @@ function CellRow({ cell, spriteSrc, spriteBase, onSpriteFail, imageUrl, crop, pa
             <div style={{ display: 'flex', gap: 14, alignItems: 'flex-start', flexWrap: 'wrap' }}>
                 <div style={{ flexShrink: 0 }}>
                     {segDefect && imageUrl && crop ? <CellCrop src={imageUrl} crop={crop} />
-                        : spriteSrc && cell.img ? <SpriteCrop url={spriteSrc} sprite={cell.img} label="字块裁图" onFail={onSpriteFail} />
                         : imageUrl && crop ? <div>
                             <CellCrop src={imageUrl} crop={crop} estimated={crop.estimated} />
                             {crop.estimated && <div data-testid="crop-estimated" style={{ fontSize: 11, color: '#a60', maxWidth: 160 }}>这一格没有自己的坐标，橙色虚线是按同列相邻字推算的位置，仅供参考</div>}
                         </div>
                         : pageOnly ? <div data-testid="page-only" style={{ ...NO_IMG, color: '#a60' }}>这一格没有坐标，请在左侧整页上找{cellPlace(cell.a).replace(/第 \d+ 字.*$/, '')}</div>
-                        : <div style={NO_IMG}>这格还没有单格图</div>}
+                        : <div style={NO_IMG}>这格没有页图</div>}
                 </div>
                 <div style={{ flex: '1 1 260px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
                     {cell.sent && <SentLine sent={cell.sent} at={rawA(cell.a)} />}
@@ -569,6 +556,12 @@ function CellRow({ cell, spriteSrc, spriteBase, onSpriteFail, imageUrl, crop, pa
                         : null)}
                     {/* 机器没定出字时不放大「？」，免得和下面「比字形：最像 X」打架（GUJI-683） */}
                     {!cell.c && <div data-testid="no-machine-char" style={{ fontSize: 13, color: '#8a7a66' }}>机器没定出字，请看图从下面选或写</div>}
+                    {cell.glyphOcr1 && (
+                        <div data-testid="glyph-ocr1" style={{ fontSize: 13, color: '#6b5a48' }}>
+                            单字识别首位：<span style={{ fontSize: 20, fontFamily: ZI_FONT, color: '#1c1917' }}><Zi c={cell.glyphOcr1.c} /></span>
+                            （把握 {cell.glyphOcr1.s.toFixed(2)}）{cell.glyphOcr1.s < 0.5 && <span data-testid="glyph-ocr1-low" style={{ ...CHIP, background: '#fdebd3', color: '#8a3d06', marginLeft: 4 }}>低</span>}
+                        </div>
+                    )}
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                         {top.map((cd, i) => <CandButton key={cd.c} cd={cd} word={candSourceWord(cd, cell)} busy={busy} hotkey={String(i + 1)} picked={isPicked(cd.c)} onPick={c => pickChar(c, { src: 'cand', rank: i + 1 })} />)}
                         {showMore && more.map((cd, i) => <CandButton key={cd.c} cd={cd} word={candSourceWord(cd, cell)} busy={busy} hotkey={top.length + i + 1 <= 9 ? String(top.length + i + 1) : undefined} picked={isPicked(cd.c)} onPick={c => pickChar(c, { src: 'cand', rank: top.length + i + 1 })} />)}
@@ -589,6 +582,12 @@ function CellRow({ cell, spriteSrc, spriteBase, onSpriteFail, imageUrl, crop, pa
                         </span>
                     </div>
                     {kind !== 'char' && shownChar && <div data-testid="kind-draft" style={{ fontSize: 13, color: '#44403c' }}>已选：{KIND_OPTS.find(o => o.choice === kind)?.label} ＋ 字「{zis(shownChar)}」，点「确认提交」才交</div>}
+                    {cell.ai?.nc && !done && (
+                        <div data-testid="ai-nochar-confirm" style={{ fontSize: 13 }}>
+                            AI 看图判这一格没有字，请看图后确认
+                            <button type="button" disabled={busy} onClick={async () => { setBusy(true); setErr(null); const e = await onSubmit(cell, 'ai_confirm_none', undefined, undefined, note.trim() || undefined, true, undefined); setBusy(false); if (e) setErr(e); }} className={BTN_CLASS} style={{ ...btnStyle('small', false, busy), marginLeft: 8 }}>确认：非字</button>
+                        </div>
+                    )}
                     {preCand && !done && (
                         <div data-testid="preselect" style={{ fontSize: 13 }}>
                             以前有人判为「{zis(preCand)}」，后来切字有变动，请看图再确认
@@ -600,8 +599,7 @@ function CellRow({ cell, spriteSrc, spriteBase, onSpriteFail, imageUrl, crop, pa
             </div>
             {!hard && cell.grp && <CharRow testId="grp-row" label="同组字（形近一组，不预选）" chars={cell.grp.m} busy={busy} picked={shownChar} onPick={pickChar} />}
             {cell.dout && <CharRow testId="dout-row" label="AI 文意（候选外，不预选）" chars={cell.dout} busy={busy} picked={shownChar} onPick={pickChar} />}
-            {!hard && !cell.cands && cell.alt && cell.alt.length > 0 && <AltGrid alt={cell.alt} spriteBase={spriteBase} busy={busy} picked={shownChar} onPick={pickChar} />}
-            <Examples cell={cell} spriteBase={spriteBase} />
+            {!hard && !cell.cands && cell.alt && cell.alt.length > 0 && <AltGrid alt={cell.alt} busy={busy} picked={shownChar} onPick={pickChar} />}
             {/* 底部一排：正常字／不是正常字的几种（单选，样子是小圆角按钮）＋备注；备注一输入就另起一行（用户 11-27） */}
             <fieldset data-testid="kind-group" style={{ margin: 0, padding: '8px 0 0', border: 0, borderTop: '1px dashed #e3d8c4', display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                 <legend style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>这一格是</legend>
@@ -642,9 +640,10 @@ const QUICK_PAGE = 30;
  * 快速确认（用户 2026-10-24）：机器把握较大的格按类排成小图网格，一格一图一字。
  * 缺省都按小字确认；拿不准的点一下格子标「存疑」，确认时存疑的挪到下面逐格细看。
  */
-function QuickReview({ groups, spriteOf, onConfirm }: {
+function QuickReview({ groups, cropOf, onConfirm }: {
     groups: { key: string; name: string; hint: string; items: { cell: PendingCell; char: string }[] }[];
-    spriteOf: (cell: PendingCell) => string | null;
+    /** 这格的原页图地址与坐标（书影还没取到或没有坐标给 null） */
+    cropOf: (cell: PendingCell) => { src: string; crop: { box: [number, number, number, number]; canvasWidth: number; estimated?: boolean } } | null;
     /** 逐格提交 ok，存疑的挪走；返回出错文案（已交的照样算） */
     onConfirm: (ok: { cell: PendingCell; char: string }[], doubt: string[], onProgress: (n: number) => void) => Promise<string | null>;
 }) {
@@ -687,15 +686,15 @@ function QuickReview({ groups, spriteOf, onConfirm }: {
             <ul data-testid="quick-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(76px, 1fr))', gap: 6, padding: 0, margin: '8px 0' }}>
                 {page.map(({ cell, char }) => {
                     const on = doubt.has(cell.a);
-                    const src = spriteOf(cell);
+                    const cr = cropOf(cell);
                     return (
                         <li key={cell.a} style={{ listStyle: 'none' }}>
                             <button type="button" data-testid="quick-tile" aria-pressed={on} disabled={busy} onClick={() => toggle(cell.a)}
                                 title={`${cellPlace(cell.a)}：建议「${shownZi(char)}」${on ? '（已标存疑，再点取消）' : '（点一下标存疑）'}`}
                                 style={{ width: '100%', padding: 3, borderRadius: 6, cursor: busy ? 'default' : 'pointer', position: 'relative',
                                     border: on ? '2px solid #d33' : '1px solid #ddd', background: on ? '#fdecec' : '#fff', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-                                {src && cell.img
-                                    ? <span role="img" aria-label="字块裁图" style={{ width: cell.img.w, height: cell.img.h, zoom: 0.7, background: `#fff url(${src}) -${cell.img.x}px -${cell.img.y}px no-repeat` }} />
+                                {cr
+                                    ? <CellCrop src={cr.src} crop={cr.crop} estimated={cr.crop.estimated} size={64} />
                                     : <span style={{ width: 67, height: 67, fontSize: 11, color: '#999', display: 'flex', alignItems: 'center' }}>没有图</span>}
                                 <span style={{ fontSize: 22, lineHeight: 1.2, color: on ? '#c33' : '#222' }}><Zi c={char} /></span>
                                 {on && <small style={{ position: 'absolute', top: 2, right: 2, fontSize: 10, lineHeight: 1.4, padding: '0 3px', borderRadius: 3, color: '#fff', background: '#d33' }}>存疑</small>}
@@ -908,7 +907,6 @@ function Proofing({ book, vol, info = null }: { book: string; vol: string; info?
     const [toc, setToc] = useState<TocEntry[]>([]);
     const [clsFilter, setClsFilter] = useState<string | null>(null);
     const [images, setImages] = useState<Map<string, FacsPage>>(new Map());
-    const [spriteFail, setSpriteFail] = useState<Set<string>>(new Set());
     const [done, setDone] = useState<DoneMap>({});
     const [page, setPage] = useState(0);
     const [sel, setSel] = useState<string | null>(null);
@@ -1050,12 +1048,13 @@ function Proofing({ book, vol, info = null }: { book: string; vol: string; info?
     useEffect(() => { facsAsked.current = new Set(); }, [book, vol]);
     const imgKey = (v: string, seq: string) => `${v}|${seq}`;
 
-    const onSpriteFail = useCallback((url: string) => setSpriteFail(prev => (prev.has(url) ? prev : new Set(prev).add(url))), []);
-    const spriteOf = useCallback((cell: PendingCell): string | null => {
-        const url = cell.img ? spriteUrl(book, loaded[volOf(cell)]?.pendingFile ?? null, cell.img.s) : null;
-        return url && !spriteFail.has(url) ? url : null;
-    }, [book, loaded, volOf, spriteFail]);
-    const spriteBaseOf = useCallback((cell: PendingCell) => (f: string) => spriteUrl(book, loaded[volOf(cell)]?.pendingFile ?? null, f), [book, loaded, volOf]);
+    // 快速确认的方块：用整页图＋坐标裁出这一格（和卡片同一条路）
+    const cropOf = useCallback((cell: PendingCell) => {
+        const v = volOf(cell);
+        const crop = resolveCrop(cell, loaded[v]?.cord ?? null);
+        const src = crop ? images.get(imgKey(v, crop.seq))?.hires ?? null : null;
+        return crop && src ? { src, crop } : null;
+    }, [loaded, volOf, images]);
 
     // 本机已回应／存疑落盘：按册、按条目 id 一份（单册页与合审共用同一份存储）
     const persist = useCallback((v: string, info: VolInfo | null | undefined, nextDone: DoneMap | null, nextDefer: string[] | null) => {
@@ -1187,7 +1186,7 @@ function Proofing({ book, vol, info = null }: { book: string; vol: string; info?
     }, [cells, cord, selVol, volOf, selPageNo, selected]);
 
     // 书影按册懒取：选中格和当前页卡片所在的册
-    const needFacs = useMemo(() => [...new Set([selVol, ...slice.map(volOf)])].filter(v => loaded[v]), [selVol, slice, volOf, loaded]);
+    const needFacs = useMemo(() => [...new Set([selVol, ...slice.map(volOf), ...quickGroups.flatMap(g => g.items.slice(0, QUICK_PAGE).map(it => volOf(it.cell)))])].filter(v => loaded[v]), [selVol, slice, volOf, loaded, quickGroups]);
     useEffect(() => {
         if (state !== 'ok') return;
         let cancelled = false;
@@ -1347,8 +1346,17 @@ function Proofing({ book, vol, info = null }: { book: string; vol: string; info?
                         </div>
                     </aside>
                     <div className="min-w-0 lg:flex-1">
-                        <QuickReview groups={quickGroups} spriteOf={spriteOf} onConfirm={onQuickConfirm} />
-                        <ReleasedList items={volOrder.flatMap(v => loaded[v]?.released ?? [])} />
+                        <QuickReview groups={quickGroups} cropOf={cropOf} onConfirm={onQuickConfirm} />
+                        <ReleasedList items={volOrder.flatMap(v => {
+                            const info = loaded[v];
+                            if (!info?.released?.length) return [];
+                            const slotOf = new Map<number, string>((info?.order ?? []).flatMap(sl => sl.u !== undefined ? [[sl.u, sl.a] as [number, string]] : []));
+                            return (info?.released ?? []).map(it => {
+                                const a = slotOf.get(it.u);
+                                const crop = a ? resolveCrop({ a } as PendingCell, info?.cord ?? null) : null;
+                                return { ...it, v, a, crop, imageUrl: crop ? images.get(imgKey(v, crop.seq))?.hires ?? null : null };
+                            });
+                        })} onWrong={(row, choice, char) => row.a && row.v ? submitReview({ book, vol: row.v, a: rawA(row.a), u: row.u, kind: 'released_wrong', choice, ...(char ? { char } : {}) }, getAid()) : Promise.resolve('这一格没有对上位置，暂时不能登记')} />
                         <p data-testid="ref-disclaimer" style={{ margin: '0 0 8px', fontSize: 12, color: '#8a7a66' }}>卡上机器与 AI 的判断只供参考，请以图为准。数字键 1–9 选候选。</p>
                         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', marginBottom: 8, fontSize: 13, color: '#666' }}>
                             <label style={{ display: 'inline-flex', gap: 4, alignItems: 'center', cursor: 'pointer' }}>
@@ -1378,7 +1386,7 @@ function Proofing({ book, vol, info = null }: { book: string; vol: string; info?
                                         <b>{tocTitle.get(v) ?? volTitle(v, info?.chapterTitle)}</b>
                                         <span className="text-[13px]" style={{ color: 'var(--color-ink-3)' }}>剩 {cells.filter(c => volOf(c) === v && !done[c.a]).length} 格</span>
                                     </li> : null;
-                                return <React.Fragment key={cell.a}>{head}<CellRow cell={cell} crop={crop} pageOnly={!crop && !!resolvePage(cell, vcord)} imageUrl={crop ? images.get(imgKey(v, crop.seq))?.hires ?? null : null} spriteSrc={spriteOf(cell)} spriteBase={spriteBaseOf(cell)} onSpriteFail={onSpriteFail} done={done[cell.a]} failedErr={failed[cell.a]} onSubmit={onSubmit}
+                                return <React.Fragment key={cell.a}>{head}<CellRow cell={cell} crop={crop} pageOnly={!crop && !!resolvePage(cell, vcord)} imageUrl={crop ? images.get(imgKey(v, crop.seq))?.hires ?? null : null} done={done[cell.a]} failedErr={failed[cell.a]} onSubmit={onSubmit}
                                     context={info ? contextAround(info.order, info.pos, rawA(cell.a)) : null} pendingSet={info?.rawSet ?? EMPTY_SET} selected={cell.a === selected} onSelect={setSel} /></React.Fragment>;
                             })}
                         </ul>

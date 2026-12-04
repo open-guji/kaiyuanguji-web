@@ -1,8 +1,8 @@
 /**
  * fixes-sync.mjs — 读者改字／一段有问题／专名意见（/api/charfix 的 cf:／cs:／ce: 记录）每日进中心库、发公开清单（GUJI-597 反馈设计第四节）
  *
- *   opinions 段：网站 KV 管理读 /api/charfix?book=&kind=char|span|entity → 中心库 feedback/lists/web/<书>/fixes.jsonl
- *               （旧快照 ∪ KV，同一条以 KV 为准；KV 180 天 TTL 过期的旧条目保留）
+ *   opinions 段：网站管理读 /api/charfix?book=&kind=char|span|entity（读的是中心库 D1 收件箱 web_inbox）→ 中心库 feedback/lists/web/<书>/fixes.jsonl
+ *               （旧快照 ∪ 收件箱，同一条以收件箱为准）。manager `guji opinions ingest` 现在缺省直接读收件箱，这份快照主要给下面的公开清单用
  *   publish 段：中心库 fixes.jsonl → COS [前缀/]proof/fixes/<书>.json（公开：去掉 voter 原值、正文脱敏、不带时间戳以外的来源信息）
  *   状态回写（M11 B2，GUJI-714）：cv `guji opinions publish-status` 写的中心库 feedback/lists/web/<书>/status.jsonl
  *               （一行 {v, book, volume, target, state, version?, reason?, reply?, opinions, ts}）→ 与 KV 现状比，不同的才
@@ -11,7 +11,10 @@
  */
 import { cellOrder } from './proofing-sync-plan.mjs';
 import { desensitizeText } from '../../../edge-functions/api/feedback.js';
-import { validateTeamWrite } from '../../../edge-functions/api/fixes.js';
+import { validateTeamWrite, toPublicFix, fixAt, targetOf } from '../../../edge-functions/api/fixes.js';
+
+// 公开形、起始格位、target 与实时读 /api/fixes 共用一份（2026-12-04 起；原先这里抄了一份，voter 会员号的 6 位取法与实时读不一致）
+export { toPublicFix, fixAt, targetOf };
 
 export const FIX_KINDS = ['char', 'span', 'entity'];
 /** /api/thread 管理读的两类：表态（同意／有不同看法）、回复 */
@@ -66,25 +69,11 @@ export function threadId(r) {
     return null;
 }
 
-/** 一处意见的 target（与 /api/thread、网站 lib/fixes 同口径） */
-export function targetOf(r) {
-    const sub = r.kind === 'span' ? (r.sub ?? '') : '';
-    const end = r.kind === 'char' ? '' : (r.kind === 'span' ? r.end : r.anchor?.end) ?? '';
-    return `${r.kind}~${fixAt(r)}~${end}~${sub}`;
-}
-
 /** 键排序后序列化（同内容 → 同字节，KV 键序不同也一样） */
 function canon(v) {
     if (Array.isArray(v)) return v.map(canon);
     if (v && typeof v === 'object') return Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon(v[k])]));
     return v;
-}
-
-/** 一条记录的起始格位（排序与公开清单用） */
-export function fixAt(r) {
-    if (r.kind === 'char') return r.cell_id;
-    if (r.kind === 'span') return r.start;
-    return r.anchor?.start ?? '';
 }
 
 function cmpFix(x, y) {
@@ -135,18 +124,6 @@ export function mergeFixes(oldText, kvItems, book, idOf = fixId) {
 }
 
 const clean = (s) => (typeof s === 'string' && s ? desensitizeText(s) : undefined);
-
-/** 一条记录的公开形：不带 voter 原值（只给 6 位，区分「几个人提的」）、不带 aid／IP（本来就没存）、正文脱敏 */
-export function toPublicFix(r) {
-    const o = { kind: r.kind, at: fixAt(r), who: String(r.voter).slice(0, 6), ts: typeof r.ts === 'number' ? r.ts : undefined };
-    if (r.kind === 'char') Object.assign(o, { tv: r.text_version, old: r.old_char || undefined, new: r.new_char, note: clean(r.basis), fig: r.figure ? 1 : undefined, alt: r.figure ? clean(r.alt) : undefined });
-    else if (r.kind === 'span') Object.assign(o, { tv: r.text_version, end: r.end, sub: r.sub, old: r.old_text || undefined, new: r.new_text || undefined, note: clean(r.note) });
-    else Object.assign(o, { end: r.anchor?.end, ev: r.entity_version, eid: r.entity_id, old: r.text, note: clean(r.note) });
-    // 字格永久编号（guji-char v0.6）：改字 u；一段、专名 u＝首格、ue＝末格。老记录没有就不出
-    Object.assign(o, r.kind === 'char' ? { u: r.u } : { u: r.u_start, ue: r.u_end });
-    for (const k of Object.keys(o)) if (o[k] === undefined || o[k] === '') delete o[k];
-    return o;
-}
 
 /**
  * 快照原文 → 公开清单 JSON 原文：{book, volumes: {<册>: [条目，按格位排]}, threads: {<册>: {<target>: {agree, disagree, replies}}}}。

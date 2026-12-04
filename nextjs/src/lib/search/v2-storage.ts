@@ -33,6 +33,8 @@ function hitToEntry(h: WorkerHit): IndexEntry {
         has_text: h.has_text,
         has_image: h.has_image,
         has_collated: h.has_collated,
+        // book-index-ui 发新版（IndexEntry 带这两个字段）前类型里还没有，用展开绕过多余属性检查（GUJI-359）
+        ...textFlags(h),
         subtype: h.subtype,
         primary_name: h.primary_name,
         birth_year: h.birth_year,
@@ -89,4 +91,8 @@ export function wrapWithV2Search<T extends IndexStorage>(base: T): T {
             return typeof value === 'function' ? value.bind(target) : value;
         },
     }) as T;
+}
+
+function textFlags(h: { has_site_text?: boolean; has_ext_text?: boolean }): Record<string, boolean | undefined> {
+    return { has_site_text: h.has_site_text, has_ext_text: h.has_ext_text };
 }

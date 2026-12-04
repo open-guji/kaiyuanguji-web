@@ -13,7 +13,7 @@ import { checkDocFloor } from './doc-floor.mjs';
 export const SETTINGS = {
     works: {
         searchableAttributes: ['title_search', 'author_search', 'aliases_search', 'pinyin', 'description_search', 'indexed_by_search'],
-        filterableAttributes: ['type', 'is_draft', 'dynasty', 'subtype', 'has_collated', 'has_text', 'has_image', 'classification', 'loss_status'],
+        filterableAttributes: ['type', 'is_draft', 'dynasty', 'subtype', 'has_collated', 'has_text', 'has_site_text', 'has_ext_text', 'has_image', 'classification', 'loss_status'],
         sortableAttributes: ['completeness', 'juan_count', 'title_chars', 'era_rank', 'title_sort'],
         // #281（2026-09-29）：completeness 提到 exactness 前面。同长度标题平局时先看「分量」，
         // 不再让 exactness 决胜——中文的 exactness 受 jieba 分词左右（简体「三国志」切成一个词、
@@ -25,7 +25,7 @@ export const SETTINGS = {
     },
     books: {
         searchableAttributes: ['title_search', 'author_search', 'aliases_search', 'edition_search', 'holder_search', 'pinyin', 'description_search'],
-        filterableAttributes: ['type', 'is_draft', 'dynasty', 'has_text', 'has_image', 'holder'],
+        filterableAttributes: ['type', 'is_draft', 'dynasty', 'has_text', 'has_site_text', 'has_ext_text', 'has_image', 'holder'],
         sortableAttributes: ['completeness', 'title_chars', 'era_rank', 'title_sort'],
         rankingRules: ['sort', 'words', 'typo', 'proximity', 'attribute', 'title_chars:asc', 'exactness', 'completeness:desc'],
     },

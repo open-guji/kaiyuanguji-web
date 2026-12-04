@@ -37,6 +37,8 @@ interface StoredFields {
     has_text?: boolean;
     has_image?: boolean;
     has_collated?: boolean;
+    has_site_text?: boolean;
+    has_ext_text?: boolean;
     subtype?: string;
     primary_name?: string;
     birth_year?: number;

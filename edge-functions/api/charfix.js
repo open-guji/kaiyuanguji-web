@@ -1,4 +1,4 @@
-// 阅读页「改字」与专名意见端点（GUJI-561，规格 ai-team 仓 team/网站/GUJI-561-charfix-接口规格.md）
+// 阅读页「改字」「这段有问题」「专名有误」与「编辑正文」的意见端点（GUJI-561 起；全链路见 docs/读者反馈.md）
 //
 //   POST  公开 —— 读者对对读章的某一格提出改字（kind=char，缺省），或对某个专名提意见（kind=entity），
 //         或拖选一段字报问题（kind=span：错字、缺字、多字、次序、标点、分段、标题、小注、专名、其他；GUJI-597 反馈设计）。
@@ -6,35 +6,36 @@
 //   GET   **只开管理读**（管理 token 或成员 cookie），按前缀导出；公开读一律 401。
 //
 // 沿用 cellreview.js / feedback.js：CORS、管理员 token／成员 cookie、按 IP 限速、voter 规则。
-// 网站不改正文：记录由下游落成 GUJI-541 对照表的 A 类行（`change=A｜cell_id｜old_char｜new_char`），合入走 PR。
-// 服务端拿不到 char.json，所以不判 old_char 是否与该格原字一致（下游导入时核）。
+// 网站不改正文：记录进中心库收件箱 web_inbox（kind=charfix），guji-manager `guji opinions ingest` 入意见池，整理组核了才落 book-text。
+// 服务端拿不到 char.json，所以不判 old_char 是否与该格原字一致（下游入池时核）。全链路见 docs/读者反馈.md。
 //
 // key：
 //   改字  `cf:<book>:<volume>:<text_version>:<cell_id>:<voter>`
 //   专名  `ce:<book>:<volume>:<entity_id>:<voter>`（必填 entity_id／volume／chapter／anchor.start／anchor.end，GUJI-592）
 //   一段  `cs:<book>:<volume>:<text_version>:<start>-<end>:<sub>:<voter>`（start／end 是选区首末字的格位，同一格时相等）
+//   编辑正文（kind=edit，2026-12-04）：读者在阅读页直接改正文，前端比出的多处差异一次交来（items[]，每条是 char 或 span），
+//         这里逐条按上面两种校验、落成 cf:／cs: 记录（值里多 via:'edit' 与同一次编辑的 edit 编号），下游照旧处理。
+//         标点、分段（sub=punct／para）另记 punct_version（标点线版本）。
 //   书在最前，导出按 `cf:<book>:`（可再接 volume、text_version）前缀列，不全库 list。
 // voter＝sha256(aid|ip) 前 16 位，与精校同一规则；值只存 voter，不存 aid、不存 IP。
 // 字格永久编号（guji-char v0.6，可选）：改字带 `u`，一段与专名带 `u_start`／`u_end`（两个一起给）。
 // 双写期键仍按格位，u 只进值；格没有 u（已作废格、老条目）的不带，照收。
 
 import {
-  getCorsHeaders, ALLOWED_ORIGINS, checkAdminAuth, checkMemberCookie, bearerToken, getKV, getClientIp, submitterVoter, writeInboxStrict, readInboxPage,
+  getCorsHeaders, ALLOWED_ORIGINS, checkAdminAuth, checkMemberCookie, bearerToken, getKV, getClientIp, submitterVoter, writeInboxStrict, writeInboxStrictMany, readInboxPage,
 } from './feedback.js';
 import { isSingleChar, checkRateLimit, optU, optUPair } from './cellreview.js';
 
 const BASIS_MAX = 500;
 const NOTE_MAX = 500;
 const TEXT_MAX = 200; // 专名原文
-const TTL_SECONDS = 180 * 24 * 60 * 60; // 180 天：处理侧每日导入，留足余量
-// EdgeOne Pages KV 平台口径（GUJI-590 核对 https://pages.edgeone.ai/document/kv-storage ）：list 每页最多 256（＝LIST_MAX），
-// 带返回的 cursor 翻到 complete 为止；最终一致，边缘节点缓存最长 60 秒（同来源覆盖、限速计数跨节点可能晚到，够用）；
-// key ≤512 B、value ≤25 MB、每账户 1 GB。文档写 key「仅支持数字、字母及下划线」，而本端点与 cellreview／feedback 的 key 都带 `:`／`.`，
-// 文档也没提 expirationTtl——两点以 staging 实测为准，见 GUJI-590。
-const LIST_MAX = 256;
-const GET_BATCH = 20;
+const LIST_MAX = 256; // 管理读每页上限
 const ENTITY_IDS_MAX = 8;
 const SPAN_TEXT_MAX = 64; // 选中的原文、建议的改法
+const EDIT_TEXT_MAX = 200; // 编辑正文的一处：原文、改法（＝nextjs/src/lib/text-edit.ts EDIT_TEXT_MAX）
+const EDIT_ITEMS_MAX = 200; // 一次编辑最多几处（＝text-edit.ts EDIT_ITEMS_MAX）
+/** 走标点线的类别：带 punct_version */
+const PUNCT_SUBS = ['punct', 'para', 'heading'];
 /** kind=span 的问题类别：错字 缺字 多字 次序 标点 分段 标题 小注（双行夹注） 专名 其他 */
 export const SPAN_SUBS = ['wrong', 'missing', 'extra', 'order', 'punct', 'para', 'heading', 'note', 'entity', 'other'];
 
@@ -73,8 +74,11 @@ function checkAnchorCell(c) {
   return typeof c === 'string' && RE_CELL.test(c);
 }
 
-/** 校验并规整一条记录；失败返回 { error, field? }。kind 缺省 char */
-export function validateFix(body) {
+/**
+ * 校验并规整一条记录；失败返回 { error, field? }。kind 缺省 char。
+ * opts.edit：来自「编辑正文」——一段的原文、改法放宽到 EDIT_TEXT_MAX；删字（sub=extra）可以没有改法也没有说明。
+ */
+export function validateFix(body, opts = {}) {
   if (!body || typeof body !== 'object') return { error: '请求体须为 JSON 对象' };
   const kind = body.kind === undefined ? 'char' : body.kind;
   if (kind !== 'char' && kind !== 'entity' && kind !== 'span') return { error: 'kind 无效' };
@@ -131,17 +135,25 @@ export function validateFix(body) {
     if (!SPAN_SUBS.includes(sub)) return { error: 'sub 无效', field: 'sub' };
     const up = optUPair(body.u_start, body.u_end);
     if (up.error) return { error: up.error, field: 'u_start' };
-    const oldText = optText(body.old_text, SPAN_TEXT_MAX, 'old_text');
+    const textMax = opts.edit ? EDIT_TEXT_MAX : SPAN_TEXT_MAX;
+    const oldText = optText(body.old_text, textMax, 'old_text');
     if (oldText.error) return { error: oldText.error, field: 'old_text' };
-    const newText = optText(body.new_text, SPAN_TEXT_MAX, 'new_text');
+    const newText = optText(body.new_text, textMax, 'new_text');
     if (newText.error) return { error: newText.error, field: 'new_text' };
     const note = optText(body.note, NOTE_MAX, 'note');
     if (note.error) return { error: note.error, field: 'note' };
-    if (!newText.value && !note.value) return { error: '建议改法与说明至少填一项', field: 'note' };
+    const deletion = opts.edit && sub === 'extra' && !!oldText.value;
+    if (!newText.value && !note.value && !deletion) return { error: '建议改法与说明至少填一项', field: 'note' };
     if (newText.value && newText.value === oldText.value) return { error: '建议改法与原文相同', field: 'new_text' };
+    // 标点线版本：只在标点、分段、标题类上收（其余类别给了也不记）
+    let pv = '';
+    if (PUNCT_SUBS.includes(sub) && !missing(body.punct_version)) {
+      if (typeof body.punct_version !== 'string' || !RE_VERSION.test(body.punct_version)) return { error: 'punct_version 无效', field: 'punct_version' };
+      pv = body.punct_version;
+    }
     return {
       value: {
-        kind, book_id: book, volume, text_version: tv, start, end, ...(up.value || {}), sub,
+        kind, book_id: book, volume, text_version: tv, ...(pv ? { punct_version: pv } : {}), start, end, ...(up.value || {}), sub,
         old_text: oldText.value, new_text: newText.value, note: note.value, aid: body.aid,
       },
     };
@@ -184,11 +196,84 @@ export function validateFix(body) {
   };
 }
 
+const EDIT_ITEM_FIELDS = {
+  char: ['cell_id', 'u', 'old_char', 'new_char'],
+  span: ['start', 'end', 'u_start', 'u_end', 'sub', 'old_text', 'new_text'],
+};
+
+/**
+ * kind=edit：{book_id, volume, text_version, punct_version?, note?, aid, items:[{kind:'char'|'span', …}]}。
+ * 每条按 char／span 校验（共用书、册、版本、说明、aid）；有一条不合格整批不收，报是第几条。
+ * 成功返回 { value: { items: [规整后的记录（不含 aid）], aid } }。
+ */
+export function validateEdit(body) {
+  if (!body || typeof body !== 'object') return { error: '请求体须为 JSON 对象' };
+  const items = body.items;
+  if (!Array.isArray(items) || !items.length) return { error: 'items 不能为空', field: 'items' };
+  if (items.length > EDIT_ITEMS_MAX) return { error: `一次最多 ${EDIT_ITEMS_MAX} 处`, field: 'items' };
+  const note = optText(body.note, NOTE_MAX, 'note');
+  if (note.error) return { error: note.error, field: 'note' };
+  const out = [];
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    const kind = it && typeof it === 'object' ? it.kind : undefined;
+    if (kind !== 'char' && kind !== 'span') return { error: `第 ${i + 1} 处：kind 须为 char 或 span`, field: 'items', index: i };
+    const one = { kind, book_id: body.book_id, volume: body.volume, text_version: body.text_version, aid: body.aid };
+    for (const k of EDIT_ITEM_FIELDS[kind]) if (it[k] !== undefined) one[k] = it[k];
+    if (kind === 'span') { one.punct_version = body.punct_version; one.note = note.value; } else one.basis = note.value;
+    const v = validateFix(one, { edit: true });
+    if (v.error) return { error: `第 ${i + 1} 处：${v.error}`, field: v.field || 'items', index: i };
+    const { aid: _aid, ...rec } = v.value;
+    out.push(rec);
+  }
+  return { value: { items: out, aid: body.aid } };
+}
+
+function fixKey(rest, voter) {
+  return rest.kind === 'char'
+    ? `cf:${rest.book_id}:${rest.volume}:${rest.text_version}:${rest.cell_id}:${voter}`
+    : rest.kind === 'span'
+      ? `cs:${rest.book_id}:${rest.volume}:${rest.text_version}:${rest.start}-${rest.end}:${rest.sub}:${voter}`
+      : `ce:${rest.book_id}:${rest.volume}:${rest.entity_id}:${voter}`;
+}
+
+/** 一次编辑的编号：时间（36 进制）＋4 位随机，同一次交来的各条共用，下游据此看出是一起改的 */
+function editId(now) {
+  const rnd = Math.floor(Math.random() * 36 ** 4).toString(36).padStart(4, '0');
+  return `ed${now.toString(36)}${rnd}`;
+}
+
+async function postEdit(context, headers, body) {
+  const v = validateEdit(body);
+  if (v.error) return json(headers, 400, { success: false, error: v.error, ...(v.field ? { field: v.field } : {}), ...(v.index !== undefined ? { index: v.index } : {}) });
+  const kv = getKV(context);
+  if (!kv) return json(headers, 500, { success: false, error: '服务配置错误：KV 未绑定' });
+  // 一次编辑算一次提交（与改一个字同一个名额）
+  const limited = await checkRateLimit(kv, context.request, RATE_OPTS);
+  if (!limited.ok) {
+    return new Response(JSON.stringify({ success: false, error: '提交太频繁，请稍后再试' }), {
+      status: 429, headers: { ...headers, 'Retry-After': String(limited.retryAfter) },
+    });
+  }
+  const ip = getClientIp(context.request) || '';
+  const { voter } = await submitterVoter(context.request, context, v.value.aid, ip);
+  const ts = Date.now();
+  const edit = editId(ts);
+  const byKey = new Map(); // 同一处（同键）只留最后一条
+  for (const rest of v.value.items) {
+    const record = { v: 1, ...rest, via: 'edit', edit, voter, ts };
+    byKey.set(fixKey(rest, voter), record);
+  }
+  await writeInboxStrictMany(context, 'charfix', [...byKey].map(([key, value]) => ({ key, value, ts })));
+  return json(headers, 200, { success: true, edit, count: byKey.size });
+}
+
 export async function onRequestPost(context) {
   const headers = getCorsHeaders(context.request);
   try {
     let body;
     try { body = await context.request.json(); } catch { return json(headers, 400, { success: false, error: '请求体不是合法 JSON' }); }
+    if (body && typeof body === 'object' && body.kind === 'edit') return await postEdit(context, headers, body);
     const v = validateFix(body);
     if (v.error) return json(headers, 400, { success: false, error: v.error, ...(v.field ? { field: v.field } : {}) });
     const kv = getKV(context);
@@ -204,11 +289,7 @@ export async function onRequestPost(context) {
     const { aid, ...rest } = v.value;
     const ip = getClientIp(context.request) || '';
     const { voter } = await submitterVoter(context.request, context, aid, ip);
-    const key = rest.kind === 'char'
-      ? `cf:${rest.book_id}:${rest.volume}:${rest.text_version}:${rest.cell_id}:${voter}`
-      : rest.kind === 'span'
-        ? `cs:${rest.book_id}:${rest.volume}:${rest.text_version}:${rest.start}-${rest.end}:${rest.sub}:${voter}`
-        : `ce:${rest.book_id}:${rest.volume}:${rest.entity_id}:${voter}`;
+    const key = fixKey(rest, voter);
     const record = { v: 1, ...rest, voter, ts: Date.now() };
     await writeInboxStrict(context, 'charfix', key, record, record.ts);   // D1 为真源（11-22 起不写 KV）
     return json(headers, 200, { success: true });

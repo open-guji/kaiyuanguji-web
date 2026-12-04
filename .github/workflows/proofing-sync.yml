@@ -2,13 +2,13 @@ name: proofing-sync
 
 # 待审单与公众意见的每日同步（kaiyuanguji-web `docs/精校页与待审条目.md`、manager `doc/数据库/待审条目与裁定事件.md`）。
 #   opinions：本站 /api/cellreview?items=1 管理读（按条目记的票，没有 rev）→ 中心库 feedback/lists/web/<书>/items.jsonl
-#   publish ：中心库待审条目（每格一条，没有 rev、没有整张单）里开着条目登记的单格图：把 R2 里的图取回，传到 COS proof/<书>/<章>/<文件名>。
+#   publish ：中心库待审条目（每格一条，没有 rev、没有整张单）→ COS proof/index.json（各章还有几格）；不再传单格图（2026-12-04）。
 #             待审格本身由 Worker /v1/web/pending-doc 现拼，网站精校页读它；各章剩余格数读 /api/pending-index（现算）
 # 另（GUJI-597）：opinions 步顺带把 /api/charfix 的改字、一段有问题、专名意见并进中心库 feedback/lists/web/<书>/fixes.jsonl，
 #   publish 步把它发成公开清单 proof/fixes/<书>.json（整册读者意见页 /feedback/text 读）。收哪几部书见 FIX_BOOKS。
 # 另（M11 B2，GUJI-714）：opinions 步读中心库 feedback/lists/web/<书>/status.jsonl（cv `guji opinions publish-status` 写的处理结论），
 #   与 KV 现状比，不同的才 POST /api/fixes（状态＋整理组回复）；publish 步把状态并进公开清单。
-# 两步各自只拿自己要的密钥；COS 密钥只在 publish 步骤的 step 级 env。雪碧图仍由 sync-proof-sprites（GUJI-557）发。
+# 两步各自只拿自己要的密钥；COS 密钥只在 publish 步骤的 step 级 env。
 # 中心库用的就是网站管理令牌 FEEDBACK_ADMIN_TOKEN（用户 10-19 定复用，Worker TOKENS_WEB_JSON 里登记为 web 角色），不另设 secret。
 # 10-19 staging 真跑通过（11 票进中心库、staging/proof/ 可读）后直接开定时，不再要仓库变量。
 # 与 data.yml 互不依赖：本任务失败不影响每日发布。日志与摘要只有计数（公开仓）。
@@ -86,7 +86,7 @@ jobs:
           GUJI_DATA_TOKEN: ${{ secrets.FEEDBACK_ADMIN_TOKEN }} # 同一把网站管理令牌，中心库里登记为 web 角色
           FEEDBACK_ADMIN_TOKEN: ${{ secrets.FEEDBACK_ADMIN_TOKEN }}
         run: node scripts/proofing-sync.mjs
-      - name: Item sprites → COS
+      - name: Proof index → COS
         id: publish
         if: ${{ !cancelled() && steps.tests.outcome == 'success' && (github.event_name == 'schedule' || inputs.parts != 'opinions') }}
         working-directory: nextjs

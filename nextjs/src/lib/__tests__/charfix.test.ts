@@ -308,4 +308,84 @@ describe('isNewChar', () => {
     });
 });
 
+describe('编辑正文 POST（kind=edit）', () => {
+    const edit = {
+        kind: 'edit', book_id: 'd59f2870u874', volume: '002', text_version: '1.0.0', punct_version: '1.2.3', aid: 'aid_abcdefgh1234',
+        items: [
+            { kind: 'char', cell_id: '4:3:8', u: 108, old_char: '說', new_char: '悅' },
+            { kind: 'span', sub: 'missing', start: '4:3:9', end: '4:3:9', u_start: 109, u_end: 109, old_text: '說', new_text: '說樂' },
+            { kind: 'span', sub: 'extra', start: '4:3:4', end: '4:3:4', old_text: '而', new_text: '' },
+            { kind: 'span', sub: 'punct', start: '4:3:7', end: '4:3:8', old_text: '之，不', new_text: '之。不' },
+        ],
+    };
+
+    it('逐条落成 cf:／cs: 记录，共用一个 edit 编号；标点线带 punct_version，文本线不带', async () => {
+        const res = await fn.onRequestPost(post(edit));
+        expect(res.status).toBe(200);
+        const out = await json(res);
+        expect(out).toMatchObject({ success: true, count: 4 });
+        expect(out.edit).toMatch(/^ed[0-9a-z]+$/);
+        expect(keysOf('cf:')).toHaveLength(1);
+        expect(keysOf('cs:')).toHaveLength(3);
+        const recs = [...keysOf('cf:'), ...keysOf('cs:')].map((k) => JSON.parse(store.get(k)!));
+        for (const r of recs) {
+            expect(r).toMatchObject({ v: 1, via: 'edit', edit: out.edit, text_version: '1.0.0' });
+            expect(JSON.stringify(r)).not.toContain('aid_abcdefgh1234');
+        }
+        const punct = recs.find((r) => r.sub === 'punct');
+        expect(punct.punct_version).toBe('1.2.3');
+        expect(recs.find((r) => r.sub === 'missing')).not.toHaveProperty('punct_version');
+        expect(recs.find((r) => r.sub === 'extra')).toMatchObject({ old_text: '而', new_text: '', note: '' });
+        expect(recs.find((r) => r.kind === 'char')).toMatchObject({ cell_id: '4:3:8', u: 108, new_char: '悅' });
+        // 一次请求写完（Worker 一次收 100 条）
+        expect(inbox.calls.filter((c) => c.method === 'POST')).toHaveLength(1);
+    });
+
+    it('有一条不合格整批不收，报第几处', async () => {
+        const bad = { ...edit, items: [...edit.items, { kind: 'span', sub: 'wrong', start: 'x', end: '4:3:1', old_text: 'a', new_text: 'b' }] };
+        const res = await fn.onRequestPost(post(bad));
+        expect(res.status).toBe(400);
+        const out = await json(res);
+        expect(out.error).toMatch(/^第 5 处/);
+        expect(out.index).toBe(4);
+        expect(store.size).toBe(0);
+    });
+
+    it('items 为空、超过上限、kind 不认识：拒', async () => {
+        expect((await fn.onRequestPost(post({ ...edit, items: [] }))).status).toBe(400);
+        expect((await fn.onRequestPost(post({ ...edit, items: Array(201).fill(edit.items[0]) }))).status).toBe(400);
+        expect((await fn.onRequestPost(post({ ...edit, items: [{ kind: 'entity' }] }))).status).toBe(400);
+    });
+
+    it('编辑正文一处可到 200 字；普通「这段有问题」仍限 64 字', async () => {
+        const long = '甲'.repeat(150);
+        const res = await fn.onRequestPost(post({ ...edit, items: [{ kind: 'span', sub: 'extra', start: '4:3:1', end: '5:1:1', old_text: long, new_text: '' }] }));
+        expect(res.status).toBe(200);
+        const one = { kind: 'span', book_id: 'd59f2870u874', volume: '002', text_version: '1.0.0', start: '4:3:1', end: '5:1:1', sub: 'wrong', old_text: long, new_text: '乙', aid: 'aid_abcdefgh1234' };
+        expect((await fn.onRequestPost(post(one))).status).toBe(400);
+    });
+
+    it('删字只在编辑正文里可以不带改法与说明', async () => {
+        const one = { kind: 'span', book_id: 'd59f2870u874', volume: '002', text_version: '1.0.0', start: '4:3:1', end: '4:3:1', sub: 'extra', old_text: '而', aid: 'aid_abcdefgh1234' };
+        expect((await fn.onRequestPost(post(one))).status).toBe(400);
+    });
+
+    it('一次编辑占一个限速名额', async () => {
+        for (let i = 0; i < 30; i++) expect((await fn.onRequestPost(post(edit))).status).toBe(200);
+        expect((await fn.onRequestPost(post(edit))).status).toBe(429);
+    });
+});
+
+describe('一段有问题：标点类带 punct_version', () => {
+    const base = { kind: 'span', book_id: 'd59f2870u874', volume: '002', text_version: '1.0.0', start: '4:3:1', end: '4:3:2', old_text: '之不', new_text: '之。不', aid: 'aid_abcdefgh1234' };
+    it('punct 记下，wrong 不记；不合口径拒', async () => {
+        await fn.onRequestPost(post({ ...base, sub: 'punct', punct_version: '1.7.24' }));
+        await fn.onRequestPost(post({ ...base, sub: 'wrong', punct_version: '1.7.24' }));
+        const recs = keysOf('cs:').map((k) => JSON.parse(store.get(k)!));
+        expect(recs.find((r) => r.sub === 'punct').punct_version).toBe('1.7.24');
+        expect(recs.find((r) => r.sub === 'wrong')).not.toHaveProperty('punct_version');
+        expect((await fn.onRequestPost(post({ ...base, sub: 'punct', punct_version: '1 2' }))).status).toBe(400);
+    });
+});
+
 export {};

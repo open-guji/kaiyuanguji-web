@@ -1,7 +1,7 @@
 /**
- * 整册读者意见（GUJI-597 反馈设计第四节）：先读 /api/fixes（边缘函数直读 KV，刚提的马上看到），
+ * 整册读者意见（GUJI-597 反馈设计第四节）：先读 /api/fixes（边缘函数直读中心库收件箱，刚提的马上看到），
  * 取不到再退回 COS 上的公开清单 proof/fixes/<书>.json（每日 proofing-sync 从中心库发布，当天新提的次日才有）。
- * 两边形状相同，见 nextjs/scripts/lib/fixes-sync.mjs 的 toPublicFix。
+ * 两边形状相同，都由 edge-functions/api/fixes.js 的 toPublicFix 生成。
  */
 import { getAid } from '@/lib/aid';
 import { DATA_ORIGIN } from '@/lib/hosts';
@@ -35,6 +35,8 @@ export interface PublicFix {
     note?: string;
     /** 文本版本（改字、一段） */
     tv?: string;
+    /** 标点线版本（标点、分段类的一段意见；2026-12-04 起） */
+    pv?: string;
     /** 来源的 6 位指纹：只用来数「几个人提的」 */
     who: string;
     ts?: number;
@@ -112,6 +114,7 @@ function parseFix(raw: unknown): PublicFix | null {
         ...(end && CELL_RE.test(end) ? { end } : {}),
         ...(kind === 'span' ? { sub: sub ?? 'other' } : {}),
         old: str(o.old), new: str(o.new), note: str(o.note), tv: str(o.tv),
+        ...(kind === 'span' && str(o.pv) ? { pv: str(o.pv) } : {}),
         ...(kind === 'char' && o.fig ? { fig: true, ...(str(o.alt) ? { alt: str(o.alt) } : {}) } : {}),
         who: str(o.who) ?? '',
         ts: typeof o.ts === 'number' && Number.isFinite(o.ts) ? o.ts : undefined,
@@ -184,7 +187,7 @@ export async function loadPublicFixes(book: string, fetchImpl: typeof fetch = fe
 
 export const FIXES_API = '/api/fixes';
 
-/** 实时清单：/api/fixes 直读 KV。取不到（静态环境没有这个函数、网络错）给 null */
+/** 实时清单：/api/fixes 直读收件箱。取不到（静态环境没有这个函数、网络错）给 null */
 export async function loadLiveFixes(book: string, vol: string, fetchImpl: typeof fetch = fetch): Promise<unknown | null> {
     if (!RE_BOOK.test(book) || !RE_VOL.test(vol)) return null;
     try {

@@ -19,7 +19,6 @@ jest.mock('@/lib/proofing', () => ({ ...jest.requireActual('@/lib/proofing'), lo
 
 import ProofingClient from '../ProofingClient';
 
-const img = (x: number) => ({ s: 'p0009.webp', x, y: 0, w: 96, h: 96 });
 /** 条目 id（没有批号：提交与本机存档都按条目）：由格号造一个稳定的 */
 const iid = (a: string) => `pi_${a.replace(/\D/g, '').padStart(12, '0')}`;
 const withItems = (cells: unknown[]) => cells.map(c => { const o = c as { a: string; item?: string }; return o.item ? o : { ...o, item: iid(o.a) }; });
@@ -58,28 +57,13 @@ describe('精校页显示（GUJI-557）', () => {
         await screen.findByText('这一章的字都已校完，谢谢！');
     });
 
-    it('每格都有雪碧图：卡片显示雪碧图（书影只给左栏整页用）', async () => {
-        loadProofing.mockResolvedValue(ok([{ a: '9:7:17', c: '己', img: img(0) }, { a: '9:7:18', c: '已', img: img(96) }]));
-        render(<ProofingClient book="b1" vol="vol01" />);
-        await waitFor(() => expect(screen.getAllByTestId('sprite-crop')).toHaveLength(2));
-    });
-
-    it('没有 img 的格回退原页裁图', async () => {
+    it('不再显示单格图：卡片只用整页图＋坐标裁图，没有框就说没有页图', async () => {
         loadProofing.mockResolvedValue(ok([{ a: '9:7:17', c: '己' }]));
         render(<ProofingClient book="b1" vol="vol01" />);
         await waitFor(() => expect(loadFacsimile).toHaveBeenCalledTimes(1));
         expect(screen.queryByTestId('sprite-crop')).toBeNull();
-        expect(screen.getByText('这格还没有单格图')).toBeTruthy();
+        expect(screen.getByText('这格没有页图')).toBeTruthy();
         expect(screen.queryByTestId('context')).toBeNull(); // 没有 char_file 就没有上下文行
-    });
-
-    it('雪碧图加载失败回退原页裁图，不报错', async () => {
-        failUrls = /\/proof\//;
-        loadProofing.mockResolvedValue(ok([{ a: '9:7:17', c: '己', img: img(0) }]));
-        render(<ProofingClient book="b2" vol="vol01" />); // 换书：图片按地址缓存，别用前一例已成功的地址
-        await waitFor(() => expect(loadFacsimile).toHaveBeenCalledTimes(1));
-        await waitFor(() => expect(screen.queryByTestId('sprite-crop')).toBeNull());
-        expect(screen.queryByRole('alert')).toBeNull();
     });
 
     it('0.1 数据（无任何新字段）照常渲染，没有依据区、原因行', async () => {
@@ -126,36 +110,19 @@ describe('精校页显示（GUJI-557）', () => {
         expect(fetchSpy).not.toHaveBeenCalled();
     });
 
-    const ex = { 曰: [{ s: 'ex-001.webp', x: 0, y: 0, w: 96, h: 96 }, { s: 'ex-001.webp', x: 96, y: 0, w: 96, h: 96 }], 日: [{ s: 'ex-001.webp', x: 192, y: 0, w: 96, h: 96 }] };
-
-    it('ex 有就显示同字例子（每个候选字一行）', async () => {
-        loadProofing.mockResolvedValue(ok([{ a: '1:1:1', c: '曰', ex }]));
-        render(<ProofingClient book="b3" vol="vol01" />);
-        const box = await screen.findByTestId('examples');
-        expect(box.querySelectorAll('[role=img]')).toHaveLength(3);
-    });
-
-    it('ex 的图没传上去（404）就整块不显示，不留空白框；没有 ex 也不渲染', async () => {
-        failUrls = /ex-001/;
-        loadProofing.mockResolvedValue(ok([{ a: '1:1:1', c: '曰', ex }, { a: '1:1:2', c: '日' }]));
-        render(<ProofingClient book="b4" vol="vol01" />);
-        await screen.findAllByText(/机器读作/);
-        await waitFor(() => expect(screen.queryByTestId('examples')).toBeNull());
-    });
-
     // 相似字（以字找字，用户 10-19）：出待审单时算好，页面只显示；缺省展开 10 个
     const alt = Array.from({ length: 14 }, (_, i) => ({
-        c: String.fromCodePoint(0x5f0a + i), s: 0.9 - i * 0.01, p: '弊', src: 'v', g: { s: 'alt-001.webp', x: i * 96, y: 0, w: 96, h: 96 },
+        c: String.fromCodePoint(0x5f0a + i), s: 0.9 - i * 0.01, p: '弊', src: 'v',
     }));
 
-    it('alt 有就显示相似字：缺省 10 个带字形图，「再看 4 个」展开全部；点一个就提交', async () => {
+    it('alt 有就显示相似字：缺省 10 个，「再看 4 个」展开全部；点一个就提交', async () => {
         const fetchSpy = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ success: true }) });
         (global as { fetch?: unknown }).fetch = fetchSpy;
         loadProofing.mockResolvedValue(ok([{ a: '1:1:1', c: '弊', alt }]));
         render(<ProofingClient book="b5" vol="vol01" />);
         const grid = await screen.findByTestId('alt-grid');
         expect(grid.querySelectorAll('button[aria-label^="选「"]')).toHaveLength(10);
-        expect(grid.querySelector('[role=img]')?.getAttribute('style')).toContain('alt-001.webp');
+        expect(grid.querySelector('[role=img]')).toBeNull();   // 不再带字形图，直接是字
         fireEvent.click(screen.getByRole('button', { name: '再看 4 个' }));
         expect(grid.querySelectorAll('button[aria-label^="选「"]')).toHaveLength(14);
         fireEvent.click(screen.getByRole('button', { name: `选「${alt[2].c}」` }));
@@ -320,6 +287,38 @@ describe('精校页显示（GUJI-557）', () => {
         localStorage.clear();                                   // 别让后面的用例以为这两格回应过
     });
 
+    it('AI 判无字：卡上有一键「确认：非字」，交 ai_confirm_none，不带字', async () => {
+        const fetchSpy = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ success: true }) });
+        (global as { fetch?: unknown }).fetch = fetchSpy;
+        localStorage.clear();
+        loadProofing.mockResolvedValue(ok([{ a: '1:1:1', c: '口', cand: [{ c: '日' }], ai: { s: '图上是污渍', nc: true } }]));
+        render(<ProofingClient book="b13" vol="vol01" />);
+        const card = within((await screen.findAllByTestId('cell-card'))[0]);
+        expect(card.getByTestId('ai-nochar').textContent).toContain('没有字');
+        fireEvent.click(card.getByRole('button', { name: '确认：非字' }));
+        await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+        const b = JSON.parse(fetchSpy.mock.calls[0][1].body);
+        expect(b).toMatchObject({ a: '1:1:1', choice: 'ai_confirm_none' });
+        expect(b.char).toBeUndefined();
+        localStorage.clear();
+    });
+
+    it('单字识别首位：有 glyph_ocr1 才显示一行，候选里的该字标「识别①」，低把握标「低」，不改次序', async () => {
+        loadProofing.mockResolvedValue(ok([
+            { a: '1:1:1', c: '口', cand: [{ c: '日' }, { c: '曰' }], glyphOcr1: { c: '曰', s: 0.97 } },
+            { a: '1:1:2', c: '口', cand: [{ c: '日' }], glyphOcr1: { c: '日', s: 0.31 } },
+            { a: '1:1:3', c: '口', cand: [{ c: '日' }] },
+        ]));
+        render(<ProofingClient book="b13" vol="vol01" />);
+        const cards = await screen.findAllByTestId('cell-card');
+        const c0 = within(cards[0]);
+        expect(c0.getByTestId('glyph-ocr1').textContent).toContain('0.97');
+        expect(c0.queryByTestId('glyph-ocr1-low')).toBeNull();
+        expect(c0.getByRole('button', { name: /曰/ }).textContent).toContain('识别①');
+        expect(within(cards[1]).getByTestId('glyph-ocr1-low')).toBeTruthy();
+        expect(within(cards[2]).queryByTestId('glyph-ocr1')).toBeNull();
+    });
+
     it('破损、阙字（damaged）：带不带字都能交；其他＝unsure；字框、符号各映射到各自的档', async () => {
         const fetchSpy = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ success: true }) });
         (global as { fetch?: unknown }).fetch = fetchSpy;
@@ -474,9 +473,9 @@ describe('精校页显示（GUJI-557）', () => {
     const full = () => ({
         status: 'ok', cord, order, versionKey: 'default', pendingFile: '001.pending.json',
         pending: { cells: withItems([
-            { a: '9:1:2', c: '乙', img: img(0), why: ['near_form'], cls: 'near_form', libTop: [{ c: '乙', s: 0.99 }, { c: '己', s: 0.98 }], lib: { verdict: 'unsure', cov: 0.99, wmax: 10.8 }, ctx: { c: '', margin: 0.18, src: 'prior' } },
-            { a: '9:2:1', c: '丁', img: img(96) },
-            { a: '10:1:1', c: '戊', img: img(192) },
+            { a: '9:1:2', c: '乙', why: ['near_form'], cls: 'near_form', libTop: [{ c: '乙', s: 0.99 }, { c: '己', s: 0.98 }], lib: { verdict: 'unsure', cov: 0.99, wmax: 10.8 }, ctx: { c: '', margin: 0.18, src: 'prior' } },
+            { a: '9:2:1', c: '丁' },
+            { a: '10:1:1', c: '戊' },
         ]) },
     });
 
@@ -492,6 +491,49 @@ describe('精校页显示（GUJI-557）', () => {
         const on = boxes.find(b => b.dataset.selected)!;
         expect(on.getAttribute('aria-label')).toContain('第 9 页 第 1 列第 2 字');
         expect(on.style.left).toBe(`${((100 - 50 * 0.12) / 1000) * 100}%`);
+    });
+
+    it('已放行格：按 u 对上字格，点「看图」才画单格图；没有 u 对应就写暂无图', async () => {
+        const f = full();
+        (f.pending as { released?: unknown[] }).released = [{ u: 5, ai: { s: '同字', st: 'released', tier: 'B', ev: 'vision' } }, { u: 99, ai: { s: '同字', st: 'released', tier: 'A' } }];
+        loadProofing.mockResolvedValue({ ...f, order: order.map((o, i) => ({ ...o, u: i + 1 })) });
+        loadFacsimile.mockResolvedValue(facs);
+        render(<ProofingClient book="b5" vol="vol01" />);
+        const items0 = await screen.findAllByTestId('released-item');
+        const items = items0;
+        expect(items[1].textContent).toContain('暂无图');
+        expect(items[0].textContent).toContain('B档·看图');
+        fireEvent.change(screen.getByTestId('released-group'), { target: { value: 'A档' } });
+        expect(screen.getAllByTestId('released-item')).toHaveLength(1);
+        fireEvent.change(screen.getByTestId('released-group'), { target: { value: '' } });
+        expect(within(items[0]).queryByTestId('released-img')).toBeNull();
+        const first = screen.getAllByTestId('released-item')[0];
+        const view = await within(first).findByTestId('released-view');
+        fireEvent.click(view);
+        expect(within(screen.getAllByTestId('released-item')[0]).getByTestId('released-img')).toBeTruthy();
+    });
+
+    it('已放行格「放错了」：给字交 char、不带 item，带 kind/a/u；说不出交 released_unsure', async () => {
+        const fetchSpy = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ success: true }) });
+        (global as { fetch?: unknown }).fetch = fetchSpy;
+        const f = full();
+        (f.pending as { released?: unknown[] }).released = [{ u: 5, ch: 'match_solo', ai: { s: '同字', st: 'released' } }, { u: 4, ai: { s: '同字', st: 'released' } }];
+        loadProofing.mockResolvedValue({ ...f, order: order.map((o, i) => ({ ...o, u: i + 1 })) });
+        loadFacsimile.mockResolvedValue(facs);
+        render(<ProofingClient book="b5" vol="vol01" />);
+        const first = (await screen.findAllByTestId('released-item'))[0];
+        fireEvent.click(within(first).getByTestId('released-wrong'));
+        fireEvent.change(within(first).getByLabelText('正确的字'), { target: { value: '己' } });
+        fireEvent.click(within(first).getByRole('button', { name: '提交这个字' }));
+        await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+        const b = JSON.parse(fetchSpy.mock.calls[0][1].body);
+        expect(b).toMatchObject({ book: 'b5', kind: 'released_wrong', u: 5, a: '10:1:1', choice: 'char', char: '己' });
+        expect(b.item).toBeUndefined();
+        const second = screen.getAllByTestId('released-item')[1];
+        fireEvent.click(within(second).getByTestId('released-wrong'));
+        fireEvent.click(within(second).getByRole('button', { name: '说不出是什么字' }));
+        await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2));
+        expect(JSON.parse(fetchSpy.mock.calls[1][1].body)).toMatchObject({ u: 4, choice: 'released_unsure' });
     });
 
     it('点另一张卡：左栏换页、红框跟过去', async () => {
@@ -679,7 +721,7 @@ describe('精校页：符号、篆字等＝图形（char v0.3 图片格，GUJI-7
 });
 
 describe('快速确认（用户 10-24）', () => {
-    const occ = (a: string, r: string, x = 0) => ({ a, c: r, cls: 'occluded', why: ['occluded'], ref: { c: r }, occ: { c: r }, img: img(x) });
+    const occ = (a: string, r: string, x = 0) => ({ a, c: r, cls: 'occluded', why: ['occluded'], ref: { c: r }, occ: { c: r } });
 
     it('quickPick：只收遮挡且参校本有字；字组里的字（形近靠文意、异体按刻形）、复审、参校本无字、以前判过别的字、非遮挡都不收', () => {
         const { quickPick } = jest.requireActual('@/lib/proofing');
