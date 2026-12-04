@@ -165,7 +165,7 @@ export function groupFixes(fixes: PublicFix[]): FixGroup[] {
     return groups.sort((x, y) => cellCompare(x.at, y.at) || (x.key < y.key ? -1 : x.key > y.key ? 1 : 0));
 }
 
-const RE_BOOK = /^[0-9a-z]{4,24}$/;
+const RE_BOOK = /^[0-9a-z]{3,24}$/;
 const RE_VOL = /^[A-Za-z0-9._-]{1,16}$/;
 export const isFixBook = (b: string) => RE_BOOK.test(b);
 export const isFixVol = (v: string) => RE_VOL.test(v);

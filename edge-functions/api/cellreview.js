@@ -46,7 +46,7 @@ const ALT_MAX = 60;
 const SHOWN_MAX = 8;
 const LIST_MAX = 256; // 与 feedback.js 的 kv.list 同一页大小
 
-const RE_BOOK = /^[0-9a-z]{4,24}$/;
+const RE_BOOK = /^[0-9a-z]{3,24}$/;
 const RE_VOL = /^[A-Za-z0-9._-]{1,16}$/;
 // 章号一律存三位（`001`）：`vol01`、`1` 同一章，下游（cv `opinions.ingest.vol3`、人裁事件规范 §9 O-4）按三位认
 const RE_VOL_NUM = /^(?:vol)?0*(\d{1,3})$/i;
