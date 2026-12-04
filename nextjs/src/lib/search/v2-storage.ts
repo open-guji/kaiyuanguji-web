@@ -33,6 +33,8 @@ function hitToEntry(h: WorkerHit): IndexEntry {
         has_text: h.has_text,
         has_image: h.has_image,
         has_collated: h.has_collated,
+        has_site_text: h.has_site_text,
+        has_ext_text: h.has_ext_text,
         subtype: h.subtype,
         primary_name: h.primary_name,
         birth_year: h.birth_year,

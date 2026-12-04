@@ -62,6 +62,8 @@ interface MeiliHit {
     has_text?: boolean;
     has_image?: boolean;
     has_collated?: boolean;
+    has_site_text?: boolean;
+    has_ext_text?: boolean;
     /** 部类一级、存佚（只有 works 有；重建索引后才出现） */
     classification?: string;
     loss_status?: string;
@@ -175,6 +177,8 @@ function hitToEntry(h: MeiliHit): IndexEntry {
         has_text: h.has_text,
         has_image: h.has_image,
         has_collated: h.has_collated,
+        has_site_text: h.has_site_text,
+        has_ext_text: h.has_ext_text,
         classification: h.classification || undefined,
         loss_status: h.loss_status || undefined,
         primary_name: h.primary_name,
