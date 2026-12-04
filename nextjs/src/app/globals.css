@@ -2900,6 +2900,32 @@
     padding: 12px 16px calc(40px + env(safe-area-inset-bottom));
   }
   .og-te-body[hidden] { display: none; }
+  /* 检查改动：盖在编辑稿（或阅读页原地编辑）上面 */
+  .og-te.og-te-over { z-index: 1110; }
+  /* 阅读页原地编辑时贴底的一条：提示、改了几段、取消／检查改动 */
+  .og-te-bar {
+    position: fixed;
+    left: 50%;
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    transform: translateX(-50%);
+    z-index: 1050;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 6px 12px;
+    width: max-content;
+    max-width: calc(100vw - 24px);
+    padding: 8px 10px 8px 16px;
+    border: 1px solid var(--color-tint-2);
+    border-radius: 14px;
+    background: var(--color-raise);
+    color: var(--color-ink);
+    box-shadow: 0 6px 24px rgb(0 0 0 / 0.14);
+    font-size: var(--fs-sm);
+  }
+  .og-te-bar-hint { color: var(--color-ink-2); }
+  .og-te-bar-n { font-weight: var(--fw-bold); }
   .og-te-hint {
     margin: 0 0 12px;
     color: var(--color-ink-2);

@@ -205,6 +205,58 @@ describe('report 插件：编辑正文', () => {
         fireEvent.click(screen.getByRole('button', { name: '放弃改动？再点一次' }));
         expect(screen.queryByTestId('text-edit')).toBeNull();
     });
+
+    /** 阅读器原地编辑接口的假身（book-index-ui 的 api.edit） */
+    function inlineEdit(edited: Record<string, string>) {
+        const ed = {
+            active: false, dirty: Object.keys(edited).length,
+            start: jest.fn(() => { ed.active = true; }),
+            stop: jest.fn(() => { ed.active = false; }),
+            read: () => new Map(Object.entries(edited)),
+        };
+        return ed;
+    }
+
+    it('阅读器支持原地编辑：在正文里改，贴底条「检查改动」读回改过的段、比出差异、提交；交完退出编辑', async () => {
+        const fetchImpl = okFetch();
+        const { plugin, api } = setup(edState(), fetchImpl);
+        const ed = inlineEdit({ '0': '庫全。總日。' });
+        (api as unknown as { edit: unknown }).edit = ed;
+        render(<FeedbackProvider>{plugin.toolbar!.render(api)}{plugin.overlay!(api)}</FeedbackProvider>);
+        act(() => { fireEvent.click(screen.getByTestId('text-edit-open')); });
+        expect(ed.start).toHaveBeenCalledWith({ paragraphs: [{ key: '0', text: '庫全，總目。', heading: undefined }], focus: '0' });
+        expect(screen.queryByTestId('text-edit')).toBeNull(); // 不出横排编辑稿
+        const bar = screen.getByTestId('text-edit-bar');
+        expect(bar.textContent).toContain('已改 1 段');
+        fireEvent.click(within(bar).getByRole('button', { name: '检查改动' }));
+        const review = screen.getByTestId('text-edit-review');
+        expect(review.textContent).toContain('共 2 处：文字 1 处、标点 1 处');
+        await act(async () => { fireEvent.click(within(review).getByRole('button', { name: '提交 2 处' })); });
+        const body = JSON.parse(fetchImpl.mock.calls[0][1].body);
+        expect(body.items).toHaveLength(2);
+        await waitFor(() => expect(screen.getByRole('status').textContent).toContain('已收到 2 处修改'));
+        fireEvent.click(within(screen.getByTestId('text-edit-review')).getByRole('button', { name: '关闭' }));
+        expect(ed.stop).toHaveBeenCalled();
+        expect(screen.queryByTestId('text-edit-bar')).toBeNull();
+    });
+
+    it('原地编辑：「继续修改」回到正文；有改动时「取消」要点两次才退出', () => {
+        const { plugin, api } = setup(edState());
+        const ed = inlineEdit({ '0': '庫全總目。' });
+        (api as unknown as { edit: unknown }).edit = ed;
+        render(<FeedbackProvider>{plugin.toolbar!.render(api)}{plugin.overlay!(api)}</FeedbackProvider>);
+        act(() => { fireEvent.click(screen.getByTestId('text-edit-open')); });
+        const bar = screen.getByTestId('text-edit-bar');
+        fireEvent.click(within(bar).getByRole('button', { name: '检查改动' }));
+        fireEvent.click(screen.getByRole('button', { name: '继续修改' }));
+        expect(screen.queryByTestId('text-edit-review')).toBeNull();
+        expect(ed.stop).not.toHaveBeenCalled();
+        fireEvent.click(within(bar).getByRole('button', { name: '取消' }));
+        expect(ed.stop).not.toHaveBeenCalled();
+        fireEvent.click(within(bar).getByRole('button', { name: '放弃改动？再点一次' }));
+        expect(ed.stop).toHaveBeenCalled();
+        expect(screen.queryByTestId('text-edit-bar')).toBeNull();
+    });
 });
 
 export {};
