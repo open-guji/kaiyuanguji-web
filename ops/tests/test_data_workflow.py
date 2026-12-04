@@ -122,30 +122,6 @@ class DataWorkflowCheckOnly(unittest.TestCase):
         self.assertNotIn('bundle-hashed-text', s['run'])      # h1 文本是单独任务（设计 §5）
         self.assertIn('R_CUR" -ne 0', s['run'])                # current/ 失败整步失败
 
-    def test_sprites_job_is_non_blocking_and_secretless(self):
-        job = self.wf['jobs']['sprites']
-        self.assertTrue(job.get('continue-on-error'))
-        self.assertNotIn('secrets.', str(job))
-        self.assertNotIn('COS_', str(job))                      # 夹具版只算计划，不碰 COS
-        for j in ('verify-live', 'alert-data', 'refresh', 'h1-text'):
-            needs = self.wf['jobs'][j].get('needs', [])
-            needs = [needs] if isinstance(needs, str) else needs
-            self.assertNotIn('sprites', needs, j)
-
-    def test_sprites_cos_write_is_gated_and_non_blocking(self):
-        steps = self.wf['jobs']['package']['steps']
-        mine = [st for st in steps if 'sync-proof-sprites' in st.get('run', '') or 'sprites pointers' in st.get('name', '')]
-        self.assertEqual(len(mine), 2)
-        for st in mine:
-            cond = st['if']
-            self.assertIn("steps.gate.outputs.publish == 'true'", cond)
-            self.assertIn("steps.gate.outputs.sitemaps_only != 'true'", cond)
-            self.assertNotIn('prefix ==', cond)                             # 跟随发布闸的前缀：staging 演练写 staging/，正式发布写正式前缀
-            self.assertTrue(st.get('continue-on-error'), st['name'])
-        up = [st for st in mine if 'sync-proof-sprites' in st.get('run', '')][0]
-        self.assertEqual(set(k for k in up['env'] if k.startswith('COS_')),
-                         {'COS_SECRET_ID', 'COS_SECRET_KEY', 'COS_BUCKET', 'COS_REGION', 'COS_PATH_PREFIX'})   # 不引入新 secret
-
     def _run_carry(self, code, body, prefix=''):
         run = self._step('Carry over webCommitId from live latest.json')['run']
         with tempfile.TemporaryDirectory() as d:

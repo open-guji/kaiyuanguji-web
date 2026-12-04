@@ -3,32 +3,27 @@
  *
  * 两段，可分开跑（workflow 里分两步，各自只拿自己要的密钥）：
  *   opinions：网站 KV 管理读 /api/cellreview?items=1 → 并进中心库 feedback/lists/web/<书>/items.jsonl（按条目，没有 rev）
- *   publish ：待审条目（库表 pending_current，经 Worker /v1/web/pending-chapters 取；每格一条、没有 rev、没有整张单）里
- *             开着条目登记的单格图（`sprites[]`，图真源在 R2）→ COS [前缀/]proof/<书>/<章>/<name>（同名同内容的跳过）
+ *   publish ：待审条目（库表 pending_current，经 Worker /v1/web/pending-chapters 取；每格一条、没有 rev、没有整张单）
+ *             → COS [前缀/]proof/index.json（各章还有几格）；不再传单格图（2026-12-04）
  * 待审格本身由 Worker /v1/web/pending-doc 现拼，网站精校页读它；COS 上不再发整张单。
- * 老路（GUJI-557：book-text 指针＋GitHub Release）仍由 sync-proof-sprites.mjs 发，不在这里。
  *
  * 日志与 run 摘要只出计数（公开仓），不出票的内容。
  */
-import { createHash } from 'node:crypto';
 import {
-    buildProofIndex, mergeProofIndex, itemSnapshotPath, mergeItemSnapshot, planCosPut, md5Hex,
+    buildProofIndex, mergeProofIndex, itemSnapshotPath, mergeItemSnapshot, planCosPut,
 } from './proofing-sync-plan.mjs';
 import {
     FIX_KINDS, THREAD_KINDS, fixesSnapshotPath, threadsSnapshotPath, hiddenListPath, parseHidden, fixesPublicKey, mergeFixes, buildPublicFixes, threadId,
     statusListPath, parseStatusRows, planStatusWrites,
 } from './fixes-sync.mjs';
 
-const sha256Hex = (b) => createHash('sha256').update(b).digest('hex');
 export const SHORT_CACHE = 'public, max-age=300';
-/** 雪碧图文件名带内容哈希，内容变了名字就变 */
-export const IMMUTABLE_CACHE = 'public, max-age=31536000, immutable';
 
 /**
  * 读出有开着条目的各章（Worker /v1/web/pending-chapters：条目只在库表里，中心库 files 表没有条目文件）。
  * 只收 wsList 里的工作区；别的工作区的章记问题、略过。同一章出现在两个工作区用前者。
- * @param worker {pendingChapters() → {chapters:[{ws, book, chap, n, sprites[]}]}}
- * @returns {{entries: [{ws, book, chap, n, sprites}], problems: string[]}}  n＝开着的条目数
+ * @param worker {pendingChapters() → {chapters:[{ws, book, chap, n}]}}
+ * @returns {{entries: [{ws, book, chap, n}], problems: string[]}}  n＝开着的条目数
  */
 export async function collectPendings(worker, wsList) {
     const { chapters } = await worker.pendingChapters();
@@ -42,7 +37,7 @@ export async function collectPendings(worker, wsList) {
         const k = `${c.book}/${c.chap}`;
         if (seen.has(k)) { problems.push(`${k} 同时在工作区 ${seen.get(k)} 与 ${c.ws}，用前者`); continue; }
         seen.set(k, c.ws);
-        entries.push({ ws: c.ws, book: c.book, chap: c.chap, n: c.n, sprites: c.sprites || [] });
+        entries.push({ ws: c.ws, book: c.book, chap: c.chap, n: c.n });
     }
     for (const ws of [...skipped].sort()) problems.push(`工作区 ${ws} 有待审条目，但不在 PROOF_WS／PROOF_WS_AUTO 里，没发`);
     return { entries, problems };
@@ -57,10 +52,6 @@ export function onlyFilter(only) {
     if (!keys.length) return null;
     return (e) => keys.some((k) => (k.includes('/') ? `${e.book}/${e.chap}` === k : e.book === k));
 }
-
-/** COS 上的雪碧图和单子里登记的是不是同一份：md5 相同；超 1 MB 分块上传的 ETag 不是 md5，记成 `mp:<字节数>`，
- *  雪碧图文件名带内容哈希，同名同字节数即同一份（不认这个的话，每次发布都会把所有大图重传一遍） */
-export const spriteOnCos = (remote, s) => remote === s.md5 || remote === `mp:${s.bytes}`;
 
 /**
  * opinions 段：每本书拉一次按条目记的票，合进快照（一书一份，不分版），变了才写。
@@ -89,12 +80,12 @@ export async function syncOpinions({ worker, kv, entries, dryRun = false }) {
 }
 
 /**
- * publish 段：把开着条目登记的单格图传到 COS，同名同内容（md5／分块 ETag）的跳过。图名带内容哈希，内容变了名字就变。
- * @param cos {listPrefixEtags(prefix) → Map, putObjectBuffer(key, buf, {contentType, cacheControl})}
- * @param blobs {get(sha256) → Buffer}  从 R2 取图（经 Worker 签名链接）；演练时不调用
+ * publish 段：把 proof/index.json（各章还有几格待审，静态值）传到 COS，内容相同的跳过。
+ * 不再传单格图、例字、字形图（2026-12-04 Sheldon 定：精校页用整页图＋坐标截取）。
+ * @param cos {listPrefixEtags(prefix) → Map, getObjectText?(key), putObjectText(key, body, opts)}
  * @param proofPrefix 如 'proof/' 或 'staging/proof/'
  */
-export async function publishPendings({ cos, entries, proofPrefix, dryRun = false, blobs = null, only = null }) {
+export async function publishPendings({ cos, entries, proofPrefix, dryRun = false, only = null }) {
     const picked = only ? entries.filter(only) : entries;
     // index.json：全站发布按全部条目生成；only 时只改选中那几章，别的章保持 COS 上现有的写法
     let indexBody = buildProofIndex(entries);
@@ -102,51 +93,24 @@ export async function publishPendings({ cos, entries, proofPrefix, dryRun = fals
         const oldText = await cos.getObjectText(proofPrefix + 'index.json');
         if (oldText) indexBody = mergeProofIndex(oldText, picked);
     }
-    let remote = new Map();
-    if (cos && !only) remote = await cos.listPrefixEtags(proofPrefix);
-    else if (cos) {
-        // 只列要动的几处，不列全站（全站几千张图，列一遍就要几十秒）
-        for (const sub of ['index.json', ...picked.map((e) => `${e.book}/${e.chap}/`)]) {
-            for (const [k, v] of await cos.listPrefixEtags(proofPrefix + sub)) remote.set(sub + k, v);
-        }
-    }
+    const remote = new Map();
+    if (cos) for (const [k, v] of await cos.listPrefixEtags(proofPrefix + 'index.json')) remote.set('index.json' + k, v);
     const indexPlan = planCosPut([{ key: 'index.json', body: indexBody }], remote);
-    const sprites = picked.flatMap((e) => (e.sprites || []).map((s) => ({ ...s, key: `${e.book}/${e.chap}/${s.name}` })));
-    const spritePut = sprites.filter((s) => !spriteOnCos(remote.get(s.key), s));
-    const spriteSame = sprites.filter((s) => spriteOnCos(remote.get(s.key), s));
     const failed = [];
-    if (!dryRun && cos) {
-        for (const sp of spritePut) {
-            try {
-                if (!blobs) throw new Error('没有取图的来源（blobs）');
-                const buf = await blobs.get(sp.sha256);
-                if (buf.length !== sp.bytes || sha256Hex(buf) !== sp.sha256 || md5Hex(buf) !== sp.md5) throw new Error('从 R2 取回的图与条目里登记的 sha256／md5／字节数不符');
-                await cos.putObjectBuffer(proofPrefix + sp.key, buf, { contentType: 'image/webp', cacheControl: IMMUTABLE_CACHE });
-            } catch (e) {
-                failed.push(`${sp.key}：${e?.message || e}`);
-            }
-        }
-    }
-    // index.json 最后传：先传图、后换 index，中途不会指向还没传的图；有图没传上就不换
-    const putKeys = spritePut.map((s) => s.key);
-    const sameKeys = spriteSame.map((s) => s.key);
+    const putKeys = [];
+    const sameKeys = [];
     if (indexPlan.same.length) sameKeys.push('index.json');
     if (indexPlan.put.length) {
         putKeys.push('index.json');
         if (!dryRun && cos) {
-            if (failed.length) failed.push('index.json：前面有失败，本次不换');
-            else {
-                try {
-                    await cos.putObjectText(proofPrefix + 'index.json', indexBody, { contentType: 'application/json; charset=utf-8', cacheControl: SHORT_CACHE });
-                } catch (e) { failed.push(`index.json：${e?.message || e}`); }
-            }
+            try {
+                await cos.putObjectText(proofPrefix + 'index.json', indexBody, { contentType: 'application/json; charset=utf-8', cacheControl: SHORT_CACHE });
+            } catch (e) { failed.push(`index.json：${e?.message || e}`); }
         }
     }
-    return {
-        put: putKeys, same: sameKeys, failed,
-        spritesPut: spritePut.map((s) => s.key), spritesSame: spriteSame.map((s) => s.key),
-    };
+    return { put: putKeys, same: sameKeys, failed };
 }
+
 
 /**
  * opinions 段之二：读者改字／一段有问题／专名意见（/api/charfix）→ 中心库 feedback/lists/web/<书>/fixes.jsonl（GUJI-597）。
@@ -278,7 +242,7 @@ export function summarize({ ws, proofPrefix, dryRun, entries, collectProblems, o
     }
     if (publish) {
         L.push('', `#### 待审单 → COS \`${proofPrefix}\``, `上传 ${publish.put.length} · 相同跳过 ${publish.same.length} · 失败 ${publish.failed.length}`
-            + (publish.spritesPut.length + publish.spritesSame.length ? ` · 雪碧图 上传 ${publish.spritesPut.length}／已有 ${publish.spritesSame.length}` : ''));
+            );
         for (const k of publish.put) L.push(`- ${k}`);
         for (const p of publish.failed) L.push(`- ❌ ${p}`);
     }
