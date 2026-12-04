@@ -207,14 +207,14 @@ test('syncOpinions：一本书失败不影响别的书，记进 problems', async
     assert.equal(w.puts.length, 1);
 });
 
-test('syncOpinions：书号不合规（如 ab、含大写）只记 problem，别的书照发', async () => {
+test('syncOpinions：书号不合规（如 mai）只记 problem，别的书照发', async () => {
     const w = fakeWorker({ ...baseFiles(), [`${WS}|feedback/lists/pending/bbbb1/001.items.jsonl`]: openItems(1) });
     const { entries } = await collectPendings(w, [WS]);
-    const bad = [...entries, { ws: WS, book: 'aB', chap: '1', n: 1, sprites: [] }];
+    const bad = [...entries, { ws: WS, book: 'mai', chap: '1', n: 1, sprites: [] }];
     const kv = { async listItemVotes() { return [vote('pi_000000000001', 'aa')]; } };
     const r = await syncOpinions({ worker: w, kv, entries: bad });
     assert.equal(r.problems.length, 1);
-    assert.match(r.problems[0], /^aB：book 无效/);
+    assert.match(r.problems[0], /^mai：book 无效/);
     assert.ok(w.puts.length >= 1);
 });
 

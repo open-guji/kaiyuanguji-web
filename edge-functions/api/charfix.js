@@ -38,7 +38,7 @@ const SPAN_TEXT_MAX = 64; // 选中的原文、建议的改法
 /** kind=span 的问题类别：错字 缺字 多字 次序 标点 分段 标题 小注（双行夹注） 专名 其他 */
 export const SPAN_SUBS = ['wrong', 'missing', 'extra', 'order', 'punct', 'para', 'heading', 'note', 'entity', 'other'];
 
-const RE_BOOK = /^[0-9a-z]{3,24}$/;
+const RE_BOOK = /^[0-9a-z]{4,24}$/;
 const RE_VOL = /^[A-Za-z0-9._-]{1,16}$/;
 const RE_VERSION = /^[A-Za-z0-9._-]{1,16}$/;
 const RE_CELL = /^\d{1,6}:\d{1,4}:-?\d{1,4}[ab]?$/; // 与 cellreview／lib/proof.ts 同一坐标；另收抬头字的 -1 格（框外上方）

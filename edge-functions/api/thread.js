@@ -23,7 +23,7 @@ const TTL_SECONDS = 180 * 24 * 60 * 60; // 与改字意见同：处理侧每日�
 const LIST_MAX = 256;
 const GET_BATCH = 20;
 
-const RE_BOOK = /^[0-9a-z]{3,24}$/;
+const RE_BOOK = /^[0-9a-z]{4,24}$/;
 const RE_VOL = /^[A-Za-z0-9._-]{1,16}$/;
 const RE_AID = /^[A-Za-z0-9_-]{8,64}$/;
 const CELL = String.raw`\d{1,6}:\d{1,4}:-?\d{1,4}[ab]?`;

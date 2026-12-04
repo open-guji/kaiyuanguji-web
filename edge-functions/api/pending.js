@@ -9,7 +9,7 @@
 
 import { getCorsHeaders, ALLOWED_ORIGINS, readPendingDocItems } from './feedback.js';
 
-const RE_BOOK = /^[0-9a-z]{3,24}$/;
+const RE_BOOK = /^[0-9a-z]{4,24}$/;
 const RE_VOL = /^[A-Za-z0-9._-]{1,16}$/;
 
 const json = (headers, status, body) => new Response(JSON.stringify(body), { status, headers });
