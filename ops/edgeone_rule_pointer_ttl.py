@@ -42,27 +42,45 @@ rule = find()
 print('现状规则：', json.dumps(strip(rule), ensure_ascii=False))
 br = strip(rule['Branches'])
 print('条件：', br[0]['Condition'])
-new = copy.deepcopy(br)
-hit = 0
-for b in new:
-    for a in b.get('Actions', []):
-        if a.get('Name') == 'Cache':
-            hit += 1
-            if '--revert' in sys.argv:
-                a['CacheParameters'] = {'NoCache': {'Switch': 'on'}}
-            else:
-                a['CacheParameters'] = {'CustomTime': {'Switch': 'on', 'CacheTime': TTL, 'IgnoreCacheControl': 'off'}}
-if hit != 1:
-    sys.exit(f'✗ 规则里 Cache 动作有 {hit} 个，不自动改')
-print('改后分支：', json.dumps(new, ensure_ascii=False))
-if '--apply' not in sys.argv and '--revert' not in sys.argv:
+VARIANTS = [
+    {'CustomTime': {'Switch': 'on', 'CacheTime': TTL, 'IgnoreCacheControl': 'on'}},
+    {'CustomTime': {'Switch': 'on', 'CacheTime': TTL}},
+    {'FollowOrigin': {'Switch': 'on'}},  # 源站 latest.json 自带 max-age=30
+]
+NOCACHE = {'NoCache': {'Switch': 'on'}}
+
+
+def build(params):
+    out = copy.deepcopy(br)
+    n = 0
+    for b in out:
+        for a in b.get('Actions', []):
+            if a.get('Name') == 'Cache':
+                n += 1
+                a['CacheParameters'] = params
+    if n != 1:
+        sys.exit(f'✗ 规则里 Cache 动作有 {n} 个，不自动改')
+    return out
+
+
+revert = '--revert' in sys.argv
+candidates = [build(NOCACHE)] if revert else [build(v) for v in VARIANTS]
+print('改后分支（首选）：', json.dumps(candidates[0], ensure_ascii=False))
+if '--apply' not in sys.argv and not revert:
     print('（dry-run，未写）'); sys.exit(0)
-body = {'RuleId': rule['RuleId'], 'RuleName': rule['RuleName'], 'Status': rule['Status'], 'Branches': new}
-if rule.get('RulePriority') is not None:
-    body['RulePriority'] = rule['RulePriority']
-if rule.get('Description'):
-    body['Description'] = rule['Description']
-call('ModifyL7AccRule', ZoneId=zone, RuleId=rule['RuleId'], Rule=body)
+for new in candidates:
+    body = {'RuleId': rule['RuleId'], 'RuleName': rule['RuleName'], 'Status': rule['Status'], 'Branches': new}
+    if rule.get('RulePriority') is not None:
+        body['RulePriority'] = rule['RulePriority']
+    if rule.get('Description'):
+        body['Description'] = rule['Description']
+    try:
+        call('ModifyL7AccRule', ZoneId=zone, RuleId=rule['RuleId'], Rule=body)
+        break
+    except Exception as e:
+        print('✗ 提交失败：', json.dumps(new[0]['Actions'][0], ensure_ascii=False), str(e)[:200])
+else:
+    sys.exit('✗ 所有写法都被拒')
 after = strip(find()['Branches'])
 print('读回：', json.dumps(after, ensure_ascii=False))
 sys.exit(0 if after == new else 1)
