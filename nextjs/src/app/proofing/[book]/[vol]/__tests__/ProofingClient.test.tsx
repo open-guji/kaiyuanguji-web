@@ -494,6 +494,20 @@ describe('精校页显示（GUJI-557）', () => {
         expect(on.style.left).toBe(`${((100 - 50 * 0.12) / 1000) * 100}%`);
     });
 
+    it('已放行格：按 u 对上字格，点「看图」才画单格图；没有 u 对应就写暂无图', async () => {
+        const f = full();
+        (f.pending as { released?: unknown[] }).released = [{ u: 5, ai: { s: '同字', st: 'released' } }, { u: 99, ai: { s: '同字', st: 'released' } }];
+        loadProofing.mockResolvedValue({ ...f, order: order.map((o, i) => ({ ...o, u: i + 1 })) });
+        loadFacsimile.mockResolvedValue(facs);
+        render(<ProofingClient book="b5" vol="vol01" />);
+        const items = await screen.findAllByTestId('released-item');
+        expect(items[1].textContent).toContain('暂无图');
+        expect(within(items[0]).queryByTestId('released-img')).toBeNull();
+        const view = await within(items[0]).findByTestId('released-view');
+        fireEvent.click(view);
+        expect(within(items[0]).getByTestId('released-img')).toBeTruthy();
+    });
+
     it('点另一张卡：左栏换页、红框跟过去', async () => {
         loadProofing.mockResolvedValue(full());
         loadFacsimile.mockResolvedValue(facs);

@@ -278,18 +278,31 @@ function AiSummary({ ai }: { ai: AiAnalysis }) {
     );
 }
 
-/** 已放行格（AI 已核对、不在待审单里）：折叠列出，供审阅；格以永久编号 u 标识 */
-function ReleasedList({ items }: { items: { u: number; book?: string; ai: AiAnalysis }[] }) {
+/** 已放行格（AI 已核对、不在待审单里）：折叠列出，供抽查；格以永久编号 u 标识。点「看图」才裁单格图（带四周，红框标这一格） */
+interface ReleasedRow { u: number; book?: string; ai: AiAnalysis; a?: string; imageUrl?: string | null; crop?: { box: [number, number, number, number]; canvasWidth: number; estimated?: boolean } | null }
+function ReleasedList({ items }: { items: ReleasedRow[] }) {
+    const [shownImg, setShownImg] = useState<Set<string>>(new Set());
     if (!items.length) return null;
     return (
         <details data-testid="released-list" style={{ margin: '0 0 8px', fontSize: 12, color: '#555' }}>
             <summary style={{ cursor: 'pointer', color: '#7a3b1d' }}>已放行 {items.length} 格（AI 已核对，可抽查）</summary>
             <ul style={{ margin: '4px 0', paddingLeft: 0, listStyle: 'none' }}>
-                {items.map(it => (
-                    <li key={it.book ? `${it.book}:${it.u}` : it.u} style={{ padding: '4px 0', borderTop: '1px solid #eee5d0' }}>
-                        <span style={{ color: '#888' }}>字格 {it.u}　</span><AiSummary ai={it.ai} />
-                    </li>
-                ))}
+                {items.map(it => {
+                    const key = it.book ? `${it.book}:${it.u}` : String(it.u);
+                    const open = shownImg.has(key);
+                    return (
+                        <li key={key} data-testid="released-item" style={{ padding: '4px 0', borderTop: '1px solid #eee5d0', display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+                            {open && it.imageUrl && it.crop && <div data-testid="released-img" style={{ flexShrink: 0 }}><CellCrop src={it.imageUrl} crop={it.crop} estimated={it.crop.estimated} /></div>}
+                            <div style={{ minWidth: 0 }}>
+                                <span style={{ color: '#888' }}>字格 {it.u}　</span>
+                                {it.crop && it.imageUrl
+                                    ? <button type="button" data-testid="released-view" onClick={() => setShownImg(prev => { const n = new Set(prev); if (n.has(key)) n.delete(key); else n.add(key); return n; })} className={BTN_CLASS} style={btnStyle('small')}>{open ? '收起图' : '看图'}</button>
+                                    : <span style={{ color: '#aaa' }}>（暂无图）</span>}
+                                <AiSummary ai={it.ai} />
+                            </div>
+                        </li>
+                    );
+                })}
             </ul>
         </details>
     );
@@ -1348,7 +1361,16 @@ function Proofing({ book, vol, info = null }: { book: string; vol: string; info?
                     </aside>
                     <div className="min-w-0 lg:flex-1">
                         <QuickReview groups={quickGroups} spriteOf={spriteOf} onConfirm={onQuickConfirm} />
-                        <ReleasedList items={volOrder.flatMap(v => loaded[v]?.released ?? [])} />
+                        <ReleasedList items={volOrder.flatMap(v => {
+                            const info = loaded[v];
+                            if (!info?.released?.length) return [];
+                            const slotOf = new Map<number, string>((info?.order ?? []).flatMap(sl => sl.u !== undefined ? [[sl.u, sl.a] as [number, string]] : []));
+                            return (info?.released ?? []).map(it => {
+                                const a = slotOf.get(it.u);
+                                const crop = a ? resolveCrop({ a } as PendingCell, info?.cord ?? null) : null;
+                                return { ...it, a, crop, imageUrl: crop ? images.get(imgKey(v, crop.seq))?.hires ?? null : null };
+                            });
+                        })} />
                         <p data-testid="ref-disclaimer" style={{ margin: '0 0 8px', fontSize: 12, color: '#8a7a66' }}>卡上机器与 AI 的判断只供参考，请以图为准。数字键 1–9 选候选。</p>
                         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', marginBottom: 8, fontSize: 13, color: '#666' }}>
                             <label style={{ display: 'inline-flex', gap: 4, alignItems: 'center', cursor: 'pointer' }}>
