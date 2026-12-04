@@ -38,13 +38,14 @@ import { iterAllRoots as iterAllRootsIn, indexDirFor } from './lib/shards.mjs';
 import { isTombstone } from './lib/tombstone.mjs';
 import { EXIT, acquireLock } from './lib/ingest-support.mjs';
 import { createReadStats, readStatsProblem } from './lib/derived-core.mjs';
-import { buildWorkDoc, buildBookDoc, buildCollectionDoc, buildEntityDoc, buildJuanDocs as buildJuanDocsIn, readDetail as readDetailIn, addEditionStats } from './lib/doc-builders.mjs';
+import { buildWorkDoc, buildBookDoc, buildCollectionDoc, buildEntityDoc, buildJuanDocs as buildJuanDocsIn, hasSiteText as hasSiteTextIn, readDetail as readDetailIn, addEditionStats } from './lib/doc-builders.mjs';
 
 const EDITION_STATS = { total: 0, present: 0, positive: 0 };
 const DERIVED_DIR = () => process.env.BOOK_INDEX_DERIVED_DIR || '';
 const READ_STATS = createReadStats();
 const readDetail = (p, id, isDraft = false) => readDetailIn(p, id, DERIVED_DIR(), { isDraft, stats: READ_STATS });
 const buildJuanDocs = (entry, opts) => buildJuanDocsIn(TEXT_DIR, entry, opts);
+const hasSiteText = (entry) => hasSiteTextIn(TEXT_DIR, entry);
 
 
 const DRAFT_DIR = process.env.DRAFT_DIR;
@@ -176,7 +177,7 @@ async function main() {
                 try { detail = readDetail(detailPath, entry.id, isDraft); } catch { continue; }
                 // 双保险：shard 没标 promoted_to、但 detail 已 stub 化的漏网墓碑
                 if (isTombstone(detail)) continue; // 升格墓碑字段是 promoted_to，旧的是 _promoted_to，两个都认；并条墓碑是 merged_into
-                if (doWorks) { addEditionStats(EDITION_STATS, detail, isDraft); yield { kind: 'work', doc: buildWorkDoc(entry, detail, isDraft) }; }
+                if (doWorks) { addEditionStats(EDITION_STATS, detail, isDraft); yield { kind: 'work', doc: buildWorkDoc(entry, detail, isDraft, { siteText: hasSiteText(entry) }) }; }
                 // 不再看 has_collated 标记（它来自数据仓、会滞后）：有没有整理本版本以文本仓的 manifest.json 为准
                 if (doJuans) {
                     for (const j of buildJuanDocs(entry)) {
@@ -292,7 +293,7 @@ async function main() {
                 }
                 // 双保险：shard 没标 promoted_to、但 detail 已 stub 化的漏网墓碑（同 works）
                 if (isTombstone(detail)) continue;
-                yield buildBookDoc(entry, detail, isDraft);
+                yield buildBookDoc(entry, detail, isDraft, { siteText: hasSiteText(entry) });
             }
         }
         await pushInBatches(booksIdx, iterBooks(), { batchSize: 2000 });

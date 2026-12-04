@@ -7,12 +7,13 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { insideRoot } from './shards.mjs';
+import { hasSiteText } from './site-text.mjs';
 import { officeFields } from './entity-fields.mjs';
 import * as crypto from 'node:crypto';
 import * as OpenCC from 'opencc-js';
 import { createToSimplified } from './to-simplified-core.mjs';
 import { pinyin as toPinyin } from 'pinyin-pro';
-import { classificationL1, derivedClassification, editionCount, hasTextValue, lossStatusValue } from './work-fields.mjs';
+import { classificationL1, derivedClassification, editionCount, hasExtTextValue, hasTextValue, lossStatusValue } from './work-fields.mjs';
 import { eraRank, sortTitle } from './sort-fields.mjs';
 import { CHAR_FILE_RE, charJsonText } from './char-text.mjs';
 import { readDetailDoc } from './derived-core.mjs';
@@ -65,7 +66,7 @@ function titlesToStrings(raw) {
 
 // ─── doc builders ───
 
-function buildWorkDoc(entry, detail, isDraft = true) {
+function buildWorkDoc(entry, detail, isDraft = true, { siteText = false } = {}) {
     const desc = detail.description ?? {};
     const descText = typeof desc === 'string' ? desc : (desc.text || '');
     const indexedBy = Array.isArray(detail.indexed_by) ? detail.indexed_by : [];
@@ -100,7 +101,9 @@ function buildWorkDoc(entry, detail, isDraft = true) {
         classification: classificationL1(derivedClassification(detail), entry.classification),
         loss_status: lossStatusValue(detail.loss_status, entry.loss_status),
         has_collated: !!entry.has_collated,
-        has_text: hasTextValue(entry),   // 有转录全文或整理本（「有文本」筛选，overview#322）
+        has_text: hasTextValue(entry),   // 有转录全文或整理本（「有文本」筛选，overview#322）；口径＝站内或外链任一有文本
+        has_site_text: !!siteText,       // 站内可阅读：book-text 有收（与 /read 同一道闸，GUJI-359）
+        has_ext_text: hasExtTextValue(detail),   // 外链有文本（resources[].types 含 text）
         has_image: !!entry.has_image,
         juan_count: entry.juan_count || 0,
         completeness,
@@ -119,7 +122,7 @@ function buildWorkDoc(entry, detail, isDraft = true) {
 // detail 可为 null（读不到 / 解析失败时的退路）：此时只用 shard 里已denormalize 的字段，
 // description/aliases 留空，不影响其余字段——与 works 一侧「detailPath 不存在就 continue」
 // 不同，books 这条不想因为一个 detail 缺失就整条丢弃（shard 里的 title/author 等仍可搜）。
-function buildBookDoc(entry, detail, isDraft = true) {
+function buildBookDoc(entry, detail, isDraft = true, { siteText = false } = {}) {
     const desc = detail?.description ?? {};
     const descText = typeof desc === 'string' ? desc : (desc.text || '');
     const aliases = [
@@ -139,6 +142,8 @@ function buildBookDoc(entry, detail, isDraft = true) {
         era: entry.era || '',                  // 刊刻朝代（2026-09 投影自 Book.dating，与 dynasty 不是一回事）
         sort_year: entry.sort_year ?? null,
         has_text: hasTextValue(entry),
+        has_site_text: !!siteText,
+        has_ext_text: hasExtTextValue(detail),
         has_image: !!entry.has_image,
         completeness: (entry.has_text ? 3 : 0) + (entry.has_image ? 2 : 0),
         title_chars: Array.from(title).length,
@@ -290,4 +295,4 @@ function addEditionStats(stats, detail, isDraft) {
     if (typeof detail?._edition_count === 'number') { stats.present++; if (detail._edition_count > 0) stats.positive++; }
 }
 
-export { buildWorkDoc, buildBookDoc, buildCollectionDoc, buildEntityDoc, buildJuanDocs, juanDoc, readDetail, readJsonSafe, addEditionStats };
+export { hasSiteText, buildWorkDoc, buildBookDoc, buildCollectionDoc, buildEntityDoc, buildJuanDocs, juanDoc, readDetail, readJsonSafe, addEditionStats };

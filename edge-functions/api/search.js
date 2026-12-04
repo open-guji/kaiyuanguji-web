@@ -17,7 +17,7 @@
 //
 // filter（只读、受限的子集，不是把 Meili 的过滤串透传）：
 //   语法：clause (AND clause)*；clause 是 `字段 = "值"`、`字段 IN ["值", …]`（同一字段多选，OR），布尔字段是 `字段 = true|false`。
-//   字段按索引限定（FILTER_FIELDS）：works 可筛 type／dynasty／classification／loss_status／has_image／has_text／has_collated，
+//   字段按索引限定（FILTER_FIELDS）：works 可筛 type／dynasty／classification／loss_status／has_image／has_text／has_site_text／has_ext_text／has_collated，
 //   其余索引更少；碰到白名单外的字段（含 is_draft）、语法不对、超长（FILTER_MAX_CHARS）、条数过多（FILTER_MAX_CLAUSES／
 //   FILTER_MAX_IN_VALUES）、同一字段出现两次，一律 400 bad_request，不会悄悄丢掉再放行（悄悄丢掉会让用户看到「筛了但没筛」）。
 //   解析后按 AST 重新拼串再发给 Meili（值用 JSON.stringify），原串不会到上游；`is_draft = false` 永远排在最前。
@@ -80,8 +80,8 @@ const FILTER_MAX_CLAUSES = 6;
 const FILTER_MAX_IN_VALUES = 40;
 const FILTER_MAX_VALUE_CHARS = 20;
 const FILTER_FIELDS = {
-  works: { type: 's', dynasty: 's', classification: 's', loss_status: 's', has_image: 'b', has_text: 'b', has_collated: 'b' },
-  books: { type: 's', dynasty: 's', has_image: 'b', has_text: 'b' },
+  works: { type: 's', dynasty: 's', classification: 's', loss_status: 's', has_image: 'b', has_text: 'b', has_site_text: 'b', has_ext_text: 'b', has_collated: 'b' },
+  books: { type: 's', dynasty: 's', has_image: 'b', has_text: 'b', has_site_text: 'b', has_ext_text: 'b' },
   collections: { type: 's' },
   // office_ids／office_place_ids：人物任官筛选（indexer #764），值是实体 id
   entities: { type: 's', dynasty: 's', office_ids: 's', office_place_ids: 's' },
@@ -107,7 +107,7 @@ const HIGHLIGHT_POST = '\u0002';
 // 前端 meili-storage.ts 的 hitToEntry 用到的字段；其余（*_search、completeness 等）不外传
 const ATTRIBUTES_TO_RETRIEVE = [
   'id', 'type', 'is_draft', 'title', 'primary_name', 'author', 'dynasty', 'era', 'sort_year',
-  'role', 'edition', 'subtype', 'juan_count', 'has_text', 'has_image', 'has_collated',
+  'role', 'edition', 'subtype', 'juan_count', 'has_text', 'has_site_text', 'has_ext_text', 'has_image', 'has_collated',
   'birth_year', 'death_year', 'cbdb_id',
   // 搜索页 v4 表格的「部类」列与存佚（只 works 有，重建索引后才出现）
   'classification', 'loss_status',
