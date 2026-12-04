@@ -3,7 +3,7 @@
  *
  * 格位 a（`页:列:格[子列]`）是位置：补一个字、重切一次，后面的格号都会变；u 是身份：册内唯一正整数，发了永不改、永不复用。
  * 网站这边：
- *   - 阅读器从 char.json 读出每格的 u（老文本没有 u，照常只用格位）；
+ *   - 阅读器从 char.json 读出每格的 u（全库 char 都带 u；查不到 u 的格只用格位）；
  *   - 深链 `/read/<书>/<册>?u=<n>`（或范围 `?u=<n>~<m>`）按 u 找格；旧的 `#页:列:格` 照旧可用，另收 `?cell=页:列:格`；
  *   - 人审票、改字意见、选字报错提交时，有 u 就一并带上（双写期：键仍按格位，u 只进值）。
  * 这里只放纯函数，不引 book-index-ui（列表页也要用）。
@@ -15,7 +15,7 @@ const CELL_RE = /^\d{1,6}:\d{1,4}:-?\d{1,4}[ab]?$/; // ＝lib/charfix CELL_RE
 
 export const isU = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= U_MAX;
 
-/** 本章格位 ↔ u 的对照；char.json 没有 u（v0.5 及以前）时两个表都空 */
+/** 本章格位 ↔ u 的对照；char.json 没有 u（非 v0.6 的文件）时两个表都空 */
 export interface UIndex {
     byA: Map<string, number>;
     byU: Map<number, string>;

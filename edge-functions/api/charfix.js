@@ -16,7 +16,7 @@
 //   书在最前，导出按 `cf:<book>:`（可再接 volume、text_version）前缀列，不全库 list。
 // voter＝sha256(aid|ip) 前 16 位，与精校同一规则；值只存 voter，不存 aid、不存 IP。
 // 字格永久编号（guji-char v0.6，可选）：改字带 `u`，一段与专名带 `u_start`／`u_end`（两个一起给）。
-// 双写期键仍按格位，u 只进值；char.json 没有 u 的老文本不带，照收。
+// 双写期键仍按格位，u 只进值；格没有 u（已作废格、老条目）的不带，照收。
 
 import {
   getCorsHeaders, ALLOWED_ORIGINS, checkAdminAuth, checkMemberCookie, bearerToken, getKV, getClientIp, submitterVoter, writeInboxStrict, readInboxPage,

@@ -18,7 +18,7 @@ export interface CellLinkPluginOpts {
  * 每章取到 char.json 后查 u → 格位，交给宿主当锚点。`?cell=` 不用等 char，直接给。
  * 给了 onIndex 时每章都取 char（与阅读器同一份缓存），把本章格位↔u 对照交给宿主。
  * 只管地址带进来的那一次：同一个请求在同一章解析过就不再给（读者自己滚走后，换版本回来不该又被拽回去）。
- * u 查不到（老文本没有 u、或不是这一册）就不给，地址里的 #格位 兜底。
+ * u 查不到（不是这一册、或该格已作废）就不给，地址里的 #格位 兜底。
  */
 export function cellLinkPlugin(o: CellLinkPluginOpts): ReaderPlugin {
     const done = new Set<string>();

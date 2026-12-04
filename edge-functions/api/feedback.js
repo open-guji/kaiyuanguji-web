@@ -112,7 +112,7 @@ function constantTimeEqual(a, b) {
 
 // 字格永久编号 u（guji-char v0.6，CV0 11-24 定）：册内唯一正整数，发了永不改、永不复用。
 // 双写期：票、意见照旧按格位 a（或条目）落键，u 只是值里多带一个字段；中心库 web_inbox 由生成列 u 从 value 取出来建索引。
-// 单上／char.json 里没有 u 的（老单、老文本）不带，照收。
+// 单上／条目里没有 u 的（已作废格、老条目）不带，照收。
 export const U_MAX = 99_999_999;
 const RE_CELL_AT = /^\d{1,6}:\d{1,4}:-?\d{1,4}[ab]?$/; // 与 cellreview／charfix 同一格位口径
 
