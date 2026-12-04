@@ -3,9 +3,9 @@
  */
 import {
     itemFields, parsePending, parseCord, alignFacsToCord, resolveCrop, estimateBox, resolvePage, cropRect, versionKeys, pickProofingChapter, loadProofing, submitReview,
-    parseExtras, parseCands, pickFields, candSourceWord, hardPairChoices, parsePending, whyLabel, whyLabels, boxInCrop, shownCandidates, preselect, spriteUrl, ctxWorthShowing, proofInvite,
+    parseExtras, parseCands, pickFields, candSourceWord, hardPairChoices, parsePending, whyLabel, whyLabels, boxInCrop, shownCandidates, preselect, ctxWorthShowing, proofInvite,
     readingOrder, cutConflict, chapterFileVariants, contextAround, attachPunct, positionIndex, pageColOf, classLabel, refOpLabel,
-    parseProofIndex, proofState, loadProofIndex, loadLiveCounts, applyLiveCounts, loadProofIndexLive, resetProofIndexCache, loadCosPending, loadPendingDoc, pickChapterByStem, canonicalProofVol, ALT_MAX,
+    parseProofIndex, proofState, loadProofIndex, loadLiveCounts, applyLiveCounts, loadProofIndexLive, resetProofIndexCache, loadPendingDoc, pickChapterByStem, canonicalProofVol, ALT_MAX,
 } from '../proofing';
 
 const pending = {
@@ -56,23 +56,25 @@ describe('规范形（book-text#148）：cells 键为 cell、无 c／cand／box'
     });
     it('机器读字从 char_file 补', async () => {
         const char = { version: '1.0.0', book_id: 'b', volume: 1, pages: [{ page: 3, columns: [{ col: 1, cells: [{ a: '3:1:1', c: '欽' }, { a: '3:1:2', c: '定' }] }] }] };
-        const idx = { chapters: [{ vol: '001', proofing: true, pending_file: '001.pending.json', char_file: '001.char.json', cord_file: '001.cord.json' }] };
+        const idx = { chapters: [{ file: '001.json', vol: '001', proofing: true, pending_file: '001.pending.json', char_file: '001.char.json', cord_file: '001.cord.json' }] };
         const r = await loadProofing({
             getManifest: async () => ({ versions: [{ key: 'original' }] }),
             getIndex: async () => idx,
-            getFile: async (_i, _k, f) => (f.includes('pending') ? { rev: '001-r1', cells: [{ cell: '3:1:2', review: 'pending' }] } : f.includes('char') ? char : { pages: [{ page: 3, canvas: { seq: '0003', width: 100 }, cells: [] }] }),
+            getCosPending: async () => ({ rev: '001-r1', cells: [{ cell: '3:1:2', review: 'pending' }] }),
+            getFile: async (_i, _k, f) => (f.includes('char') ? char : { pages: [{ page: 3, canvas: { seq: '0003', width: 100 }, cells: [] }] }),
         }, 'b', '001');
         expect(r.status).toBe('ok');
         if (r.status === 'ok') expect(r.pending.cells[0].c).toBe('定');
     });
     it('文本层的整理本占位〓▣、缺字□不当机器读字', async () => {
         const char = { version: '1.0.0', book_id: 'b', volume: 1, pages: [{ page: 3, columns: [{ col: 1, cells: [{ a: '3:1:1', c: '〓' }, { a: '3:1:2', c: '▣' }, { a: '3:1:3', c: '□' }, { a: '3:1:4', c: '定' }] }] }] };
-        const idx = { chapters: [{ vol: '001', proofing: true, pending_file: '001.pending.json', char_file: '001.char.json' }] };
+        const idx = { chapters: [{ file: '001.json', vol: '001', proofing: true, pending_file: '001.pending.json', char_file: '001.char.json' }] };
         const cells = ['3:1:1', '3:1:2', '3:1:3', '3:1:4'].map(cell => ({ cell, review: 'pending' }));
         const r = await loadProofing({
             getManifest: async () => ({ versions: [{ key: 'original' }] }),
             getIndex: async () => idx,
-            getFile: async (_i, _k, f) => (f.includes('pending') ? { rev: '001-r1', cells } : char),
+            getCosPending: async () => ({ rev: '001-r1', cells }),
+            getFile: async () => char,
         }, 'b', '001');
         expect(r.status).toBe('ok');
         if (r.status === 'ok') expect(r.pending.cells.map(c => c.c ?? '')).toEqual(['', '', '', '定']);
@@ -87,6 +89,9 @@ describe('cord / 裁剪', () => {
         expect(resolveCrop(y, c)?.box).toEqual([10, 20, 30, 40]);
         expect(resolveCrop(x, null)).toBeNull();
         expect(resolveCrop({ a: '9:1:1' }, c)).toBeNull();
+        const ab = parseCord({ pages: [{ page: 18, canvas: { seq: '0018', width: 2000, height: 3000 }, cells: [{ a: '18:6:1a', box: [1342, 724, 103, 126] }, { a: '18:6:1b', box: [1248, 702, 105, 154] }] }] });
+        expect(resolveCrop({ a: '18:6:1' }, ab)?.box).toEqual([1248, 702, 197, 154]);   // 无后缀格号：取 a／b 两半格外接，不估位
+        expect(resolveCrop({ a: '18:6:1a' }, ab)?.box).toEqual([1342, 724, 103, 126]);
     });
     it('排除格没有框：按同列相邻字推算，同列无框则只给整页', () => {
         const cd = parseCord({ pages: [{ page: 141, canvas: { seq: '0141', width: 1000, height: 1500 }, cells: [
@@ -126,7 +131,8 @@ describe('loadProofing', () => {
     const deps = (over: Record<string, unknown> = {}) => ({
         getManifest: async () => manifest,
         getIndex: async () => index,
-        getFile: async (_i: string, _k: string, f: string) => (f.includes('pending') ? pending : cord),
+        getCosPending: async () => pending,
+        getFile: async () => cord,
         ...over,
     });
     it('版本与章的挑选', () => {
@@ -142,9 +148,10 @@ describe('loadProofing', () => {
         expect(r.status).toBe('ok');
     });
     it('没声明、取不到、抛错都不抛', async () => {
-        expect((await loadProofing(deps({ getManifest: async () => null }), 'b1', 'vol01')).status).toBe('none');
-        expect((await loadProofing(deps({ getFile: async () => null }), 'b1', 'vol01')).status).toBe('error');
-        expect((await loadProofing(deps({ getIndex: async () => { throw new Error('x'); } }), 'b1', 'vol01')).status).toBe('none');
+        expect((await loadProofing(deps({ getManifest: async () => null }), 'b1', 'vol01')).status).toBe('ok');   // 没有文本目录也给待审单（无整页框）
+        expect((await loadProofing(deps({ getCosPending: async () => null }), 'b1', 'vol01')).status).toBe('none');
+        expect((await loadProofing(deps({ getCosPending: async () => { throw new Error('x'); } }), 'b1', 'vol01')).status).toBe('none');
+        expect((await loadProofing(deps({ getIndex: async () => { throw new Error('x'); } }), 'b1', 'vol01')).status).toBe('ok');
         // 第一个版本目录抛错，第二个版本照样能取到
         let n = 0;
         expect((await loadProofing(deps({ getIndex: async () => { if (n++ === 0) throw new Error('x'); return index; } }), 'b1', 'vol01')).status).toBe('ok');
@@ -155,15 +162,16 @@ describe('loadProofing', () => {
         const asked: string[] = [];
         const r = await loadProofing(deps({ getIndex: async () => idx, getFile: async (_i: string, _k: string, f: string) => {
             asked.push(f);
-            return f.includes('pending') ? pending : f.includes('char') ? ch : f === 'vol01.punct.reader.json' ? { punctuations: [{ mark: '。', kind: 'point', pos: 'after', anchor: '1:1:2' }] } : null;
+            return f.includes('char') ? ch : f === 'vol01.punct.reader.json' ? { punctuations: [{ mark: '。', kind: 'point', pos: 'after', anchor: '1:1:2' }] } : null;
         } }), 'b1', 'vol01');
         expect(r.status).toBe('ok');
         expect(asked).not.toContain('vol01.punct.json');
         expect(r.status === 'ok' && r.order.map(s => s.c + (s.post ?? '')).join('')).toBe('甲乙。');
     });
-    it('文件名带路径不请求', async () => {
-        const bad = { chapters: [{ vol: 'vol01', proofing: true, pending_file: '../x.json' }] };
-        expect((await loadProofing(deps({ getIndex: async () => bad }), 'b1', 'vol01')).status).toBe('none');
+    it('章号带路径不请求', async () => {
+        const getCosPending = jest.fn(async () => pending);
+        expect((await loadProofing(deps({ getCosPending }), 'b1', '../x')).status).toBe('none');
+        expect(getCosPending).not.toHaveBeenCalled();
     });
 });
 
@@ -239,18 +247,18 @@ describe('guji-proof/0.2 新字段（GUJI-557）', () => {
             why: ['a_code', 3, ''], cls: 'replace_align', lib_top: [{ c: '己', s: 0.91 }, { c: 5, s: 1 }, { c: '已' }],
             lib: { verdict: 'ok', cov: 0.9, wmax: 'x' }, ctx: { c: '巳', margin: 0.2, src: 'm' }, ref: { c: '己', op: 'coord' },
             ocr: [{ c: '己', src: 'a' }, { src: 'b' }], stale: { c: '已', state: 'stale' }, occ: { c: '印', ref_blank: true },
-            img: { s: 'p0009.webp', x: 0, y: 96, w: 96, h: 96 }, ex: { 己: [{ s: 'ex-1.webp', x: 0, y: 0, w: 96, h: 96 }, { bad: 1 }], 已: [] },
+            img: { s: 'p0009.webp', x: 0, y: 96, w: 96, h: 96 }, ex: { 己: [{ s: 'ex-1.webp', x: 0, y: 0, w: 96, h: 96 }] },   // 旧单还带这两个键：不再读
         });
         expect(e.why).toEqual(['a_code']);
         expect(e.libTop).toEqual([{ c: '己', s: 0.91 }]);
         expect(e.lib).toEqual({ verdict: 'ok', cov: 0.9 });
         expect(e.ocr).toEqual([{ c: '己', src: 'a' }]);
         expect(e.occ).toEqual({ c: '印', refBlank: true });
-        expect(e.img).toEqual({ s: 'p0009.webp', x: 0, y: 96, w: 96, h: 96 });
-        expect(Object.keys(e.ex ?? {})).toEqual(['己']);
+        expect('img' in e).toBe(false);          // 不再用单格图、例字（2026-12-04）
+        expect('ex' in e).toBe(false);
     });
 
-    it('alt（相似字）：逐项容错、去重、最多 30 个；g 非法就只留字', () => {
+    it('alt（相似字）：逐项容错、去重、最多 30 个；旧单带的字形图 g 不再读', () => {
         const items = [
             { c: '𡚁', s: 0.91, p: '弊', src: 'v,zi', g: { s: 'alt-001.webp', x: 0, y: 0, w: 96, h: 96 } },
             { c: '弊', s: 0.88, p: '弊', src: 'piv', g: { s: '../x.webp', x: 0, y: 0, w: 96, h: 96 } },
@@ -258,7 +266,7 @@ describe('guji-proof/0.2 新字段（GUJI-557）', () => {
             ...Array.from({ length: 40 }, (_, i) => ({ c: String.fromCodePoint(0x4e00 + i) })),
         ];
         const alt = parseExtras({ alt: items }).alt ?? [];
-        expect(alt[0]).toEqual({ c: '𡚁', s: 0.91, p: '弊', src: 'v,zi', g: { s: 'alt-001.webp', x: 0, y: 0, w: 96, h: 96 } });
+        expect(alt[0]).toEqual({ c: '𡚁', s: 0.91, p: '弊', src: 'v,zi' });
         expect(alt[1]).toEqual({ c: '弊', s: 0.88, p: '弊', src: 'piv' });
         expect(alt.filter(a => a.c === '𡚁')).toHaveLength(1);
         expect(alt).toHaveLength(ALT_MAX);
@@ -266,10 +274,7 @@ describe('guji-proof/0.2 新字段（GUJI-557）', () => {
         expect(parseExtras({ alt: [] }).alt).toBeUndefined();
     });
 
-    it('img 非法（越界负数、文件名带路径）当没有，由页面回退原页裁图', () => {
-        expect(parseExtras({ img: { s: '../x.webp', x: 0, y: 0, w: 96, h: 96 } }).img).toBeUndefined();
-        expect(parseExtras({ img: { s: 'p1.webp', x: -1, y: 0, w: 96, h: 96 } }).img).toBeUndefined();
-        expect(parseExtras({ img: { s: 'p1.webp', x: 0, y: 0, w: 0, h: 96 } }).img).toBeUndefined();
+    it('不是对象就是空', () => {
         expect(parseExtras('x')).toEqual({});
     });
 
@@ -284,7 +289,7 @@ describe('guji-proof/0.2 新字段（GUJI-557）', () => {
 
     it('parsePending 带出 0.2 字段（规范键 cell）', () => {
         const r = parsePending({ rev: 'r2', cells: [{ cell: '9:7:17', review: 'pending', img: { s: 'p0009.webp', x: 0, y: 0, w: 96, h: 96 }, why: ['none'] }] });
-        expect(r.cells[0].img?.s).toBe('p0009.webp');
+        expect('img' in r.cells[0]).toBe(false);
         expect(r.cells[0].why).toEqual(['none']);
     });
 
@@ -326,6 +331,11 @@ describe('guji-proof/0.2 新字段（GUJI-557）', () => {
         expect(parseExtras({ cands: { v: 'cands/9', list: [{ c: '甲' }] } }).cands).toBeUndefined();
         expect(parseExtras({ cands: { v: 'cands/1', list: [{ c: 'ab' }] } }).cands).toBeUndefined();
         expect(shownCandidates({ a: 'x', libTop: [{ c: '曰', s: 0.9 }] }).top.map(x => x.c)).toEqual(['曰']);
+        // 没有任何候选时，AI 倾向字补成候选（来源 AI 文意）；有候选时不补
+        const aiOnly = shownCandidates({ a: 'x', c: '瀧', ai: { c: '隴', k: 'mid' } } as never).top;
+        expect(aiOnly.map(x => x.c)).toEqual(['隴']);
+        expect(candSourceWord(aiOnly[0], { a: 'x', c: '瀧' } as never)).toBe('AI 文意');
+        expect(shownCandidates({ a: 'x', ai: { c: '隴' }, libTop: [{ c: '曰', s: 0.9 }] } as never).top.map(x => x.c)).toEqual(['曰']);
     });
 
     it('点 cands 候选时随票带 cands_by；点别处不带', () => {
@@ -373,12 +383,6 @@ describe('guji-proof/0.2 新字段（GUJI-557）', () => {
         expect(preselect({ a: 'x', occ: { refBlank: true } })).toBeNull();
         expect(preselect({ a: 'x', stale: { c: '已' }, occ: {} })).toEqual({ choice: 'char', char: '已' });
         expect(preselect({ a: 'x' })).toBeNull();
-    });
-
-    it('雪碧图地址＝前缀/书/pending 同目录/文件名；不合规返回 null', () => {
-        expect(spriteUrl('b1', '001.pending.json', 'p0009.webp', 'https://h/proof')).toBe('https://h/proof/b1/001/p0009.webp');
-        expect(spriteUrl('b1', null, 'p1.webp', 'https://h/proof')).toBeNull();
-        expect(spriteUrl('b1', '001.pending.json', '../p1.webp', 'https://h/proof')).toBeNull();
     });
 });
 
@@ -493,29 +497,20 @@ describe('COS 上的待审单（中心库发布）', () => {
         resetProofIndexCache();
         expect(await loadProofIndex((async () => { throw new Error('net'); }) as unknown as typeof fetch)).toBeNull();
     });
-    it('取一章待审单：地址按书与章拼；坏参数不发请求', async () => {
-        const f = jest.fn(async () => res(200, { rev: 'r', cells: [] }));
-        expect(await loadCosPending('b1', '001', f as unknown as typeof fetch, 'https://x/proof')).toEqual({ rev: 'r', cells: [] });
-        expect(f).toHaveBeenCalledWith('https://x/proof/b1/001.pending.json');
-        expect(await loadCosPending('b/1', '001', f as unknown as typeof fetch)).toBeNull();
-        expect(f).toHaveBeenCalledTimes(1);
-        expect(await loadCosPending('b1', '001', (async () => res(404)) as unknown as typeof fetch)).toBeNull();
-    });
-    it('loadPendingDoc：先读 KV 接口，没有或坏了退回 COS', async () => {
-        const kvDoc = { rev: 'r2', cells: [{ cell: '1:1:1' }] };
-        const cosDoc = { rev: 'r1', cells: [] };
-        const mk = (kv: () => Promise<unknown>) => jest.fn(async (u: string) => (u.startsWith('/api/pending') ? kv() : res(200, cosDoc)));
-        const f1 = mk(async () => res(200, kvDoc));
-        expect(await loadPendingDoc('b1', '001', f1 as unknown as typeof fetch, 'https://x/proof')).toEqual(kvDoc);
+    it('loadPendingDoc：只读 /api/pending；没有、坏了、读不到都给 null，不退回 COS；坏参数不发请求', async () => {
+        const doc = { cells: [{ cell: '1:1:1' }] };
+        const f1 = jest.fn(async () => res(200, doc));
+        expect(await loadPendingDoc('b1', '001', f1 as unknown as typeof fetch)).toEqual(doc);
         expect(f1).toHaveBeenCalledWith('/api/pending?book=b1&vol=001');
         expect(f1).toHaveBeenCalledTimes(1);
-        const f2 = mk(async () => res(404));
-        expect(await loadPendingDoc('b1', '001', f2 as unknown as typeof fetch, 'https://x/proof')).toEqual(cosDoc);
-        const f3 = mk(async () => { throw new Error('net'); });
-        expect(await loadPendingDoc('b1', '001', f3 as unknown as typeof fetch, 'https://x/proof')).toEqual(cosDoc);
-        const f4 = mk(async () => res(200, { success: false }));
-        expect(await loadPendingDoc('b1', '001', f4 as unknown as typeof fetch, 'https://x/proof')).toEqual(cosDoc);
-        expect(await loadPendingDoc('b/1', '001', f4 as unknown as typeof fetch)).toBeNull();
+        for (const bad of [async () => res(404), async () => { throw new Error('net'); }, async () => res(200, { success: false })]) {
+            const f = jest.fn(bad);
+            expect(await loadPendingDoc('b1', '001', f as unknown as typeof fetch)).toBeNull();
+            expect(f).toHaveBeenCalledTimes(1);          // 只问一次接口，没有第二次去 COS
+        }
+        const f5 = jest.fn(async () => res(200, doc));
+        expect(await loadPendingDoc('b/1', '001', f5 as unknown as typeof fetch)).toBeNull();
+        expect(f5).not.toHaveBeenCalled();
     });
     it('loadProofing：COS 有待审单就用它，章按文件名找（不看 proofing 标记）', async () => {
         const index = { chapters: [{ file: '001', title: '卷首', cord_file: '001.cord.json' }] };
@@ -532,11 +527,13 @@ describe('COS 上的待审单（中心库发布）', () => {
         expect(getFile.mock.calls.map(c => (c as unknown[])[2])).toEqual(['001.cord.json']);
         expect(pickChapterByStem(index, '002')).toBeNull();
     });
-    it('loadProofing：COS 没有就退回 book-text；COS 有而目录里没这章也给待审单', async () => {
+    it('loadProofing：现拼单子没有就是 none，不退回 book-text 的 pending_file；目录里没这章也给待审单', async () => {
         const index = { chapters: [{ file: 'vol01.json', vol: 'vol01', proofing: true, pending_file: 'vol01.pending.json' }] };
-        const base = { getManifest: async () => ({ versions: [{ key: 'default' }] }), getIndex: async () => index, getFile: async () => pending };
+        const getFile = jest.fn(async () => pending);
+        const base = { getManifest: async () => ({ versions: [{ key: 'default' }] }), getIndex: async () => index, getFile };
         const r1 = await loadProofing({ ...base, getCosPending: async () => null }, 'b1', 'vol01');
-        expect(r1.status === 'ok' && r1.pendingFile).toBe('vol01.pending.json');
+        expect(r1.status).toBe('none');
+        expect(getFile).not.toHaveBeenCalled();
         const r2 = await loadProofing({ ...base, getManifest: async () => { throw new Error('x'); }, getCosPending: async () => pending }, 'b1', '009');
         expect(r2.status === 'ok' && r2.cord).toBeNull();
     });
@@ -785,5 +782,18 @@ describe('chapterFileVariants：章号写法互认', () => {
     });
     it('不是章号开头的文件名原样', () => {
         expect(chapterFileVariants('vol01.char.json')).toEqual(['vol01.char.json']);
+    });
+});
+
+describe('glyph_ocr1（单字识别首位）', () => {
+    it('读 {c,s}；无效的不收', () => {
+        const p = parsePending({ cells: [
+            { a: '1:1:1', c: '口', item: 'pi_000000000001', glyph_ocr1: { c: '髡', s: 0.97 } },
+            { a: '1:1:2', c: '口', item: 'pi_000000000002', glyph_ocr1: { c: '髡字', s: 0.9 } },
+            { a: '1:1:3', c: '口', item: 'pi_000000000003' },
+        ] });
+        expect(p.cells[0].glyphOcr1).toEqual({ c: '髡', s: 0.97 });
+        expect(p.cells[1].glyphOcr1).toBeUndefined();
+        expect(p.cells[2].glyphOcr1).toBeUndefined();
     });
 });

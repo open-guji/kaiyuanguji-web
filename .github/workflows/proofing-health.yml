@@ -1,6 +1,6 @@
 name: Proofing health
 
-# 精校页读者侧健康（GUJI-730 P2-4）：每小时看一次线上待审单与引用图（nextjs/scripts/proofing-smoke.mjs）。
+# 精校页读者侧健康（GUJI-730 P2-4）：每小时看一次线上待审单是否取得到（nextjs/scripts/proofing-smoke.mjs；不查图，精校页已改用整页图＋坐标截取，12-04）。
 # 红了开 issue（标签 proofing-alert），恢复了自动关。IIIF 书影与 cord 的每日核对在 iiif-cord-check.yml，同一个标签。
 # 只读：不写中心库、不传 COS；令牌只用 github.token 开关 issue。
 
@@ -38,7 +38,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          KEY: 待审单与引用图
+          KEY: 待审单与引用图   # 标题沿用旧的，免得和已开的告警对不上
           OUTCOME: ${{ steps.check.outcome }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
@@ -48,7 +48,7 @@ jobs:
                 --jq "[.[] | select(.title == \"$title\")][0].number // empty")
           if [ "$OUTCOME" = failure ]; then
             [ -n "$num" ] && { echo "· 已有未关告警 #$num"; exit 1; }
-            body="$(printf '%s\n\n```\n%s\n```\n\n缺图：该册用 guji-manager `guji land <册> --apply` 重新对账条目、补传单格图（条目自带 sprites，网站发布时传 COS）；单子与中心库不一致多半是 proofing-sync 的 publish 没跑完，手动再跑一次即可。GUJI-730。' "$RUN_URL" "$(tail -n 40 "$RUNNER_TEMP/out.txt")")"
+            body="$(printf '%s\n\n```\n%s\n```\n\n单子与中心库不一致多半是 proofing-sync 的 publish 没跑完，手动再跑一次即可。GUJI-730。' "$RUN_URL" "$(tail -n 40 "$RUNNER_TEMP/out.txt")")"
             gh issue create --title "$title" --label proofing-alert --body "$body"
             exit 1
           elif [ -n "$num" ]; then

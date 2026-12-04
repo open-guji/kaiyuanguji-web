@@ -2,7 +2,7 @@
 //
 //   POST  公开 —— 对整册读者意见页上的「一处意见」表态（agree｜disagree，同来源同处覆盖），或回复一条（reply，留称呼）。
 //   GET   **只开管理读**（管理 token 或成员 cookie），按书（可再接册）前缀导出，供每日 proofing-sync 并进中心库、发公开清单。
-//         本接口的公开读一律 401；公开实时读走 /api/fixes（直读 KV），讨论内容另随整册意见清单每日发到 COS 作兜底。
+//         本接口的公开读一律 401；公开实时读走 /api/fixes（直读收件箱），讨论内容另随整册意见清单每日发到 COS 作兜底。
 //
 // 「一处意见」用 target 指：`<kind>~<首格>~<末格>~<类别>`（kind＝char｜span｜entity；末格、类别可空），
 // 与公开清单 proof/fixes/<书>.json 的并组口径一致（见 nextjs/src/lib/fixes.ts groupFixes）。
@@ -21,7 +21,6 @@ const TEXT_MAX = 500;
 const NAME_MAX = 20;
 const TTL_SECONDS = 180 * 24 * 60 * 60; // 与改字意见同：处理侧每日导入，留足余量
 const LIST_MAX = 256;
-const GET_BATCH = 20;
 
 const RE_BOOK = /^[0-9a-z]{4,24}$/;
 const RE_VOL = /^[A-Za-z0-9._-]{1,16}$/;

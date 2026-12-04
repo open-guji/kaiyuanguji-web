@@ -23,15 +23,12 @@ export type Box = [number, number, number, number];
 export const mergedKey = (vol: string, a: string): string => `${vol}|${a}`;
 export const rawA = (a: string): string => a.slice(a.indexOf('|') + 1);
 
-/** 雪碧图里的一块：`s` 是同目录文件名，x,y,w,h 是它在雪碧图里的像素框 */
-export interface SpriteRef { s: string; x: number; y: number; w: number; h: number }
-
 /**
  * 相似字（以字找字）：cv `guji audit alt` 出待审单时算好——近似字（参校本字、上下文字、库前几名…）的异体族
  * （本仓异体表＋部件檢索＋字统网）按这格字块图的相似度排好。`s` 相似度，`p` 从哪个近似字查来，
- * `src` 哪几家（v/rt/zi/near/piv），`g` 字体字形图（ai-team `alt_build.py`）。页面只显示，不现算。
+ * `src` 哪几家（v/rt/zi/near/piv）。页面只显示，不现算（不再带字体字形图，2026-12-04）。
  */
-export interface AltCand { c: string; s?: number; p?: string; src?: string; g?: SpriteRef }
+export interface AltCand { c: string; s?: number; p?: string; src?: string }
 /** 相似字缺省展开几个（用户 2026-10-19 定）；pending 里最多带 ALT_MAX 个 */
 export const ALT_SHOW = 10;
 export const ALT_MAX = 30;
@@ -127,10 +124,10 @@ export interface PendingExtras {
     refs?: { u: string; t: string }[];
     ref?: { c: string; op?: string };
     ocr?: { c: string; src?: string }[];
+    /** 单字识别首位（cv FinalRec evidence.glyph_ocr rank==1，GM3 透传 glyph_ocr1，CV3 12-04）：只显示，不改候选次序、不进放行闸、不预选；s 为把握 */
+    glyphOcr1?: { c: string; s: number };
     stale?: { c: string; ts?: string; state?: string };
     occ?: { c?: string; refBlank?: boolean };
-    img?: SpriteRef;
-    ex?: Record<string, SpriteRef[]>;
     alt?: AltCand[];
     /** 复审出单（cv `republish.py prep --recheck`）写的一句说明：这格为什么又放回单上，如「旧裁 山，新票 由，请定」 */
     note?: string;
@@ -198,16 +195,6 @@ export interface PendingData {
 const RE_ITEM = /^pi_[0-9a-f]{12}$/;
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
-const SPRITE_FILE = /^[\w.-]+$/;
-
-export function parseSprite(v: unknown): SpriteRef | null {
-    const o = asObject(v);
-    if (!o || typeof o.s !== 'string' || !SPRITE_FILE.test(o.s)) return null;
-    const [x, y, w, h] = [o.x, o.y, o.w, o.h].map(num);
-    if (x === undefined || y === undefined || w === undefined || h === undefined || x < 0 || y < 0 || w <= 0 || h <= 0) return null;
-    return { s: o.s, x, y, w, h };
-}
-
 /** 单格的 0.2 新字段。每个键独立容错：类型不对就当没有，不影响其他键 */
 const CANDS_TOP_DEFAULT = 3;
 /** 解析 cands/1：只收单字、去重、保持名次；认不出（版本不对、没有有效字）返回 undefined，页面回退旧候选 */
@@ -290,6 +277,8 @@ export function parseExtras(raw: unknown): PendingExtras {
     }
     const ref = asObject(it.ref);
     if (ref && str(ref.c)) out.ref = { c: ref.c as string, ...(str(ref.op) ? { op: str(ref.op) } : {}) };
+    const g1 = asObject(it.glyph_ocr1);
+    if (g1 && str(g1.c) && [...(g1.c as string)].length === 1 && typeof g1.s === 'number' && Number.isFinite(g1.s)) out.glyphOcr1 = { c: g1.c as string, s: Math.min(1, Math.max(0, g1.s)) };
     if (Array.isArray(it.ocr)) {
         const ocr = it.ocr.flatMap(x => {
             const o = asObject(x);
@@ -305,17 +294,6 @@ export function parseExtras(raw: unknown): PendingExtras {
     if (prior && str(prior.c)) out.prior = { c: prior.c as string, ...(str(prior.id) ? { id: str(prior.id) } : {}), ...(str(prior.ts) ? { ts: str(prior.ts) } : {}) };
     const occ = asObject(it.occ);
     if (occ) out.occ = { ...(str(occ.c) ? { c: str(occ.c) } : {}), ...(typeof occ.ref_blank === 'boolean' ? { refBlank: occ.ref_blank } : {}) };
-    const img = parseSprite(it.img);
-    if (img) out.img = img;
-    const exRaw = asObject(it.ex);
-    if (exRaw) {
-        const ex: Record<string, SpriteRef[]> = {};
-        for (const [k, v] of Object.entries(exRaw)) {
-            const list = (Array.isArray(v) ? v : []).slice(0, 5).map(parseSprite).filter((x): x is SpriteRef => !!x);
-            if (list.length) ex[k] = list;
-        }
-        if (Object.keys(ex).length) out.ex = ex;
-    }
     if (Array.isArray(it.alt)) {
         const seen = new Set<string>();
         const alt = it.alt.flatMap((x): AltCand[] => {
@@ -324,9 +302,8 @@ export function parseExtras(raw: unknown): PendingExtras {
             // 只收一个码点的字，重复的只留第一个
             if (!o || !c || [...c].length !== 1 || seen.has(c)) return [];
             seen.add(c);
-            const g = parseSprite(o.g);
             return [{ c, ...(num(o.s) !== undefined ? { s: num(o.s) } : {}), ...(str(o.p) ? { p: str(o.p) } : {}),
-                ...(str(o.src) ? { src: str(o.src) } : {}), ...(g ? { g } : {}) }];
+                ...(str(o.src) ? { src: str(o.src) } : {}) }];
         }).slice(0, ALT_MAX);
         if (alt.length) out.alt = alt;
     }
@@ -434,6 +411,7 @@ export interface ShownCand { c: string; src?: string[]; score?: number }
 const SRC_WORD: Record<string, string> = { ref: '参校', a: '字形', c: '图像', b: '形近', ctx: '上下文', lib: '字形', prior: '上次人裁', ai: 'AI 文意' };
 export function candSourceWord(cd: ShownCand, cell: PendingCell): string {
     const w: string[] = [];
+    if (cell.glyphOcr1?.c === cd.c) w.push('识别①');   // 单字识别首位（只加小标，不改次序、不预选）
     if (cell.c && cd.c === cell.c) w.push('现字');
     if (cell.prior?.c === cd.c) w.push('上次人裁');
     for (const k of cd.src ?? []) { const x = SRC_WORD[k]; if (x && !w.includes(x)) w.push(x); }
@@ -463,6 +441,8 @@ export function shownCandidates(cell: PendingCell, limit = 3): { top: ShownCand[
     if (cell.ref?.c && [...cell.ref.c].length === 1) add(cell.ref.c, ['ref']);
     for (const cd of cell.cand ?? []) add(cd.c, cd.src);
     for (const x of (cell.libTop ?? []).slice(0, 3)) add(x.c);
+    // 条目没带任何候选（如复审条目只有说明＋AI 备注）：把 AI 倾向字补成一个可点候选，来源标「AI 文意」，仍不预选
+    if (!all.length && cell.ai?.c && [...cell.ai.c].length === 1 && cell.ai.c !== cell.c) add(cell.ai.c, ['ai']);
     return { top: all.slice(0, limit), more: all.slice(limit) };
 }
 
@@ -538,12 +518,8 @@ export function quickPick(cell: PendingCell): { group: string; char: string } | 
     return null;
 }
 
-/** 雪碧图地址：与 pending_file 同目录。默认正式前缀；联调其他前缀用环境变量改（产物里不得写死 staging 前缀，构建闸会拒） */
+/** 数据域名上的 proof 前缀（proof/index.json 在这里）；联调其他前缀用环境变量改（产物里不得写死 staging 前缀，构建闸会拒） */
 export const PROOF_SPRITE_BASE = process.env.NEXT_PUBLIC_PROOF_SPRITE_BASE || `${DATA_ORIGIN}/proof`;
-export function spriteUrl(book: string, pendingFile: string | null, s: string, base = PROOF_SPRITE_BASE): string | null {
-    const dir = pendingFile ? pendingFile.replace(/\.pending\.json$/, '').replace(/\.[^.]+$/, '') : '';
-    return dir && /^[\w.-]+$/.test(dir) && /^[\w-]+$/.test(book) && SPRITE_FILE.test(s) ? `${base}/${book}/${dir}/${s}` : null;
-}
 
 // ---- COS 上的待审单（中心库每日发布，ai-team `team/整理/设计/待审单与公众意见走中心库.md`）----
 //   proof/index.json            {books: {<书>: {<章>: {n}}}}   n＝待审格数（静态值；精校页打开时再用现算的剩余格数盖掉）
@@ -611,17 +587,6 @@ export function proofInvite(index: ProofIndex | null, book: string, stem: string
     return typeof pendingFile === 'string' ? { pendingFile } : 'no';
 }
 
-/** 取 COS 上的一章待审单；没有给 null */
-export async function loadCosPending(book: string, vol: string, fetchImpl: typeof fetch = fetch, base = PROOF_BASE): Promise<unknown> {
-    if (!/^[\w-]+$/.test(book) || !SAFE_FILE.test(vol)) return null;
-    try {
-        const res = await fetchImpl(`${base}/${book}/${vol}.pending.json`);
-        return res.ok ? await res.json() : null;
-    } catch {
-        return null;
-    }
-}
-
 export const PENDING_INDEX_API = '/api/pending-index';
 
 /** 现算的各章剩余格数（`/api/pending-index`，按事件现算）：取不到给 null，页面沿用发站时的静态总表 */
@@ -658,10 +623,11 @@ export async function loadProofIndexLive(book: string): Promise<ProofIndex | nul
 export const PENDING_API = '/api/pending';
 
 /**
- * 取一章现行待审单：先读站点 KV（`/api/pending`，撤下一格、加一格当场生效，不等 COS 发布与 CDN），
- * 没有或读不到再退回 COS 的 pending.json。坏参数不发请求。
+ * 取一章现行待审单：只读 `/api/pending`（由条目现拼，撤下一格、加一格当场生效）。
+ * 没有或读不到给 null——不再退回 COS 的 `<章>.pending.json`（整张单已停导出，那里只剩旧数据，会把已裁定的格再显示出来）。
+ * 坏参数不发请求。
  */
-export async function loadPendingDoc(book: string, vol: string, fetchImpl: typeof fetch = fetch, base = PROOF_BASE, api = PENDING_API): Promise<unknown> {
+export async function loadPendingDoc(book: string, vol: string, fetchImpl: typeof fetch = fetch, api = PENDING_API): Promise<unknown> {
     if (!/^[\w-]+$/.test(book) || !SAFE_FILE.test(vol)) return null;
     try {
         const res = await fetchImpl(`${api}?book=${encodeURIComponent(book)}&vol=${encodeURIComponent(vol)}`);
@@ -669,8 +635,8 @@ export async function loadPendingDoc(book: string, vol: string, fetchImpl: typeo
             const doc = await res.json();
             if (doc && typeof doc === 'object' && Array.isArray((doc as { cells?: unknown }).cells)) return doc;
         }
-    } catch { /* 退回 COS */ }
-    return loadCosPending(book, vol, fetchImpl, base);
+    } catch { /* 读不到：交给调用方 */ }
+    return null;
 }
 
 const isBox = (v: unknown): v is Box =>
@@ -832,6 +798,14 @@ export function resolveCrop(cell: PendingCell, cord: CordIndex | null): CellCrop
     if (!page) return null;
     const box = cell.box ?? cord.boxes.get(ra);
     if (box) return { box, seq: page.seq, canvasWidth: page.width, canvasHeight: page.height };
+    // 格号不带 a/b 后缀、cord 只有 a／b 两个半格框（并排小字、备选列）：取两框外接，不要退回整列估位
+    const pa = cord.boxes.get(`${ra}a`), pb = cord.boxes.get(`${ra}b`);
+    if (pa || pb) {
+        const bs = [pa, pb].filter((b): b is Box => !!b);
+        const x0 = Math.min(...bs.map(b => b[0])), y0 = Math.min(...bs.map(b => b[1]));
+        const x1 = Math.max(...bs.map(b => b[0] + b[2])), y1 = Math.max(...bs.map(b => b[1] + b[3]));
+        return { box: [x0, y0, x1 - x0, y1 - y0], seq: page.seq, canvasWidth: page.width, canvasHeight: page.height };
+    }
     const est = estimateBox(ra, cord);
     return est ? { box: est, seq: page.seq, canvasWidth: page.width, canvasHeight: page.height, estimated: true } : null;
 }
@@ -1020,7 +994,7 @@ export interface ProofingDeps {
     getManifest: (id: string) => Promise<unknown>;
     getIndex: (id: string, key: string) => Promise<unknown>;
     getFile: (id: string, key: string, file: string) => Promise<unknown>;
-    /** 中心库发到 COS 的待审单（`proof/<书>/<章>.pending.json`）；取不到给 null，退回 book-text 的 pending_file */
+    /** 中心库发到 COS 的待审单（`proof/<书>/<章>.pending.json`）；取不到给 null（页面回 none）；不再按 book-text 章条目的 pending_file 读旧单 */
     getCosPending?: (book: string, vol: string) => Promise<unknown>;
 }
 
@@ -1050,27 +1024,27 @@ async function getChapterFile(deps: ProofingDeps, book: string, key: string, fil
 /** 取待审单与（若有）cord、char。没有该册、没声明、取不到都不抛，回 status */
 export async function loadProofing(deps: ProofingDeps, book: string, vol: string): Promise<ProofingLoad> {
     try {
-        // 待审单先读 COS（中心库每日发布）；没有再按 book-text 章条目的 pending_file 找（过渡期）
+        // 待审单只读现拼的 /api/pending（getCosPending）；没有就是没有，不再按 book-text 章条目的 pending_file 退回旧整张单
         const cosRaw = deps.getCosPending && SAFE_FILE.test(vol) ? await deps.getCosPending(book, vol).catch(() => null) : null;
-        const manifest = await deps.getManifest(book).catch(() => (cosRaw ? null : Promise.reject(new Error('manifest'))));
+        if (!cosRaw) return { status: 'none' };
+        const manifest = await deps.getManifest(book).catch(() => null);
         for (const versionKey of versionKeys(manifest)) {
             // 某一版本的目录取不到不挡其他版本
             const index = await deps.getIndex(book, versionKey).catch(() => null);
-            const chapter = cosRaw ? pickChapterByStem(index, vol) : pickProofingChapter(index, vol);
-            const pendingFile = cosRaw ? `${vol}.pending.json` : chapter?.pending_file;
-            if (!chapter || typeof pendingFile !== 'string' || !SAFE_FILE.test(pendingFile)) continue;
+            const chapter = pickChapterByStem(index, vol);
+            const pendingFile = `${vol}.pending.json`;
+            if (!chapter || !SAFE_FILE.test(pendingFile)) continue;
             const named = (k: string) => (typeof chapter[k] === 'string' && SAFE_FILE.test(chapter[k] as string) ? (chapter[k] as string) : null);
             const cordFile = named('cord_file');
             const charFile = named('char_file');
             // 已标点的章：上下文带上标点（阅读器瘦身副本小一些、读过的人浏览器里也可能已有，优先用它）
             const punctFile = named('reader_punct_file') ?? named('punct_file');
             const [pendingRaw, cordRaw, charRaw, punctRaw] = await Promise.all([
-                cosRaw ?? deps.getFile(book, versionKey, pendingFile),
+                cosRaw,
                 cordFile ? getChapterFile(deps, book, versionKey, cordFile) : null,
                 charFile ? getChapterFile(deps, book, versionKey, charFile) : null,
                 charFile && punctFile ? getChapterFile(deps, book, versionKey, punctFile) : null,
             ]);
-            if (!pendingRaw) return { status: 'error' };
             const pending = parsePending(pendingRaw);
             // 规范的 pending 先不带 c／cand：机器读字从 char_file 补
             if (charRaw && pending.cells.some(c => !c.c)) {
@@ -1082,8 +1056,7 @@ export async function loadProofing(deps: ProofingDeps, book: string, vol: string
             return { status: 'ok', pending, cord: cordRaw ? parseCord(cordRaw) : null, versionKey, pendingFile, order: charRaw ? attachPunct(readingOrder(charRaw), punctRaw, charRaw) : [], chapterTitle };
         }
         // COS 上有待审单、文本目录里却找不到这一章：照样给待审单，只是没有整页框和前后文
-        if (cosRaw) return { status: 'ok', pending: parsePending(cosRaw), cord: null, versionKey: 'default', pendingFile: `${vol}.pending.json`, order: [] };
-        return { status: 'none' };
+        return { status: 'ok', pending: parsePending(cosRaw), cord: null, versionKey: 'default', pendingFile: `${vol}.pending.json`, order: [] };
     } catch {
         return { status: 'error' };
     }

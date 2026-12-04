@@ -20,13 +20,11 @@
  *   opinions：SITE_BASE（默认正式站 SITE_ORIGIN；旧域名 www.kaiyuanguji.com 的 /api/* 在国内 404，GUJI-706）、FEEDBACK_ADMIN_TOKEN
  *   publish ：COS_SECRET_ID／COS_SECRET_KEY／COS_BUCKET、COS_REGION（默认 ap-shanghai）、COS_PATH_PREFIX（staging 演练）
  *   FIX_BOOKS（收改字意见的书，逗号分隔，默认 96mid1ogzk；快照写在 PROOF_WS 第一个工作区）
- *   ONLY：只发这几本书或这几章（`96mid1ogzk` 或 `96mid1ogzk/006`，逗号分隔）。opinions 只拉这几本书的票，publish 只传这几章的图；
+ *   ONLY：只发这几本书或这几章（`96mid1ogzk` 或 `96mid1ogzk/006`，逗号分隔）。opinions 只拉这几本书的票，publish 只改这几章在 index.json 里的条目；
  *         改字意见、处理结论两项跳过（它们按书每日跑）。`guji land` 对账后用，一两分钟上线
  *   DRY_RUN=1：只读不写（不 PUT 中心库、不传 COS；有 COS 密钥时仍 LIST 比对）
  */
-import { appendFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { appendFileSync, writeFileSync } from 'node:fs';
 import { collectPendings, onlyFilter, syncOpinions, publishPendings, syncStatus, syncFixes, publishFixes, summarize } from './lib/proofing-sync-run.mjs';
 import { SITE_ORIGIN, DATA_ORIGIN } from '../../config/hosts.mjs';
 
@@ -88,25 +86,6 @@ const worker = {
     }),
 };
 
-/** R2 里按 sha256 存的雪碧图：先向 Worker 要签名链接（web 角色令牌），再直取。取不到抛错，由 publishPendings 记失败 */
-const blobs = {
-    async get(sha256) {
-        const sig = await call(`${DATA_URL}/v1/assets/sign`, {
-            method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ bucket: 'main', op: 'get', sha256, ext: 'webp' }),
-        });
-        let err;
-        for (let i = 0; i < 3; i++) {
-            try {
-                const res = await fetch(sig.url, { signal: AbortSignal.timeout(60_000) });
-                if (!res.ok) throw new Error(`HTTP ${res.status}`);
-                return Buffer.from(await res.arrayBuffer());
-            } catch (e) { err = e; await new Promise((r) => setTimeout(r, 1000 * (i + 1))); }
-        }
-        throw err;
-    },
-};
-
 const kv = {
     async listItemVotes(book) {
         const items = [];
@@ -165,15 +144,6 @@ if (doPublish) {
         const COS = requireCosSdk();
         const cos = new COS({ SecretId: process.env.COS_SECRET_ID, SecretKey: process.env.COS_SECRET_KEY, Timeout: 60 * 1000 });
         cosOps = createCosOps({ cos, bucket: process.env.COS_BUCKET, region: process.env.COS_REGION || 'ap-shanghai' });
-        // 二进制（雪碧图）：落临时文件，走 uploadOne（带签名类错误的重试，超 1 MB 自动分块）
-        cosOps.putObjectBuffer = async (key, buf, { contentType, cacheControl }) => {
-            const dir = mkdtempSync(join(tmpdir(), 'proof-sprite-'));
-            try {
-                const full = join(dir, 'blob');
-                writeFileSync(full, buf);
-                await cosOps.uploadOne({ full }, key, cacheControl, contentType);
-            } finally { rmSync(dir, { recursive: true, force: true }); }
-        };
     } else {
         console.log('· DRY_RUN 且没有 COS 密钥：按「COS 上全空」估计划');
     }
@@ -194,7 +164,7 @@ if (ONLY) {
     if (!n) { console.log(`::error::ONLY=${process.env.ONLY} 在中心库里一章都没有`); process.exit(1); }
 }
 const opinions = doOpinions ? await syncOpinions({ worker, kv, entries: ONLY ? entries.filter(ONLY) : entries, dryRun: DRY_RUN }) : null;
-const publish = doPublish ? await publishPendings({ cos: cosOps, entries, proofPrefix: PROOF_PREFIX, dryRun: DRY_RUN, blobs, only: ONLY }) : null;
+const publish = doPublish ? await publishPendings({ cos: cosOps, entries, proofPrefix: PROOF_PREFIX, dryRun: DRY_RUN, only: ONLY }) : null;
 const status = doOpinions && !ONLY ? await syncStatus({ worker, site, ws: WS[0], books: FIX_BOOKS, dryRun: DRY_RUN }) : null;
 const fixes = doOpinions && !ONLY ? await syncFixes({ worker, kv, ws: WS[0], books: FIX_BOOKS, dryRun: DRY_RUN }) : null;
 const fixesPublish = doPublish && !ONLY ? await publishFixes({ worker, cos: cosOps, ws: WS[0], books: FIX_BOOKS, proofPrefix: PROOF_PREFIX, dryRun: DRY_RUN }) : null;
@@ -206,8 +176,7 @@ if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMM
 if (process.env.PURGE_URLS_OUT) {
     // 只发某几章（重出单）时，COS 上已有的图也清一遍：图可能先于单子上传、刚上传时被探测过，CDN 缓存了 403（10-25 vol11–13 实测 50 分钟没好）
     // 但这次一个文件都没上传时不清：否则重复触发会白烧 EdgeOne purge_url 日配额（1000/天，11-25 烧光导致发站失败）
-    const sameSprites = ONLY && (publish?.put || []).length ? (publish?.spritesSame || []) : [];
-    const keys = DRY_RUN ? [] : [...(publish?.put || []), ...sameSprites, ...(fixesPublish?.put || [])];
+    const keys = DRY_RUN ? [] : [...(publish?.put || []), ...(fixesPublish?.put || [])];
     writeFileSync(process.env.PURGE_URLS_OUT, keys.map((k) => `${DATA_ORIGIN}/${PROOF_PREFIX}${k}\n`).join(''));
 }
 for (const p of problems) console.log(`::warning::${p}`);

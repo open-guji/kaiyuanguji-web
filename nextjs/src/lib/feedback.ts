@@ -149,7 +149,7 @@ export function buildFeedbackBody({ type, text, contact, context, pageUrl, subty
 
 /**
  * 反馈只走同源接口。本地开发时这里是 404，不会像旧组件那样直连正式站
- * （正式站与测试站各一套独立 KV，见 docs/architecture.html 第七节；本地直连正式站就是往正式 KV 写测试数据）
+ * （本地直连正式站就是往正式的反馈库写测试数据；存储见 docs/读者反馈.md）
  */
 export const FEEDBACK_API = '/api/feedback';
 

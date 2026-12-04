@@ -14,16 +14,16 @@
 //                        **必须带 FEEDBACK_ADMIN_TOKEN 或成员 cookie**，见 checkAdminAuth／checkMemberCookie。
 //                        写入记 updatedBy（token 鉴权记 'token'，成员 cookie 记成员邮箱）
 //
-// 绑定/配置（EdgeOne Pages 控制台）：
-//   - 环境变量  FEEDBACK_MODE       "kv"（默认）| "github"
-//   - 环境变量  GITHUB_TOKEN        FEEDBACK_MODE=github 时转发用
-//   - 环境变量  FEEDBACK_ADMIN_TOKEN  管理侧鉴权。**没配就一律拒绝（503）**
+// 存储：中心库 D1 的网站收件箱 web_inbox（Worker /v1/web/inbox，见文件里 writeInboxStrict 等；11-23 起 EdgeOne KV 已退役）。
+//   反馈记录在 kind=kv 下（d1Kv 沿用旧 KV 的 get/put/list 形状），读者改字／一段／专名在 kind=charfix（charfix.js），讨论在 kind=thread。
+//   2026-12-04 删了 FEEDBACK_MODE=github（转 book-index-draft issue）旧路（仓里、工作流里都没有配它的地方）。
 //
-// 公开列表的缓存与超时（overview#304，监控发现 GET 要 4～16 秒、偶发 500）：
-//   - 慢的根因：每次公开读都要「列全部 key → 取值」两轮 KV 往返，EdgeOne KV 一轮就要 1.5～3.5 秒
-//     （测试站 0 条反馈时也要 2.4～3 秒，说明是往返本身慢，不是数据多）；偶发 500 是某一轮 KV 卡住
-//     直到平台掐断（约 15.6 秒），异常被 catch 成 500；
-//   - 现在：公开读（不带管理凭证）走「新鲜 30 秒／过期 10 分钟内先给旧的再后台刷新」的缓存
+// 配置（EdgeOne Pages 控制台）：
+//   - 环境变量  FEEDBACK_ADMIN_TOKEN  管理侧鉴权。**没配就一律拒绝（503）**；也是写收件箱的令牌（另可配 WEB_INBOX_TOKEN）
+//
+// 公开列表的缓存与超时（overview#304，当年监控发现 GET 要 4～16 秒、偶发 500）：
+//   - 公开读要「列全部 key → 取值」两轮往返（原 EdgeOne KV，现为收件箱），往返本身慢；
+//   - 公开读（不带管理凭证）走「新鲜 30 秒／过期 10 分钟内先给旧的再后台刷新」的缓存
 //     （isolate 内存＋边缘 Cache API），同一个 key 的并发读合并成一次；读 KV 有 8 秒总预算，
 //     超时／出错时有旧缓存就给旧的（X-Feedback-Cache: STALE），没有就回 503 + code（不是 500），前端与监控据此区分
 //     「服务暂时读不到」和「代码坏了」；
@@ -65,16 +65,7 @@ function generateId() {
 const ALLOWED_TYPES = ['bug', 'resource', 'suggestion', 'contact', 'other'];
 const ALLOWED_STATUSES = ['pending', 'in_progress', 'resolved', 'wontfix', 'duplicate'];
 
-// 存储模式：环境变量 FEEDBACK_MODE = "kv" | "github"，默认 "kv"
-// EdgeOne Pages 的环境变量/绑定既可能挂在 context.env 上，也可能被注入为全局标识符——
-// 两条路都试，谁读到用谁。2026-09-22 实测（见 track-error.js 同款修复）：KV 绑定走全局
-// 变量能读到，但环境变量走全局变量读不到，需要 context.env。
-function getMode(context) {
-  const v = (context && context.env && context.env.FEEDBACK_MODE)
-    || (typeof FEEDBACK_MODE !== 'undefined' ? FEEDBACK_MODE : undefined);
-  return v === 'github' ? 'github' : 'kv';
-}
-
+// EdgeOne Pages 的环境变量既可能挂在 context.env 上，也可能被注入为全局标识符——两条路都试，谁读到用谁。
 function getAdminToken(context) {
   if (context && context.env && context.env.FEEDBACK_ADMIN_TOKEN) return context.env.FEEDBACK_ADMIN_TOKEN;
   return (typeof FEEDBACK_ADMIN_TOKEN !== 'undefined') ? FEEDBACK_ADMIN_TOKEN : null;
@@ -112,7 +103,7 @@ function constantTimeEqual(a, b) {
 
 // 字格永久编号 u（guji-char v0.6，CV0 11-24 定）：册内唯一正整数，发了永不改、永不复用。
 // 双写期：票、意见照旧按格位 a（或条目）落键，u 只是值里多带一个字段；中心库 web_inbox 由生成列 u 从 value 取出来建索引。
-// 单上／char.json 里没有 u 的（老单、老文本）不带，照收。
+// 单上／条目里没有 u 的（已作废格、老条目）不带，照收。
 export const U_MAX = 99_999_999;
 const RE_CELL_AT = /^\d{1,6}:\d{1,4}:-?\d{1,4}[ab]?$/; // 与 cellreview／charfix 同一格位口径
 
@@ -136,7 +127,7 @@ export function optUPair(start, end, names = ['u_start', 'u_end']) {
 // ---- 网站收件箱（A20 Worker /v1/web/inbox，中心库 D1；11-22 起是唯一真源，EdgeOne KV 已退役）----
 // 地址默认 https://data.open-guji.com（可用 WEB_INBOX_URL 覆盖）；令牌默认用 FEEDBACK_ADMIN_TOKEN（web 角色，可用 WEB_INBOX_TOKEN 覆盖）。
 // 一次请求只调有限几次（EdgeOne 单次函数对外 fetch 约 64 次后 502）。
-const INBOX_KINDS = ['cellreview', 'charfix', 'thread', 'feedback', 'fixstate', 'pending', 'kv'];
+const INBOX_KINDS = ['cellreview', 'charfix', 'thread', 'feedback', 'fixstate', 'kv']; // pending（整张待审单）11-28 退役，不再写
 const INBOX_KEY_RE = /^[A-Za-z0-9:_.|~-]{1,200}$/;
 function envVar(context, name) {
   if (context && context.env && context.env[name]) return String(context.env[name]);
@@ -150,33 +141,46 @@ function inboxBaseToken(context) {
   };
 }
 
-/** 必须写成：等 Worker 回 2xx，失败重试 1 次再抛错（和 KV 写入一样要么成要么 500）。 */
+/** 必须写成：等 Worker 回 2xx，失败重试 1 次再抛错（要么成要么 500）。 */
 export async function writeInboxStrict(context, kind, key, value, ts) {
+  await writeInboxStrictMany(context, kind, [{ key, value, ts }]);
+}
+
+/** Worker 一次最多收 100 条（manager doc/数据库/网站收件箱.md） */
+const INBOX_WRITE_BATCH = 100;
+
+/** 同一类多条一起写（阅读页「编辑正文」一次交几十处）：每 100 条一个请求，各自失败重试 1 次再抛错。 */
+export async function writeInboxStrictMany(context, kind, entries) {
   const { base, token } = inboxBaseToken(context);
   if (!token) throw new Error('D1 收件箱没有令牌（WEB_INBOX_TOKEN／FEEDBACK_ADMIN_TOKEN）');
-  if (!INBOX_KINDS.includes(kind) || !INBOX_KEY_RE.test(key) || key.length > 200 || !value || typeof value !== 'object') throw new Error(`D1 收件箱键或类型不合法：${kind} ${String(key).slice(0, 80)}`);
-  let lastErr;
-  for (let attempt = 1; attempt <= 2; attempt += 1) {
-    const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), 4000);
-    try {
-      const item = { kind, key, value };
-      if (ts) item.ts = ts;
-      const res = await fetch(`${base}/v1/web/inbox`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ items: [item] }),
-        signal: ctl.signal,
-      });
-      if (res.ok) return;
-      lastErr = new Error(`D1 收件箱写入 HTTP ${res.status}`);
-      if (res.status >= 400 && res.status < 500 && res.status !== 429) break;
-    } catch (e) {
-      lastErr = e;
-    } finally { clearTimeout(timer); }
-    if (attempt < 2) await new Promise((r) => setTimeout(r, 250));
+  const items = entries.map(({ key, value, ts }) => {
+    if (!INBOX_KINDS.includes(kind) || !INBOX_KEY_RE.test(key) || key.length > 200 || !value || typeof value !== 'object') throw new Error(`D1 收件箱键或类型不合法：${kind} ${String(key).slice(0, 80)}`);
+    return { kind, key, value, ...(ts ? { ts } : {}) };
+  });
+  for (let i = 0; i < items.length; i += INBOX_WRITE_BATCH) {
+    const body = JSON.stringify({ items: items.slice(i, i + INBOX_WRITE_BATCH) });
+    let lastErr;
+    let ok = false;
+    for (let attempt = 1; attempt <= 2 && !ok; attempt += 1) {
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 4000);
+      try {
+        const res = await fetch(`${base}/v1/web/inbox`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body,
+          signal: ctl.signal,
+        });
+        if (res.ok) { ok = true; break; }
+        lastErr = new Error(`D1 收件箱写入 HTTP ${res.status}`);
+        if (res.status >= 400 && res.status < 500 && res.status !== 429) break;
+      } catch (e) {
+        lastErr = e;
+      } finally { clearTimeout(timer); }
+      if (attempt < 2) await new Promise((r) => setTimeout(r, 250));
+    }
+    if (!ok) throw lastErr;
   }
-  throw lastErr;
 }
 
 /** 读一页：kind、可选 prefix／book、after（seq）、limit。返回 { items:[{seq,key,value,...}], next, hasMore }；失败抛错。 */
@@ -255,7 +259,7 @@ export async function readInboxOne(context, kind, key) {
   return (page.items || []).find((r) => r.key === key) || null;
 }
 
-/** 删单键（只许 pending／fixstate／charfix／thread）；失败抛错。 */
+/** 删单键；失败抛错。 */
 export async function deleteInboxStrict(context, kind, key) {
   const { base, token } = inboxBaseToken(context);
   if (!token) throw new Error('D1 收件箱没有令牌');
@@ -449,10 +453,6 @@ async function submitterVoter(request, context, aid, ip) {
   return { voter: (await sha256Hex(`${aid}|${ip}`)).slice(0, 16), member: null };
 }
 
-function getGithubToken(context) {
-  if (context && context.env && context.env.GITHUB_TOKEN) return context.env.GITHUB_TOKEN;
-  return (typeof GITHUB_TOKEN !== 'undefined') ? GITHUB_TOKEN : null;
-}
 
 // --- M3（SEC overview#134）：公开提交的输入约束与按 IP 限速 ---
 
@@ -707,64 +707,6 @@ async function kvGet(kv, limit, cursor, resourceId, full, stats) {
   return { items, cursor: hasMore ? names[i - 1] : '', hasMore };
 }
 
-// --- GitHub 模式 ---
-
-async function githubPost(ghToken, type, content, pageUrl) {
-  const labels = type === 'bug' ? ['反馈-错误'] : ['反馈-资源'];
-  const title = type === 'bug'
-    ? `[错误反馈] ${content.slice(0, 50)}`
-    : `[资源建议] ${content.slice(0, 50)}`;
-  const body = `${content}\n\n---\n来源页面: ${pageUrl || '未知'}\n提交时间: ${new Date().toISOString()}`;
-
-  const res = await fetch('https://api.github.com/repos/open-guji/book-index-draft/issues', {
-    method: 'POST',
-    headers: {
-      'Authorization': `token ${ghToken}`,
-      'Content-Type': 'application/json',
-      'User-Agent': 'kaiyuanguji-feedback',
-    },
-    body: JSON.stringify({ title, body, labels }),
-  });
-
-  if (!res.ok) {
-    const errBody = await res.text();
-    console.error('GitHub API error:', res.status, errBody);
-    throw new Error('GitHub Issue 创建失败');
-  }
-
-  const issue = await res.json();
-  return { id: `issue_${issue.number}`, issueNumber: issue.number };
-}
-
-async function githubGet(ghToken, limit) {
-  const res = await fetch(
-    `https://api.github.com/repos/open-guji/book-index-draft/issues?labels=反馈-错误,反馈-资源&state=all&per_page=${limit}&sort=created&direction=desc`,
-    {
-      headers: {
-        'Authorization': `token ${ghToken}`,
-        'User-Agent': 'kaiyuanguji-feedback',
-      },
-    }
-  );
-
-  if (!res.ok) {
-    throw new Error('GitHub API 查询失败');
-  }
-
-  const issues = await res.json();
-  // github 模式没有管理/公开两条路——issue 内容在 GitHub 上本就公开可见，同样脱敏一遍
-  const items = issues.map(issue => ({
-    id: `issue_${issue.number}`,
-    type: issue.labels.some(l => l.name === '反馈-错误') ? 'bug' : 'resource',
-    content: desensitizeText(issue.body?.split('\n---\n')[0] || issue.title),
-    createdAt: issue.created_at,
-    status: issue.state === 'closed' ? 'resolved' : 'pending',
-    reply: '',
-  }));
-
-  return { items, cursor: '', hasMore: false };
-}
-
 // --- 分块 A：分流字段校验 ---
 const RE_ROUTED_ISSUE = /^[\w.-]+\/[\w.-]+#\d+$/;
 // resolvedRef：`owner/repo@sha`（7～40 位十六进制）或 `owner/repo#n`
@@ -971,27 +913,9 @@ export async function onRequestPost(context) {
       });
     }
 
-    const mode = getMode(context);
-    let result;
-
-    if (mode === 'github') {
-      const ghToken = getGithubToken(context);
-      if (!ghToken) {
-        return new Response(JSON.stringify({ success: false, error: '服务配置错误：GITHUB_TOKEN 未设置' }), {
-          status: 500, headers,
-        });
-      }
-      result = await githubPost(ghToken, type, content, pageUrl);
-    } else {
-      const kv = getKV(context);
-      if (!kv) {
-        return new Response(JSON.stringify({ success: false, error: '服务配置错误：KV 未绑定' }), {
-          status: 500, headers,
-        });
-      }
-      const who = await memberFromRequest(context.request, context);
-      result = await kvPost(kv, type, content, pageUrl, resourceId, contact, test, subtype, parsedImages.items, at, who ? who.id : '');
-    }
+    const kv = getKV(context);
+    const who = await memberFromRequest(context.request, context);
+    const result = await kvPost(kv, type, content, pageUrl, resourceId, contact, test, subtype, parsedImages.items, at, who ? who.id : '');
 
     return new Response(JSON.stringify({ success: true, ...result }), {
       status: 200, headers,
@@ -1203,33 +1127,16 @@ export async function onRequestGet(context) {
     let full = checkAdminAuth(bearerToken(context.request), context).ok;
     if (!full) full = !!(await checkMemberCookie(context.request, context, ['reviewer', 'editor', 'admin']));
 
-    const mode = getMode(context);
+    const kv = getKV(context);
+    if (!full) {
+      return await publicKvList(context, kv, headers, limit, cursor, resourceId, url.searchParams.get('fresh') === '1');
+    }
+    // 管理读：全量字段，不进缓存；也加读取预算，超时回 503 而不是等平台掐断变 500
     let result;
-
-    if (mode === 'github') {
-      const ghToken = getGithubToken(context);
-      if (!ghToken) {
-        return new Response(JSON.stringify({ success: false, error: '服务配置错误：GITHUB_TOKEN 未设置' }), {
-          status: 500, headers,
-        });
-      }
-      result = await githubGet(ghToken, limit);
-    } else {
-      const kv = getKV(context);
-      if (!kv) {
-        return new Response(JSON.stringify({ success: false, error: '服务配置错误：KV 未绑定' }), {
-          status: 500, headers,
-        });
-      }
-      if (!full) {
-        return await publicKvList(context, kv, headers, limit, cursor, resourceId, url.searchParams.get('fresh') === '1');
-      }
-      // 管理读：全量字段，不进缓存；也加读取预算，超时回 503 而不是等平台掐断变 500
-      try {
-        result = await withBudget(kvGet(kv, limit, cursor, resourceId, true), KV_READ_BUDGET_MS);
-      } catch (e) {
-        return unavailableResponse(headers, e);
-      }
+    try {
+      result = await withBudget(kvGet(kv, limit, cursor, resourceId, true), KV_READ_BUDGET_MS);
+    } catch (e) {
+      return unavailableResponse(headers, e);
     }
 
     return new Response(JSON.stringify({ success: true, ...result }), {
@@ -1253,9 +1160,6 @@ async function summaryResponse(context, url, headers) {
   const auth = checkAdminAuth(bearerToken(context.request), context);
   if (!auth.ok) {
     return new Response(JSON.stringify({ success: false, error: auth.error }), { status: auth.status, headers });
-  }
-  if (getMode(context) === 'github') {
-    return new Response(JSON.stringify({ success: false, error: 'github 模式不支持汇总' }), { status: 400, headers });
   }
   const kv = getKV(context);
   if (!kv) {
