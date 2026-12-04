@@ -784,3 +784,16 @@ describe('chapterFileVariants：章号写法互认', () => {
         expect(chapterFileVariants('vol01.char.json')).toEqual(['vol01.char.json']);
     });
 });
+
+describe('glyph_ocr1（单字识别首位）', () => {
+    it('读 {c,s}；无效的不收', () => {
+        const p = parsePending({ cells: [
+            { a: '1:1:1', c: '口', item: 'pi_000000000001', glyph_ocr1: { c: '髡', s: 0.97 } },
+            { a: '1:1:2', c: '口', item: 'pi_000000000002', glyph_ocr1: { c: '髡字', s: 0.9 } },
+            { a: '1:1:3', c: '口', item: 'pi_000000000003' },
+        ] });
+        expect(p.cells[0].glyphOcr1).toEqual({ c: '髡', s: 0.97 });
+        expect(p.cells[1].glyphOcr1).toBeUndefined();
+        expect(p.cells[2].glyphOcr1).toBeUndefined();
+    });
+});

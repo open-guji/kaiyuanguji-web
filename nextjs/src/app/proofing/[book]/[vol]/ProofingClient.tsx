@@ -556,6 +556,12 @@ function CellRow({ cell, imageUrl, crop, pageOnly, done, failedErr, onSubmit, co
                         : null)}
                     {/* 机器没定出字时不放大「？」，免得和下面「比字形：最像 X」打架（GUJI-683） */}
                     {!cell.c && <div data-testid="no-machine-char" style={{ fontSize: 13, color: '#8a7a66' }}>机器没定出字，请看图从下面选或写</div>}
+                    {cell.glyphOcr1 && (
+                        <div data-testid="glyph-ocr1" style={{ fontSize: 13, color: '#6b5a48' }}>
+                            单字识别首位：<span style={{ fontSize: 20, fontFamily: ZI_FONT, color: '#1c1917' }}><Zi c={cell.glyphOcr1.c} /></span>
+                            （把握 {cell.glyphOcr1.s.toFixed(2)}）{cell.glyphOcr1.s < 0.5 && <span data-testid="glyph-ocr1-low" style={{ ...CHIP, background: '#fdebd3', color: '#8a3d06', marginLeft: 4 }}>低</span>}
+                        </div>
+                    )}
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                         {top.map((cd, i) => <CandButton key={cd.c} cd={cd} word={candSourceWord(cd, cell)} busy={busy} hotkey={String(i + 1)} picked={isPicked(cd.c)} onPick={c => pickChar(c, { src: 'cand', rank: i + 1 })} />)}
                         {showMore && more.map((cd, i) => <CandButton key={cd.c} cd={cd} word={candSourceWord(cd, cell)} busy={busy} hotkey={top.length + i + 1 <= 9 ? String(top.length + i + 1) : undefined} picked={isPicked(cd.c)} onPick={c => pickChar(c, { src: 'cand', rank: top.length + i + 1 })} />)}

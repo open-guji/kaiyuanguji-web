@@ -287,6 +287,22 @@ describe('精校页显示（GUJI-557）', () => {
         localStorage.clear();                                   // 别让后面的用例以为这两格回应过
     });
 
+    it('单字识别首位：有 glyph_ocr1 才显示一行，候选里的该字标「识别①」，低把握标「低」，不改次序', async () => {
+        loadProofing.mockResolvedValue(ok([
+            { a: '1:1:1', c: '口', cand: [{ c: '日' }, { c: '曰' }], glyphOcr1: { c: '曰', s: 0.97 } },
+            { a: '1:1:2', c: '口', cand: [{ c: '日' }], glyphOcr1: { c: '日', s: 0.31 } },
+            { a: '1:1:3', c: '口', cand: [{ c: '日' }] },
+        ]));
+        render(<ProofingClient book="b13" vol="vol01" />);
+        const cards = await screen.findAllByTestId('cell-card');
+        const c0 = within(cards[0]);
+        expect(c0.getByTestId('glyph-ocr1').textContent).toContain('0.97');
+        expect(c0.queryByTestId('glyph-ocr1-low')).toBeNull();
+        expect(c0.getByRole('button', { name: /曰/ }).textContent).toContain('识别①');
+        expect(within(cards[1]).getByTestId('glyph-ocr1-low')).toBeTruthy();
+        expect(within(cards[2]).queryByTestId('glyph-ocr1')).toBeNull();
+    });
+
     it('破损、阙字（damaged）：带不带字都能交；其他＝unsure；字框、符号各映射到各自的档', async () => {
         const fetchSpy = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ success: true }) });
         (global as { fetch?: unknown }).fetch = fetchSpy;

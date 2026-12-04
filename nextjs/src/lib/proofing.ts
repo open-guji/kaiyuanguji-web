@@ -119,6 +119,8 @@ export interface PendingExtras {
     refs?: { u: string; t: string }[];
     ref?: { c: string; op?: string };
     ocr?: { c: string; src?: string }[];
+    /** 单字识别首位（cv FinalRec evidence.glyph_ocr rank==1，GM3 透传 glyph_ocr1，CV3 12-04）：只显示，不改候选次序、不进放行闸、不预选；s 为把握 */
+    glyphOcr1?: { c: string; s: number };
     stale?: { c: string; ts?: string; state?: string };
     occ?: { c?: string; refBlank?: boolean };
     alt?: AltCand[];
@@ -270,6 +272,8 @@ export function parseExtras(raw: unknown): PendingExtras {
     }
     const ref = asObject(it.ref);
     if (ref && str(ref.c)) out.ref = { c: ref.c as string, ...(str(ref.op) ? { op: str(ref.op) } : {}) };
+    const g1 = asObject(it.glyph_ocr1);
+    if (g1 && str(g1.c) && [...(g1.c as string)].length === 1 && typeof g1.s === 'number' && Number.isFinite(g1.s)) out.glyphOcr1 = { c: g1.c as string, s: Math.min(1, Math.max(0, g1.s)) };
     if (Array.isArray(it.ocr)) {
         const ocr = it.ocr.flatMap(x => {
             const o = asObject(x);
@@ -402,6 +406,7 @@ export interface ShownCand { c: string; src?: string[]; score?: number }
 const SRC_WORD: Record<string, string> = { ref: '参校', a: '字形', c: '图像', b: '形近', ctx: '上下文', lib: '字形', prior: '上次人裁', ai: 'AI 文意' };
 export function candSourceWord(cd: ShownCand, cell: PendingCell): string {
     const w: string[] = [];
+    if (cell.glyphOcr1?.c === cd.c) w.push('识别①');   // 单字识别首位（只加小标，不改次序、不预选）
     if (cell.c && cd.c === cell.c) w.push('现字');
     if (cell.prior?.c === cd.c) w.push('上次人裁');
     for (const k of cd.src ?? []) { const x = SRC_WORD[k]; if (x && !w.includes(x)) w.push(x); }
