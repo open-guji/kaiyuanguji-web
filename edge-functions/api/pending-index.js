@@ -8,7 +8,7 @@
 
 import { getCorsHeaders, ALLOWED_ORIGINS, readPendingLiveCounts } from './feedback.js';
 
-const RE_BOOK = /^[0-9a-z]{4,24}$/;
+const RE_BOOK = /^[0-9a-z]{3,24}$/;
 const json = (headers, status, body) => new Response(JSON.stringify(body), { status, headers });
 
 export async function onRequestGet(context) {
