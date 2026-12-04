@@ -817,6 +817,14 @@ export function resolveCrop(cell: PendingCell, cord: CordIndex | null): CellCrop
     if (!page) return null;
     const box = cell.box ?? cord.boxes.get(ra);
     if (box) return { box, seq: page.seq, canvasWidth: page.width, canvasHeight: page.height };
+    // 格号不带 a/b 后缀、cord 只有 a／b 两个半格框（并排小字、备选列）：取两框外接，不要退回整列估位
+    const pa = cord.boxes.get(`${ra}a`), pb = cord.boxes.get(`${ra}b`);
+    if (pa || pb) {
+        const bs = [pa, pb].filter((b): b is Box => !!b);
+        const x0 = Math.min(...bs.map(b => b[0])), y0 = Math.min(...bs.map(b => b[1]));
+        const x1 = Math.max(...bs.map(b => b[0] + b[2])), y1 = Math.max(...bs.map(b => b[1] + b[3]));
+        return { box: [x0, y0, x1 - x0, y1 - y0], seq: page.seq, canvasWidth: page.width, canvasHeight: page.height };
+    }
     const est = estimateBox(ra, cord);
     return est ? { box: est, seq: page.seq, canvasWidth: page.width, canvasHeight: page.height, estimated: true } : null;
 }
