@@ -27,7 +27,7 @@ describe('/api/pending 由条目现拼', () => {
         expect(d.released).toHaveLength(1);
         expect('rev' in d).toBe(false);
     });
-    it('Worker 说这章没条目或没有这个接口：404（页面退回 COS），不再退回整张单', async () => {
+    it('Worker 说这章没条目或没有这个接口：404，不再退回整张单', async () => {
         inbox.docBox.reply = () => ({ found: false, at: 't' });
         expect((await fn.onRequestGet(get(`book=${B}&vol=004`))).status).toBe(404);
         inbox.docBox.reply = null;

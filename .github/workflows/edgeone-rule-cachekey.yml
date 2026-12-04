@@ -1,0 +1,34 @@
+name: "EdgeOne rule cachekey ignore query"
+
+# 手动：站点新增规则，/item/*、/read/* 缓存键忽略查询串（用户 11-30 同意）。apply=false 只读；apply=true 才创建，并读回核对。
+on:
+  workflow_dispatch:
+    inputs:
+      delete:
+        description: 删除该规则（用户 11-30 同意，规则无效）
+        type: boolean
+        default: false
+      apply:
+        description: 真改（默认只读）
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  rule:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m pip install --user tencentcloud-sdk-python-teo -q
+      - name: Run
+        env:
+          TENCENT_SECRET_ID: ${{ secrets.TENCENT_SECRET_ID }}
+          TENCENT_SECRET_KEY: ${{ secrets.TENCENT_SECRET_KEY }}
+          EDGEONE_ZONE_ID: ${{ secrets.EDGEONE_ZONE_ID }}
+          APPLY: ${{ inputs.apply }}
+          DELETE: ${{ inputs.delete }}
+        run: |
+          if [ "$DELETE" = true ]; then python3 ops/edgeone_rule_cachekey.py --delete; elif [ "$APPLY" = true ]; then python3 ops/edgeone_rule_cachekey.py --apply; else python3 ops/edgeone_rule_cachekey.py; fi

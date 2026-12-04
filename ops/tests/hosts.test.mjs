@@ -39,6 +39,7 @@ const EXEMPT = [
     /^indexer\//,
     /^perf\/thresholds\.json$/, /^perf\/gate\.test\.ts$/,
     /\.env\.example$/,
+    /^ops\/edgeone_rule_cachekey\.py$/,  // 11-30 Deploy 的缓存键规则脚本：规则按 kaiyuanguji.com 域名建，写死域名是本意（用户已同意删规则，删后可去掉本行）
     /package(-lock)?\.json$/,
 ];
 
