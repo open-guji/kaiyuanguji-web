@@ -23,15 +23,12 @@ export type Box = [number, number, number, number];
 export const mergedKey = (vol: string, a: string): string => `${vol}|${a}`;
 export const rawA = (a: string): string => a.slice(a.indexOf('|') + 1);
 
-/** 雪碧图里的一块：`s` 是同目录文件名，x,y,w,h 是它在雪碧图里的像素框 */
-export interface SpriteRef { s: string; x: number; y: number; w: number; h: number }
-
 /**
  * 相似字（以字找字）：cv `guji audit alt` 出待审单时算好——近似字（参校本字、上下文字、库前几名…）的异体族
  * （本仓异体表＋部件檢索＋字统网）按这格字块图的相似度排好。`s` 相似度，`p` 从哪个近似字查来，
- * `src` 哪几家（v/rt/zi/near/piv），`g` 字体字形图（ai-team `alt_build.py`）。页面只显示，不现算。
+ * `src` 哪几家（v/rt/zi/near/piv）。页面只显示，不现算（不再带字体字形图，2026-12-04）。
  */
-export interface AltCand { c: string; s?: number; p?: string; src?: string; g?: SpriteRef }
+export interface AltCand { c: string; s?: number; p?: string; src?: string }
 /** 相似字缺省展开几个（用户 2026-10-19 定）；pending 里最多带 ALT_MAX 个 */
 export const ALT_SHOW = 10;
 export const ALT_MAX = 30;
@@ -124,8 +121,6 @@ export interface PendingExtras {
     ocr?: { c: string; src?: string }[];
     stale?: { c: string; ts?: string; state?: string };
     occ?: { c?: string; refBlank?: boolean };
-    img?: SpriteRef;
-    ex?: Record<string, SpriteRef[]>;
     alt?: AltCand[];
     /** 复审出单（cv `republish.py prep --recheck`）写的一句说明：这格为什么又放回单上，如「旧裁 山，新票 由，请定」 */
     note?: string;
@@ -193,16 +188,6 @@ export interface PendingData {
 const RE_ITEM = /^pi_[0-9a-f]{12}$/;
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
-const SPRITE_FILE = /^[\w.-]+$/;
-
-export function parseSprite(v: unknown): SpriteRef | null {
-    const o = asObject(v);
-    if (!o || typeof o.s !== 'string' || !SPRITE_FILE.test(o.s)) return null;
-    const [x, y, w, h] = [o.x, o.y, o.w, o.h].map(num);
-    if (x === undefined || y === undefined || w === undefined || h === undefined || x < 0 || y < 0 || w <= 0 || h <= 0) return null;
-    return { s: o.s, x, y, w, h };
-}
-
 /** 单格的 0.2 新字段。每个键独立容错：类型不对就当没有，不影响其他键 */
 const CANDS_TOP_DEFAULT = 3;
 /** 解析 cands/1：只收单字、去重、保持名次；认不出（版本不对、没有有效字）返回 undefined，页面回退旧候选 */
@@ -300,17 +285,6 @@ export function parseExtras(raw: unknown): PendingExtras {
     if (prior && str(prior.c)) out.prior = { c: prior.c as string, ...(str(prior.id) ? { id: str(prior.id) } : {}), ...(str(prior.ts) ? { ts: str(prior.ts) } : {}) };
     const occ = asObject(it.occ);
     if (occ) out.occ = { ...(str(occ.c) ? { c: str(occ.c) } : {}), ...(typeof occ.ref_blank === 'boolean' ? { refBlank: occ.ref_blank } : {}) };
-    const img = parseSprite(it.img);
-    if (img) out.img = img;
-    const exRaw = asObject(it.ex);
-    if (exRaw) {
-        const ex: Record<string, SpriteRef[]> = {};
-        for (const [k, v] of Object.entries(exRaw)) {
-            const list = (Array.isArray(v) ? v : []).slice(0, 5).map(parseSprite).filter((x): x is SpriteRef => !!x);
-            if (list.length) ex[k] = list;
-        }
-        if (Object.keys(ex).length) out.ex = ex;
-    }
     if (Array.isArray(it.alt)) {
         const seen = new Set<string>();
         const alt = it.alt.flatMap((x): AltCand[] => {
@@ -319,9 +293,8 @@ export function parseExtras(raw: unknown): PendingExtras {
             // 只收一个码点的字，重复的只留第一个
             if (!o || !c || [...c].length !== 1 || seen.has(c)) return [];
             seen.add(c);
-            const g = parseSprite(o.g);
             return [{ c, ...(num(o.s) !== undefined ? { s: num(o.s) } : {}), ...(str(o.p) ? { p: str(o.p) } : {}),
-                ...(str(o.src) ? { src: str(o.src) } : {}), ...(g ? { g } : {}) }];
+                ...(str(o.src) ? { src: str(o.src) } : {}) }];
         }).slice(0, ALT_MAX);
         if (alt.length) out.alt = alt;
     }
@@ -533,12 +506,8 @@ export function quickPick(cell: PendingCell): { group: string; char: string } | 
     return null;
 }
 
-/** 雪碧图地址：与 pending_file 同目录。默认正式前缀；联调其他前缀用环境变量改（产物里不得写死 staging 前缀，构建闸会拒） */
+/** 数据域名上的 proof 前缀（proof/index.json 在这里）；联调其他前缀用环境变量改（产物里不得写死 staging 前缀，构建闸会拒） */
 export const PROOF_SPRITE_BASE = process.env.NEXT_PUBLIC_PROOF_SPRITE_BASE || `${DATA_ORIGIN}/proof`;
-export function spriteUrl(book: string, pendingFile: string | null, s: string, base = PROOF_SPRITE_BASE): string | null {
-    const dir = pendingFile ? pendingFile.replace(/\.pending\.json$/, '').replace(/\.[^.]+$/, '') : '';
-    return dir && /^[\w.-]+$/.test(dir) && /^[\w-]+$/.test(book) && SPRITE_FILE.test(s) ? `${base}/${book}/${dir}/${s}` : null;
-}
 
 // ---- COS 上的待审单（中心库每日发布，ai-team `team/整理/设计/待审单与公众意见走中心库.md`）----
 //   proof/index.json            {books: {<书>: {<章>: {n}}}}   n＝待审格数（静态值；精校页打开时再用现算的剩余格数盖掉）
