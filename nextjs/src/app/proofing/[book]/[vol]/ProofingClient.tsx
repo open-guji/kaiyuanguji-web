@@ -640,7 +640,7 @@ function CellRow({ cell, spriteSrc, spriteBase, onSpriteFail, imageUrl, crop, pa
                     {cell.ai?.nc && !done && (
                         <div data-testid="ai-nochar-confirm" style={{ fontSize: 13 }}>
                             AI 看图判这一格没有字，请看图后确认
-                            <button type="button" disabled={busy} onClick={() => go('none', undefined, undefined, true)} className={BTN_CLASS} style={{ ...btnStyle('small', false, busy), marginLeft: 8 }}>确认：非字</button>
+                            <button type="button" disabled={busy} onClick={async () => { setBusy(true); setErr(null); const e = await onSubmit(cell, 'none', undefined, undefined, note.trim() || 'ai_confirm', true, undefined); setBusy(false); if (e) setErr(e); }} className={BTN_CLASS} style={{ ...btnStyle('small', false, busy), marginLeft: 8 }}>确认：非字</button>
                         </div>
                     )}
                     {preCand && !done && (

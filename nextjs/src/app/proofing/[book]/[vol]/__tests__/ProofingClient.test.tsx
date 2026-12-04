@@ -331,7 +331,7 @@ describe('精校页显示（GUJI-557）', () => {
         fireEvent.click(card.getByRole('button', { name: '确认：非字' }));
         await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
         const b = JSON.parse(fetchSpy.mock.calls[0][1].body);
-        expect(b).toMatchObject({ a: '1:1:1', choice: 'none' });
+        expect(b).toMatchObject({ a: '1:1:1', choice: 'none', note: 'ai_confirm' });
         expect(b.char).toBeUndefined();
         localStorage.clear();
     });
