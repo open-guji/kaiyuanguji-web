@@ -1,0 +1,35 @@
+name: "EdgeOne rule pointer TTL"
+
+# 手动：数据站点规则「latest-json 不缓存」改为边缘缓存 30 秒（用户 12-04 同意）。
+# mode=dry-run 只读；apply 真改并读回；revert 改回不缓存。只动这一条规则的缓存动作。
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: dry-run / apply / revert
+        type: choice
+        options: [dry-run, apply, revert]
+        default: dry-run
+
+permissions:
+  contents: read
+
+jobs:
+  rule:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m pip install --user tencentcloud-sdk-python-teo -q
+      - name: Run
+        env:
+          TENCENT_SECRET_ID: ${{ secrets.TENCENT_SECRET_ID }}
+          TENCENT_SECRET_KEY: ${{ secrets.TENCENT_SECRET_KEY }}
+          EDGEONE_DATA_ZONE_ID: ${{ secrets.EDGEONE_DATA_ZONE_ID }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          case "$MODE" in
+            apply) python3 ops/edgeone_rule_pointer_ttl.py --apply ;;
+            revert) python3 ops/edgeone_rule_pointer_ttl.py --revert ;;
+            *) python3 ops/edgeone_rule_pointer_ttl.py ;;
+          esac
