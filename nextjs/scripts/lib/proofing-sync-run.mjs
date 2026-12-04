@@ -73,8 +73,8 @@ export async function syncOpinions({ worker, kv, entries, dryRun = false }) {
     const books = new Map();
     for (const e of entries) if (!books.has(e.book)) books.set(e.book, e.ws);
     for (const [book, ws] of [...books.entries()].sort()) {
-        const path = itemSnapshotPath(book);
         try {
+            const path = itemSnapshotPath(book);   // 书号不合规会抛：放在 try 里，记成这本书的 problem，别的书照发（12-03 脉经的书号 mai 让整段挂掉）
             const items = await kv.listItemVotes(book);
             const old = await worker.getFile(ws, path);
             const m = mergeItemSnapshot(old?.text ?? '', items, { book });
