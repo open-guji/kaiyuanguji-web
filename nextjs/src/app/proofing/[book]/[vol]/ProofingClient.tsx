@@ -20,7 +20,7 @@ import {
     refOpLabel, resolveCrop, cutConflict, type PendingSent, type SentMark, shownCandidates, candSourceWord, hardPairChoices, ctxWorthShowing, isDianHint, spriteUrl, submitReview, itemFields, whyLabels, writeDone, boxInCrop,
     type Box, type CellContext, type CordIndex, type DoneMap, type PendingCell, type ReadSlot, type ReviewChoice, type ShownCand, type SpriteRef,
     loadProofIndexLive, canonicalProofVol, volTitle, proofState, versionKeys, chapterTitles, buildToc, isAllVol, mergedKey, rawA, type ProofingLoad, type TocEntry,
-    ALT_SHOW, type AltCand, pickFields, type Pick,
+    ALT_SHOW, releasedGroup, type AltCand, pickFields, type Pick,
     QUICK_GROUPS, quickPick, readDefer, writeDefer, type AiAnalysis,
 } from '@/lib/proofing';
 
@@ -278,18 +278,66 @@ function AiSummary({ ai }: { ai: AiAnalysis }) {
     );
 }
 
-/** 已放行格（AI 已核对、不在待审单里）：折叠列出，供审阅；格以永久编号 u 标识 */
-function ReleasedList({ items }: { items: { u: number; book?: string; ai: AiAnalysis }[] }) {
+/** 已放行格（AI 已核对、不在待审单里）：折叠列出，供抽查；格以永久编号 u 标识。点「看图」才裁单格图（带四周，红框标这一格） */
+interface ReleasedRow { v?: string; u: number; book?: string; ai: AiAnalysis; a?: string; imageUrl?: string | null; crop?: { box: [number, number, number, number]; canvasWidth: number; estimated?: boolean } | null }
+function ReleasedList({ items, onWrong }: { items: ReleasedRow[]; onWrong: (row: ReleasedRow, choice: 'char' | 'ai_confirm_none' | 'released_unsure', char?: string) => Promise<string | null> }) {
+    const [shownImg, setShownImg] = useState<Set<string>>(new Set());
+    const [formKey, setFormKey] = useState<string | null>(null);
+    const [wrongChar, setWrongChar] = useState('');
+    const [sent, setSent] = useState<Record<string, string>>({});
+    const [wrongErr, setWrongErr] = useState<string | null>(null);
+    const report = async (key: string, it: ReleasedRow, choice: 'char' | 'ai_confirm_none' | 'released_unsure', char?: string) => {
+        setWrongErr(null);
+        const e = await onWrong(it, choice, char);
+        if (e) return setWrongErr(e);
+        setSent(prev => ({ ...prev, [key]: choice === 'char' ? `改为「${char}」` : choice === 'ai_confirm_none' ? '这格不是字' : '看不出是什么字' }));
+        setFormKey(null); setWrongChar('');
+    };
+    const [grp, setGrp] = useState('');
     if (!items.length) return null;
+    const groups = [...new Set(items.map(it => releasedGroup(it.ai)))];
+    const shown = grp ? items.filter(it => releasedGroup(it.ai) === grp) : items;
     return (
         <details data-testid="released-list" style={{ margin: '0 0 8px', fontSize: 12, color: '#555' }}>
             <summary style={{ cursor: 'pointer', color: '#7a3b1d' }}>已放行 {items.length} 格（AI 已核对，可抽查）</summary>
+            {groups.length > 1 && (
+                <label style={{ display: 'block', margin: '4px 0' }}>按放行档看：
+                    <select data-testid="released-group" value={grp} onChange={e => setGrp(e.target.value)}>
+                        <option value="">全部（{items.length}）</option>
+                        {groups.map(g => <option key={g} value={g}>{g}（{items.filter(it => releasedGroup(it.ai) === g).length}）</option>)}
+                    </select>
+                </label>
+            )}
             <ul style={{ margin: '4px 0', paddingLeft: 0, listStyle: 'none' }}>
-                {items.map(it => (
-                    <li key={it.book ? `${it.book}:${it.u}` : it.u} style={{ padding: '4px 0', borderTop: '1px solid #eee5d0' }}>
-                        <span style={{ color: '#888' }}>字格 {it.u}　</span><AiSummary ai={it.ai} />
-                    </li>
-                ))}
+                {shown.map(it => {
+                    const key = it.book ? `${it.book}:${it.u}` : String(it.u);
+                    const open = shownImg.has(key);
+                    return (
+                        <li key={key} data-testid="released-item" style={{ padding: '4px 0', borderTop: '1px solid #eee5d0', display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+                            {open && it.imageUrl && it.crop && <div data-testid="released-img" style={{ flexShrink: 0 }}><CellCrop src={it.imageUrl} crop={it.crop} estimated={it.crop.estimated} /></div>}
+                            <div style={{ minWidth: 0 }}>
+                                <span style={{ color: '#888' }}>字格 {it.u}　{it.ai.tier ? <span data-testid="released-tier" style={{ ...CHIP, background: '#e8eefc', color: '#1e3a8a' }}>{releasedGroup(it.ai)}</span> : null}　</span>
+                                {it.crop && it.imageUrl
+                                    ? <button type="button" data-testid="released-view" onClick={() => setShownImg(prev => { const n = new Set(prev); if (n.has(key)) n.delete(key); else n.add(key); return n; })} className={BTN_CLASS} style={btnStyle('small')}>{open ? '收起图' : '看图'}</button>
+                                    : <span style={{ color: '#aaa' }}>（暂无图）</span>}
+                                {sent[key]
+                                    ? <span data-testid="released-wrong-done" style={{ marginLeft: 6, color: '#166534' }}>已登记放错：{sent[key]}</span>
+                                    : <button type="button" data-testid="released-wrong" onClick={() => { setFormKey(formKey === key ? null : key); setWrongErr(null); }} className={BTN_CLASS} style={{ ...btnStyle('small'), marginLeft: 6 }}>放错了</button>}
+                                {formKey === key && !sent[key] && (
+                                    <div data-testid="released-wrong-form" style={{ margin: '4px 0', display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                                        <span>应是</span>
+                                        <input aria-label="正确的字" value={wrongChar} onChange={e => setWrongChar(e.target.value)} maxLength={2} style={{ width: 56, height: 28, padding: '0 6px', border: '1px solid #cdbfa6', borderRadius: 6 }} />
+                                        <button type="button" disabled={[...wrongChar].length !== 1} onClick={() => report(key, it, 'char', wrongChar)} className={BTN_CLASS} style={btnStyle('primary', false, [...wrongChar].length !== 1)}>提交这个字</button>
+                                        <button type="button" onClick={() => report(key, it, 'ai_confirm_none')} className={BTN_CLASS} style={btnStyle('small')}>其实不是字</button>
+                                        <button type="button" onClick={() => report(key, it, 'released_unsure')} className={BTN_CLASS} style={btnStyle('small')}>说不出是什么字</button>
+                                        {wrongErr && <span role="alert" style={{ color: '#b23b1d' }}>{wrongErr}</span>}
+                                    </div>
+                                )}
+                                <AiSummary ai={it.ai} />
+                            </div>
+                        </li>
+                    );
+                })}
             </ul>
         </details>
     );
@@ -1348,7 +1396,16 @@ function Proofing({ book, vol, info = null }: { book: string; vol: string; info?
                     </aside>
                     <div className="min-w-0 lg:flex-1">
                         <QuickReview groups={quickGroups} spriteOf={spriteOf} onConfirm={onQuickConfirm} />
-                        <ReleasedList items={volOrder.flatMap(v => loaded[v]?.released ?? [])} />
+                        <ReleasedList items={volOrder.flatMap(v => {
+                            const info = loaded[v];
+                            if (!info?.released?.length) return [];
+                            const slotOf = new Map<number, string>((info?.order ?? []).flatMap(sl => sl.u !== undefined ? [[sl.u, sl.a] as [number, string]] : []));
+                            return (info?.released ?? []).map(it => {
+                                const a = slotOf.get(it.u);
+                                const crop = a ? resolveCrop({ a } as PendingCell, info?.cord ?? null) : null;
+                                return { ...it, v, a, crop, imageUrl: crop ? images.get(imgKey(v, crop.seq))?.hires ?? null : null };
+                            });
+                        })} onWrong={(row, choice, char) => row.a && row.v ? submitReview({ book, vol: row.v, a: rawA(row.a), u: row.u, kind: 'released_wrong', choice, ...(char ? { char } : {}) }, getAid()) : Promise.resolve('这一格没有对上位置，暂时不能登记')} />
                         <p data-testid="ref-disclaimer" style={{ margin: '0 0 8px', fontSize: 12, color: '#8a7a66' }}>卡上机器与 AI 的判断只供参考，请以图为准。数字键 1–9 选候选。</p>
                         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', marginBottom: 8, fontSize: 13, color: '#666' }}>
                             <label style={{ display: 'inline-flex', gap: 4, alignItems: 'center', cursor: 'pointer' }}>

@@ -34,7 +34,9 @@ import {
 
 export { optU, optUPair, U_MAX };
 
-export const CHOICES = ['char', 'none', 'unsure', 'cut', 'jiazhu', 'main', 'figure', 'unrec', 'damaged'];
+export const CHOICES = ['char', 'none', 'unsure', 'cut', 'jiazhu', 'main', 'figure', 'unrec', 'damaged', 'ai_confirm_none', 'released_unsure'];
+// ai_confirm_none（AI 判无字、人点确认；collect 落 v=nochar_ack）与 released_unsure（放行错判给不出字；落 v=release_withdraw）：GM2 12-04，定稿前不上线写库
+const RELEASED_CHOICES = ['char', 'ai_confirm_none', 'released_unsure'];
 // 选的字从哪儿点来（只用来量相似字有没有用，下游不据此落裁决）：候选、相似字、机器读字、自己写、确认预勾、特殊符号
 export const PICK_SRCS = ['cand', 'alt', 'machine', 'custom', 'preselect', 'symbol'];
 const PICK_RANK_MAX = 99;
@@ -92,11 +94,22 @@ export function validateReview(body) {
     if (uv.value && ub.value && ub.value !== uv.value) return { error: 'u 与框不一致（冲突），未记录这张票', conflict: true };
   }
   if (typeof choice !== 'string' || !CHOICES.includes(choice)) return { error: 'choice 无效' };
+  // 放行错判登记（人审终局④，GM2/GM4 12-04）：已放行格没有待审条目，不带 item，改要 a＋u；只收 char／none／unsure
+  const releasedWrong = body.kind === 'released_wrong';
+  if (releasedWrong) {
+    if (!RELEASED_CHOICES.includes(choice)) return { error: '放行错判只收 char／ai_confirm_none／released_unsure' };
+    if (!uv.value) return { error: '放行错判须带 u' };
+    if (typeof a !== 'string' || !RE_CELL.test(a)) return { error: '放行错判须带 a（格位坐标）' };
+    if (choice !== 'char' && body.char) return { error: 'unsure 不带字' };
+  }
   if (typeof body.aid !== 'string' || !RE_AID.test(body.aid)) return { error: 'aid 无效' };
   // 条目 id（必填）与版本：每格独立，票按条目记，没有批号
   const itemF = {};
-  if (typeof body.item !== 'string' || !RE_ITEM.test(body.item)) return { error: 'item（待审条目 id）必填，请刷新页面后再提交' };
-  itemF.item = body.item;
+  if (!releasedWrong && choice === 'released_unsure') return { error: 'released_unsure 只用于放行错判' };
+  if (releasedWrong) {
+    if (body.item !== undefined && body.item !== null && body.item !== '') return { error: '放行错判不带 item' };
+  } else if (typeof body.item !== 'string' || !RE_ITEM.test(body.item)) return { error: 'item（待审条目 id）必填，请刷新页面后再提交' };
+  else itemF.item = body.item;
   if (body.ver !== undefined && body.ver !== null) {
     if (!Number.isInteger(body.ver) || body.ver < 1 || body.ver > VER_MAX) return { error: 'ver 无效' };
     itemF.ver = body.ver;
@@ -126,8 +139,8 @@ export function validateReview(body) {
     unk = body.unk.trim();
   }
 
-  let note = '';
-  if (body.note !== undefined && body.note !== null) {
+  let note = releasedWrong ? 'released_wrong' : '';
+  if (!releasedWrong && body.note !== undefined && body.note !== null) {
     if (typeof body.note !== 'string') return { error: 'note 须为字符串' };
     if ([...body.note].length > NOTE_MAX) return { error: `note 不能超过 ${NOTE_MAX} 字` };
     note = body.note.trim();
@@ -156,7 +169,7 @@ export function validateReview(body) {
       pick.cands_by = body.cands_by;
     }
   }
-  return { value: { book, vol: normalizeVol(vol), ...(a ? { a } : {}), ...(uv.value ? { u: uv.value } : {}), ...itemF, choice, ...(char ? { char } : {}), ...(alt ? { alt } : {}), ...(unk ? { unk } : {}), note, shown, ...pick, aid: body.aid } };
+  return { value: { book, vol: normalizeVol(vol), ...(a ? { a } : {}), ...(uv.value ? { u: uv.value } : {}), ...(releasedWrong ? { kind: 'released_wrong', ...(char ? { chosen_char: char } : {}) } : {}), ...itemF, choice, ...(char ? { char } : {}), ...(alt ? { alt } : {}), ...(unk ? { unk } : {}), note, shown, ...pick, aid: body.aid } };
 }
 
 /** 按 IP 的固定窗口限速；max／prefix 缺省是精校的口径，charfix 传自己的（互不占名额） */
@@ -221,6 +234,7 @@ async function ipHash(context, ip) {
 
 /** 票的 KV 键：按条目 `cr:i:<书>:<条目>:<投票人>`。没有批号 */
 export function voteKey(v, voter) {
+  if (v.kind === 'released_wrong') return `rw:${v.book}:${normalizeVol(v.vol)}:${v.u}:${voter}`;
   return `cr:i:${v.book}:${v.item}:${voter}`;
 }
 
@@ -247,7 +261,7 @@ export async function onRequestPost(context) {
     const iph = ip ? await ipHash(context, ip) : '';
     const record = { v: 1, ...rest, voter, ...(iph ? { iph } : {}), ts: Date.now() };
     // D1 是真源：写不成回 500，读者端会排队重试（同键同值幂等）
-    await writeInboxStrict(context, 'cellreview', key, record, record.ts);
+    await writeInboxStrict(context, rest.kind === 'released_wrong' ? 'released_wrong' : 'cellreview', key, record, record.ts);
     return json(headers, 200, { success: true });
   } catch (e) {
     console.error('Cellreview POST error:', e);
