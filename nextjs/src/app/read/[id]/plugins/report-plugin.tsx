@@ -28,7 +28,7 @@ interface ReportChapter {
     paras?: { cells: ReaderApi['cells']; list: EditPara[] };
     entities: CharFixEntity[];
     entityVersion: string;
-    /** 格位 → 字格永久编号 u（char.json v0.6 起有；老文本为空） */
+    /** 格位 → 字格永久编号 u（char.json v0.6 必带） */
     u?: Map<string, number>;
     /** api.cells → 格位到原字，按 cells 引用缓存 */
     chars?: { cells: ReaderApi['cells']; map: Map<string, string> };
