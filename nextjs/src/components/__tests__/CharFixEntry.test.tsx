@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import CharFixEntry from '../CharFixEntry';
-import { collectChars, collectEntities, entityFileVersion, entityIdsAt, isNewChar, reportableEntitiesAt, type CharFixCtx } from '@/lib/charfix';
+import { collectEntities, entityFileVersion, entityIdsAt, isNewChar, reportableEntitiesAt, type CharFixCtx } from '@/lib/charfix';
 import { LOCALE_STORAGE_KEY } from '@/lib/site-locale';
 
 const ctx: CharFixCtx = {
@@ -263,10 +263,7 @@ describe('lib/charfix', () => {
         expect(entityIdsAt('3:1:4', es)).toEqual([]);
     });
 
-    it('collectChars／collectEntities：容忍坏数据', () => {
-        const pages = [{ columns: [{ chars: [{ id: '1:1:1', char: '天' }, { id: 3 }, null] }] }, null];
-        expect([...collectChars(pages)]).toEqual([['1:1:1', '天']]);
-        expect(collectChars('x').size).toBe(0);
+    it('collectEntities：容忍坏数据', () => {
         expect(collectEntities({ entities: [{ id: 'e1', text: ' 王弼 ', anchor: { start: '1:1:1', end: '1:1:2' } }, { id: 'e2' }, { id: 'e3', anchor: { start: 'x', end: 'y' } }] })).toEqual([{ id: 'e1', start: '1:1:1', end: '1:1:2', text: '王弼' }]);
         expect(entityFileVersion({ version: '1.8.12' })).toBe('1.8.12');
         expect(entityFileVersion({ version: 1 })).toBe('');
