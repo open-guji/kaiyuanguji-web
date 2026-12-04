@@ -3,7 +3,7 @@
  */
 import {
     itemFields, parsePending, parseCord, alignFacsToCord, resolveCrop, estimateBox, resolvePage, cropRect, versionKeys, pickProofingChapter, loadProofing, submitReview,
-    parseExtras, parseCands, pickFields, candSourceWord, hardPairChoices, parsePending, whyLabel, whyLabels, boxInCrop, shownCandidates, preselect, spriteUrl, ctxWorthShowing, proofInvite,
+    parseExtras, parseCands, pickFields, candSourceWord, hardPairChoices, parsePending, whyLabel, whyLabels, boxInCrop, shownCandidates, preselect, ctxWorthShowing, proofInvite,
     readingOrder, cutConflict, chapterFileVariants, contextAround, attachPunct, positionIndex, pageColOf, classLabel, refOpLabel,
     parseProofIndex, proofState, loadProofIndex, loadLiveCounts, applyLiveCounts, loadProofIndexLive, resetProofIndexCache, loadPendingDoc, pickChapterByStem, canonicalProofVol, ALT_MAX,
 } from '../proofing';
@@ -247,18 +247,18 @@ describe('guji-proof/0.2 新字段（GUJI-557）', () => {
             why: ['a_code', 3, ''], cls: 'replace_align', lib_top: [{ c: '己', s: 0.91 }, { c: 5, s: 1 }, { c: '已' }],
             lib: { verdict: 'ok', cov: 0.9, wmax: 'x' }, ctx: { c: '巳', margin: 0.2, src: 'm' }, ref: { c: '己', op: 'coord' },
             ocr: [{ c: '己', src: 'a' }, { src: 'b' }], stale: { c: '已', state: 'stale' }, occ: { c: '印', ref_blank: true },
-            img: { s: 'p0009.webp', x: 0, y: 96, w: 96, h: 96 }, ex: { 己: [{ s: 'ex-1.webp', x: 0, y: 0, w: 96, h: 96 }, { bad: 1 }], 已: [] },
+            img: { s: 'p0009.webp', x: 0, y: 96, w: 96, h: 96 }, ex: { 己: [{ s: 'ex-1.webp', x: 0, y: 0, w: 96, h: 96 }] },   // 旧单还带这两个键：不再读
         });
         expect(e.why).toEqual(['a_code']);
         expect(e.libTop).toEqual([{ c: '己', s: 0.91 }]);
         expect(e.lib).toEqual({ verdict: 'ok', cov: 0.9 });
         expect(e.ocr).toEqual([{ c: '己', src: 'a' }]);
         expect(e.occ).toEqual({ c: '印', refBlank: true });
-        expect(e.img).toEqual({ s: 'p0009.webp', x: 0, y: 96, w: 96, h: 96 });
-        expect(Object.keys(e.ex ?? {})).toEqual(['己']);
+        expect('img' in e).toBe(false);          // 不再用单格图、例字（2026-12-04）
+        expect('ex' in e).toBe(false);
     });
 
-    it('alt（相似字）：逐项容错、去重、最多 30 个；g 非法就只留字', () => {
+    it('alt（相似字）：逐项容错、去重、最多 30 个；旧单带的字形图 g 不再读', () => {
         const items = [
             { c: '𡚁', s: 0.91, p: '弊', src: 'v,zi', g: { s: 'alt-001.webp', x: 0, y: 0, w: 96, h: 96 } },
             { c: '弊', s: 0.88, p: '弊', src: 'piv', g: { s: '../x.webp', x: 0, y: 0, w: 96, h: 96 } },
@@ -266,7 +266,7 @@ describe('guji-proof/0.2 新字段（GUJI-557）', () => {
             ...Array.from({ length: 40 }, (_, i) => ({ c: String.fromCodePoint(0x4e00 + i) })),
         ];
         const alt = parseExtras({ alt: items }).alt ?? [];
-        expect(alt[0]).toEqual({ c: '𡚁', s: 0.91, p: '弊', src: 'v,zi', g: { s: 'alt-001.webp', x: 0, y: 0, w: 96, h: 96 } });
+        expect(alt[0]).toEqual({ c: '𡚁', s: 0.91, p: '弊', src: 'v,zi' });
         expect(alt[1]).toEqual({ c: '弊', s: 0.88, p: '弊', src: 'piv' });
         expect(alt.filter(a => a.c === '𡚁')).toHaveLength(1);
         expect(alt).toHaveLength(ALT_MAX);
@@ -274,10 +274,7 @@ describe('guji-proof/0.2 新字段（GUJI-557）', () => {
         expect(parseExtras({ alt: [] }).alt).toBeUndefined();
     });
 
-    it('img 非法（越界负数、文件名带路径）当没有，由页面回退原页裁图', () => {
-        expect(parseExtras({ img: { s: '../x.webp', x: 0, y: 0, w: 96, h: 96 } }).img).toBeUndefined();
-        expect(parseExtras({ img: { s: 'p1.webp', x: -1, y: 0, w: 96, h: 96 } }).img).toBeUndefined();
-        expect(parseExtras({ img: { s: 'p1.webp', x: 0, y: 0, w: 0, h: 96 } }).img).toBeUndefined();
+    it('不是对象就是空', () => {
         expect(parseExtras('x')).toEqual({});
     });
 
@@ -292,7 +289,7 @@ describe('guji-proof/0.2 新字段（GUJI-557）', () => {
 
     it('parsePending 带出 0.2 字段（规范键 cell）', () => {
         const r = parsePending({ rev: 'r2', cells: [{ cell: '9:7:17', review: 'pending', img: { s: 'p0009.webp', x: 0, y: 0, w: 96, h: 96 }, why: ['none'] }] });
-        expect(r.cells[0].img?.s).toBe('p0009.webp');
+        expect('img' in r.cells[0]).toBe(false);
         expect(r.cells[0].why).toEqual(['none']);
     });
 
@@ -381,12 +378,6 @@ describe('guji-proof/0.2 新字段（GUJI-557）', () => {
         expect(preselect({ a: 'x', occ: { refBlank: true } })).toBeNull();
         expect(preselect({ a: 'x', stale: { c: '已' }, occ: {} })).toEqual({ choice: 'char', char: '已' });
         expect(preselect({ a: 'x' })).toBeNull();
-    });
-
-    it('雪碧图地址＝前缀/书/pending 同目录/文件名；不合规返回 null', () => {
-        expect(spriteUrl('b1', '001.pending.json', 'p0009.webp', 'https://h/proof')).toBe('https://h/proof/b1/001/p0009.webp');
-        expect(spriteUrl('b1', null, 'p1.webp', 'https://h/proof')).toBeNull();
-        expect(spriteUrl('b1', '001.pending.json', '../p1.webp', 'https://h/proof')).toBeNull();
     });
 });
 
