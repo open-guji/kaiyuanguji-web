@@ -232,7 +232,7 @@ function AiSummary({ ai }: { ai: AiAnalysis }) {
     return (
         <div data-testid="ai-summary">
             <div data-testid="ai-line">
-                <b>AI 倾向</b>：{ai.c ? <>「{zis(ai.c)}」{ai.k ? <span style={{ color: '#888' }}>（{AI_K_LABEL[ai.k]}）</span> : null}</> : '暂无倾向字'}
+                <b>AI 倾向</b>：{ai.nc ? <span data-testid="ai-nochar" style={{ color: '#8a3d06' }}>判这一格没有字</span> : ai.c ? <>「{zis(ai.c)}」{ai.k ? <span style={{ color: '#888' }}>（{AI_K_LABEL[ai.k]}）</span> : null}</> : '暂无倾向字'}
                 {' '}{ai.s}
                 {ai.oot && <span data-testid="ai-oot" style={{ color: '#b23b1d' }}>　候选里没有这个字</span>}
                 {ai.st === 'released' && <span style={{ color: '#2e7d32' }}>　已放行</span>}
@@ -582,6 +582,12 @@ function CellRow({ cell, imageUrl, crop, pageOnly, done, failedErr, onSubmit, co
                         </span>
                     </div>
                     {kind !== 'char' && shownChar && <div data-testid="kind-draft" style={{ fontSize: 13, color: '#44403c' }}>已选：{KIND_OPTS.find(o => o.choice === kind)?.label} ＋ 字「{zis(shownChar)}」，点「确认提交」才交</div>}
+                    {cell.ai?.nc && !done && (
+                        <div data-testid="ai-nochar-confirm" style={{ fontSize: 13 }}>
+                            AI 看图判这一格没有字，请看图后确认
+                            <button type="button" disabled={busy} onClick={async () => { setBusy(true); setErr(null); const e = await onSubmit(cell, 'ai_confirm_none', undefined, undefined, note.trim() || undefined, true, undefined); setBusy(false); if (e) setErr(e); }} className={BTN_CLASS} style={{ ...btnStyle('small', false, busy), marginLeft: 8 }}>确认：非字</button>
+                        </div>
+                    )}
                     {preCand && !done && (
                         <div data-testid="preselect" style={{ fontSize: 13 }}>
                             以前有人判为「{zis(preCand)}」，后来切字有变动，请看图再确认
