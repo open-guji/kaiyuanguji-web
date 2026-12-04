@@ -46,6 +46,9 @@ export interface AiAnalysis {
     s: string;
     /** 倾向字不在候选里：卡片提示「候选里没有这个字」 */
     oot?: boolean;
+    /** 放行档位 A/B/G 与证据来源 vision/search（GM3 12-04，只放行格有；不是放行通道 ch） */
+    tier?: 'A' | 'B' | 'G';
+    ev?: 'vision' | 'search';
     d?: string;
     log?: AiLogItem[];
     refs?: { u: string; t: string }[];
@@ -1088,7 +1091,7 @@ export const CELLREVIEW_API = '/api/cellreview';
 /** figure：是图形，不是字（char v0.3 图片格，GUJI-742）：不带字，可带 alt（图形说明） */
 /** unrec：认不出的字（char v0.5 `unk`，2026-11-13）：图上是个字、认不出、Unicode 没有；不带字，可带 unk（部件描述，如「左王右旦」） */
 /** damaged：破损、阙字（2026-10-25）：录成阙字方框 □，可带一个字作「最像的字」 */
-export type ReviewChoice = 'char' | 'none' | 'unsure' | 'cut' | 'jiazhu' | 'figure' | 'unrec' | 'damaged';
+export type ReviewChoice = 'char' | 'none' | 'unsure' | 'cut' | 'jiazhu' | 'figure' | 'unrec' | 'damaged' | 'ai_confirm_none' | 'released_unsure';
 
 /**
  * 选的字是从哪儿点来的（cv doc/research/人审找字-以字找字与异体族按图排序.md §5.3）：
@@ -1122,6 +1125,8 @@ export interface ReviewDraft {
     vol: string;
     a: string;
     /** 待审条目 id 与版本（端点按条目记票，没有批号；缺 item 端点会拒） */
+    /** 放行错判登记（已放行格没有条目，不带 item，要 a＋u；服务端把 note 写成 released_wrong） */
+    kind?: 'released_wrong';
     item?: string;
     ver?: number;
     /** 字格永久编号（单上有就带；键不变，只进值） */

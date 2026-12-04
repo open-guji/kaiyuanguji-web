@@ -514,6 +514,29 @@ describe('精校页显示（GUJI-557）', () => {
         expect(within(screen.getAllByTestId('released-item')[0]).getByTestId('released-img')).toBeTruthy();
     });
 
+    it('已放行格「放错了」：给字交 char、不带 item，带 kind/a/u；说不出交 released_unsure', async () => {
+        const fetchSpy = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ success: true }) });
+        (global as { fetch?: unknown }).fetch = fetchSpy;
+        const f = full();
+        (f.pending as { released?: unknown[] }).released = [{ u: 5, ch: 'match_solo', ai: { s: '同字', st: 'released' } }, { u: 4, ai: { s: '同字', st: 'released' } }];
+        loadProofing.mockResolvedValue({ ...f, order: order.map((o, i) => ({ ...o, u: i + 1 })) });
+        loadFacsimile.mockResolvedValue(facs);
+        render(<ProofingClient book="b5" vol="vol01" />);
+        const first = (await screen.findAllByTestId('released-item'))[0];
+        fireEvent.click(within(first).getByTestId('released-wrong'));
+        fireEvent.change(within(first).getByLabelText('正确的字'), { target: { value: '己' } });
+        fireEvent.click(within(first).getByRole('button', { name: '提交这个字' }));
+        await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+        const b = JSON.parse(fetchSpy.mock.calls[0][1].body);
+        expect(b).toMatchObject({ book: 'b5', kind: 'released_wrong', u: 5, a: '10:1:1', choice: 'char', char: '己' });
+        expect(b.item).toBeUndefined();
+        const second = screen.getAllByTestId('released-item')[1];
+        fireEvent.click(within(second).getByTestId('released-wrong'));
+        fireEvent.click(within(second).getByRole('button', { name: '说不出是什么字' }));
+        await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2));
+        expect(JSON.parse(fetchSpy.mock.calls[1][1].body)).toMatchObject({ u: 4, choice: 'released_unsure' });
+    });
+
     it('点另一张卡：左栏换页、红框跟过去', async () => {
         loadProofing.mockResolvedValue(full());
         loadFacsimile.mockResolvedValue(facs);
