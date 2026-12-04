@@ -54,7 +54,7 @@ export interface CharFixCtx {
     textVersion: string;
     /** 格位 → char.json 里的原字 */
     chars: Map<string, string>;
-    /** 格位 → 字格永久编号 u（guji-char v0.6）；char.json 没有 u 时为空或不给，提交就不带 u */
+    /** 格位 → 字格永久编号 u（guji-char v0.6）；char.json 没有 u（非 v0.6）时为空或不给，提交就不带 u */
     u?: Map<string, number>;
     /** 本章专名的 anchor 区间，用来给改字附 entity_ids、出「专名有误」入口 */
     entities: CharFixEntity[];
