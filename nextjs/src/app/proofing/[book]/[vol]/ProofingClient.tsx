@@ -20,7 +20,7 @@ import {
     refOpLabel, resolveCrop, cutConflict, type PendingSent, type SentMark, shownCandidates, candSourceWord, hardPairChoices, ctxWorthShowing, isDianHint, spriteUrl, submitReview, itemFields, whyLabels, writeDone, boxInCrop,
     type Box, type CellContext, type CordIndex, type DoneMap, type PendingCell, type ReadSlot, type ReviewChoice, type ShownCand, type SpriteRef,
     loadProofIndexLive, canonicalProofVol, volTitle, proofState, versionKeys, chapterTitles, buildToc, isAllVol, mergedKey, rawA, type ProofingLoad, type TocEntry,
-    ALT_SHOW, type AltCand, pickFields, type Pick,
+    ALT_SHOW, releasedGroup, type AltCand, pickFields, type Pick,
     QUICK_GROUPS, quickPick, readDefer, writeDefer, type AiAnalysis,
 } from '@/lib/proofing';
 
@@ -279,22 +279,33 @@ function AiSummary({ ai }: { ai: AiAnalysis }) {
 }
 
 /** 已放行格（AI 已核对、不在待审单里）：折叠列出，供抽查；格以永久编号 u 标识。点「看图」才裁单格图（带四周，红框标这一格） */
-interface ReleasedRow { u: number; book?: string; ai: AiAnalysis; a?: string; imageUrl?: string | null; crop?: { box: [number, number, number, number]; canvasWidth: number; estimated?: boolean } | null }
+interface ReleasedRow { u: number; book?: string; ch?: string; ai: AiAnalysis; a?: string; imageUrl?: string | null; crop?: { box: [number, number, number, number]; canvasWidth: number; estimated?: boolean } | null }
 function ReleasedList({ items }: { items: ReleasedRow[] }) {
     const [shownImg, setShownImg] = useState<Set<string>>(new Set());
+    const [grp, setGrp] = useState('');
     if (!items.length) return null;
+    const groups = [...new Set(items.map(it => releasedGroup(it.ch)))];
+    const shown = grp ? items.filter(it => releasedGroup(it.ch) === grp) : items;
     return (
         <details data-testid="released-list" style={{ margin: '0 0 8px', fontSize: 12, color: '#555' }}>
             <summary style={{ cursor: 'pointer', color: '#7a3b1d' }}>已放行 {items.length} 格（AI 已核对，可抽查）</summary>
+            {groups.length > 1 && (
+                <label style={{ display: 'block', margin: '4px 0' }}>按通道看：
+                    <select data-testid="released-group" value={grp} onChange={e => setGrp(e.target.value)}>
+                        <option value="">全部（{items.length}）</option>
+                        {groups.map(g => <option key={g} value={g}>{g}（{items.filter(it => releasedGroup(it.ch) === g).length}）</option>)}
+                    </select>
+                </label>
+            )}
             <ul style={{ margin: '4px 0', paddingLeft: 0, listStyle: 'none' }}>
-                {items.map(it => {
+                {shown.map(it => {
                     const key = it.book ? `${it.book}:${it.u}` : String(it.u);
                     const open = shownImg.has(key);
                     return (
                         <li key={key} data-testid="released-item" style={{ padding: '4px 0', borderTop: '1px solid #eee5d0', display: 'flex', gap: 10, alignItems: 'flex-start' }}>
                             {open && it.imageUrl && it.crop && <div data-testid="released-img" style={{ flexShrink: 0 }}><CellCrop src={it.imageUrl} crop={it.crop} estimated={it.crop.estimated} /></div>}
                             <div style={{ minWidth: 0 }}>
-                                <span style={{ color: '#888' }}>字格 {it.u}　</span>
+                                <span style={{ color: '#888' }}>字格 {it.u}　{it.ch ? <span data-testid="released-ch" style={{ ...CHIP, background: '#f1ece1', color: '#6b5a48' }}>{releasedGroup(it.ch)}</span> : null}　</span>
                                 {it.crop && it.imageUrl
                                     ? <button type="button" data-testid="released-view" onClick={() => setShownImg(prev => { const n = new Set(prev); if (n.has(key)) n.delete(key); else n.add(key); return n; })} className={BTN_CLASS} style={btnStyle('small')}>{open ? '收起图' : '看图'}</button>
                                     : <span style={{ color: '#aaa' }}>（暂无图）</span>}

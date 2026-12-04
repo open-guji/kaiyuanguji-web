@@ -184,7 +184,7 @@ export function parseSent(raw: unknown): PendingSent[] {
 export interface PendingData {
     cells: PendingCell[];
     /** 已放行格的 AI 摘要（GM3 11-27：待审单顶层 released:[{u,ai}]），审阅用，不入待审 */
-    released: { u: number; book?: string; ai: AiAnalysis }[];
+    released: { u: number; book?: string; ch?: string; ai: AiAnalysis }[];
 }
 
 const RE_ITEM = /^pi_[0-9a-f]{12}$/;
@@ -698,7 +698,7 @@ export function parsePending(raw: unknown): PendingData {
     const released = (Array.isArray(o?.released) ? (o!.released as unknown[]) : []).flatMap(x => {
         const r = asObject(x);
         const ai = parseAi(r?.ai);
-        return r && isU(r.u) && ai ? [{ u: r.u as number, ...(str(r.book) ? { book: str(r.book) } : {}), ai }] : [];
+        return r && isU(r.u) && ai ? [{ u: r.u as number, ...(str(r.book) ? { book: str(r.book) } : {}), ...(str(r.ch) ? { ch: str(r.ch) } : {}), ai }] : [];
     });
     return { cells, released };
 }
@@ -1251,4 +1251,17 @@ export function chapterTitles(index: unknown): Map<string, string> {
         out.set(c.file.replace(/\.[^.]+$/, ''), c.title.trim());
     }
     return out;
+}
+
+
+/** 放行通道 ch（seed_admit channel 原值，cv 会加新值，不写死全表）归组，供抽检按组分层看（GM2 12-04） */
+export function releasedGroup(ch?: string): string {
+    if (!ch) return '未标通道';
+    if (ch === 'human') return '人裁';
+    if (ch === 'dual') return '双证';
+    if (ch === 'iron' || ch.startsWith('iron_')) return '铁证';
+    if (ch === 'blank_ink' || ch === 'seal') return '空位、印章';
+    if (['match_ref', 'match_ref_weak', 'match_ref_diff', 'match_replace', 'match_margin', 'note_lexicon', 'coord_fallback', 'follow_ref', 'rare_ref'].includes(ch)) return '整理本参与';
+    if (ch.startsWith('match_')) return '只靠字形库';
+    return ch;
 }
