@@ -1083,7 +1083,7 @@ function Proofing({ book, vol, info = null }: { book: string; vol: string; info?
         if (cut.conflict) return Promise.resolve('这一格的字格编号与框不是同一次切分的，已标为冲突、没有提交，请告知整理组');
         const { choice, char, alt, note, pick } = fields;
         return submitReview({ book, vol: volOf(cell), a: rawA(cell.a), ...itemFields(cell), ...(cut.uBox ? { u_box: cut.uBox } : {}), choice, ...(char ? { char } : {}), ...(choice === 'figure' && alt ? { alt } : {}), ...(choice === 'unrec' && alt ? { unk: alt } : {}), ...(cell.c ? { shown: cell.c } : {}),
-            ...(note ? { note } : {}), ...(char ? pickFields(pick, cell.cands?.by) : {}) }, getAid());
+            ...(note ? { note } : {}), ...(char ? pickFields(pick, cell.cands?.by) : {}) }, getAid(), undefined, undefined, 3000);
     }, [book, volOf, loaded]);
 
     // 乐观提交：点完先在本地记下、马上收起这一格跳下一张，接口在后台排队慢慢发；最终失败再把这一格恢复为待审并报错。
@@ -1092,6 +1092,12 @@ function Proofing({ book, vol, info = null }: { book: string; vol: string; info?
     if (!queue.current) queue.current = new SubmitQueue(3, n => setInflight(n));
     const [inflight, setInflight] = useState(0);
     const [failed, setFailed] = useState<Record<string, string>>({});
+    const [toast, setToast] = useState<{ n: number; msg: string } | null>(null);    // 右下角错误浮窗：5 秒自动关，可手动关
+    useEffect(() => {
+        if (!toast) return;
+        const t = setTimeout(() => setToast(null), 5000);
+        return () => clearTimeout(t);
+    }, [toast]);
     const acked = useRef(new Map<string, string | null>());       // 每格服务端最后确认的回应（回滚用）
     const doneRef = useRef(done);
     doneRef.current = done;
@@ -1117,6 +1123,7 @@ function Proofing({ book, vol, info = null }: { book: string; vol: string; info?
             setDone(prev => { const n = { ...prev }; if (back) n[cell.a] = back; else delete n[cell.a]; return n; });
             setHiddenDone(prev => { if (!prev.has(cell.a)) return prev; const n = new Set(prev); n.delete(cell.a); return n; });
             setFailed(prev => ({ ...prev, [cell.a]: err }));
+            setToast(prev => ({ n: (prev?.n ?? 0) + 1, msg: `没交上（${err}），已恢复为待审` }));
         });
         return null;
     }, [submitCell, book, volOf]);
@@ -1329,18 +1336,18 @@ function Proofing({ book, vol, info = null }: { book: string; vol: string; info?
             <ProofToc book={book} vol={vol} toc={toc} live={liveLeft} onPickVol={merged ? jumpToVol : undefined} />
             <div className="min-w-0 flex-1">
             <ProofingIntro total={merged ? cells.length + unloadedLeft : cells.length} done={doneCount} />
-            {inflight > 0 && <p data-testid="sync-status" style={{ color: 'var(--color-ink-3)', fontSize: 13 }}>正在后台提交 {inflight} 格…没交完前请先别关页面。</p>}
-            {Object.keys(failed).length > 0 && (
-                <div role="alert" data-testid="sync-failed" style={{ border: '1px solid #e0b4b4', background: '#fdf3f3', color: '#a33', borderRadius: 6, padding: '8px 12px', margin: '8px 0', fontSize: 13 }}>
-                    有 {Object.keys(failed).length} 格没交上（{[...new Set(Object.values(failed))][0]}），已恢复为待审。
-                    <button type="button" onClick={() => { const a = Object.keys(failed)[0]; setHiddenDone(prev => { const n = new Set(prev); n.delete(a); return n; }); setFailed(prev => prev); goTo(a); }} className={BTN_CLASS} style={{ ...btnStyle('small', false, false), marginLeft: 8 }}>去看看</button>
+            {toast && (
+                <div role="alert" data-testid="sync-failed" className="fixed bottom-4 right-4 z-50 flex max-w-[min(22rem,calc(100vw-2rem))] items-start gap-2 rounded-md px-3 py-2 text-[13px] shadow-lg"
+                    style={{ border: '1px solid #e0b4b4', background: '#fdf3f3', color: '#a33' }}>
+                    <span className="min-w-0 flex-1">{toast.msg}</span>
+                    <button type="button" aria-label="关闭提示" onClick={() => setToast(null)} className="shrink-0 cursor-pointer border-0 bg-transparent p-0 text-[16px] leading-none" style={{ color: '#a33' }}>×</button>
                 </div>
             )}
             {merged && pendingMore > 0 && <p data-testid="merged-loading" style={{ color: 'var(--color-ink-3)', fontSize: 13 }}>还在载入待审单…</p>}
             {merged && capped && pendingMore === 0 && (
                 <p data-testid="merged-capped" style={{ color: 'var(--color-ink-3)', fontSize: 13 }}>
-                    待审较多，先载入了前面约 {MERGED_CELL_LIMIT} 格没回应过的，后面还有 {capped.skipped} 册没载入（全部约 {cells.length + unloadedLeft - doneCount} 格待审，与左侧目录一致）。快审完时会自动接着载入；
-                    <button type="button" data-testid="merged-more" onClick={() => void loadMoreRef.current?.()} className={BTN_CLASS} style={{ ...btnStyle('small', false, false), marginLeft: 4 }}>现在就载入更多</button>
+                    先载入了前 {MERGED_CELL_LIMIT} 格，余下 {capped.skipped} 册快审完自动载入。
+                    <button type="button" data-testid="merged-more" onClick={() => void loadMoreRef.current?.()} className={BTN_CLASS} style={{ ...btnStyle('small', false, false), marginLeft: 4 }}>现在载入</button>
                 </p>
             )}
             {cells.length === 0 && <p>这一章的字都已校完，谢谢！</p>}
@@ -1368,13 +1375,16 @@ function Proofing({ book, vol, info = null }: { book: string; vol: string; info?
                                 return { ...it, v, a, crop, imageUrl: crop ? images.get(imgKey(v, crop.seq))?.hires ?? null : null };
                             });
                         })} onWrong={(row, choice, char) => row.a && row.v ? submitReview({ book, vol: row.v, a: rawA(row.a), u: row.u, kind: 'released_wrong', choice, ...(char ? { char } : {}) }, getAid()) : Promise.resolve('这一格没有对上位置，暂时不能登记')} />
-                        <p data-testid="ref-disclaimer" style={{ margin: '0 0 8px', fontSize: 12, color: '#8a7a66' }}>卡上机器与 AI 的判断只供参考，请以图为准。数字键 1–9 选候选。</p>
-                        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', marginBottom: 8, fontSize: 13, color: '#666' }}>
-                            <label style={{ display: 'inline-flex', gap: 4, alignItems: 'center', cursor: 'pointer' }}>
+                        <div style={{ display: 'flex', gap: '4px 16px', flexWrap: 'wrap', alignItems: 'center', marginBottom: 8, fontSize: 12.5, color: 'var(--color-ink-3)' }}>
+                            <label style={{ display: 'inline-flex', gap: 4, alignItems: 'center', cursor: 'pointer', fontSize: 13, color: 'var(--color-ink-2)' }}>
                                 <input type="checkbox" checked={onlyOpen} onChange={e => { setOnlyOpen(e.target.checked); if (e.target.checked) setHiddenDone(new Set(Object.keys(done))); setPage(0); }} data-testid="only-open" />
                                 只看还没回应的
                             </label>
-                            <span data-testid="hotkey-hint">快捷键：1–9 选候选，r 正常字符，n 非字，c 字框切分错误，z 小注或其他格式，g 符号篆字，d 破损阙字，o 其他（只选中，要点「确认」才交），j／k 下一张／上一张</span>
+                            <span data-testid="ref-disclaimer">机器与 AI 的判断仅供参考，以图为准</span>
+                            <details>
+                                <summary style={{ cursor: 'pointer' }}>快捷键</summary>
+                                <span data-testid="hotkey-hint" style={{ display: 'block', marginTop: 4, lineHeight: 1.7 }}>1–9 选候选 · r 正常字符 · n 非字 · c 切分错误 · z 小注 · g 符号篆字 · d 破损阙字 · o 其他（选中后点「确认」才交）· j／k 下一张／上一张</span>
+                            </details>
                         </div>
                         {classCounts.length > 1 && (
                             <div data-testid="class-filter" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
