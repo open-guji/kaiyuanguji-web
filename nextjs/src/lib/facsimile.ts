@@ -130,8 +130,14 @@ export function canvasesToImages(canvases: IiifCanvas[], opts: { commons?: boole
 
 const cache = new Map<string, Promise<ReaderPageImage[] | null>>();
 
-/** 取一册的书影页；失败返回 null（不缓存失败） */
-export function loadFacsimile(bookId: string, vol: string): Promise<ReaderPageImage[] | null> {
+/** 册号的几种写法：URL 上的 `2` 与 IIIF 目录的 `02` 是同一册（位数统一迁移前后都要取得到）；纯数字才变，原写法排第一 */
+export function facsimileVolVariants(vol: string): string[] {
+    if (!/^\d+$/.test(vol)) return [vol];
+    const bare = vol.replace(/^0+(?=\d)/, '');
+    return [...new Set([vol, bare.padStart(2, '0'), bare])];
+}
+
+function loadFacsimileExact(bookId: string, vol: string): Promise<ReaderPageImage[] | null> {
     const url = `${FACSIMILE_BASE}/${bookId}/${vol}/manifest.json`;
     let p = cache.get(url);
     if (!p) {
@@ -145,4 +151,13 @@ export function loadFacsimile(bookId: string, vol: string): Promise<ReaderPageIm
         p.then(v => { if (!v) cache.delete(url); });
     }
     return p;
+}
+
+/** 取一册的书影页；失败返回 null（不缓存失败）。册号按几种写法依次试（见 facsimileVolVariants） */
+export async function loadFacsimile(bookId: string, vol: string): Promise<ReaderPageImage[] | null> {
+    for (const v of facsimileVolVariants(vol)) {
+        const got = await loadFacsimileExact(bookId, v);
+        if (got) return got;
+    }
+    return null;
 }
