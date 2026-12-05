@@ -63,7 +63,7 @@ export function puaZone(c: string): 'draft' | 'formal' | null {
 
 export interface PuaShown {
     zone: 'draft' | 'formal';
-    /** 框里显示什么：最近字（near_c）；没有就用 IDS（zi）；再没有就 □ */
+    /** 框里显示什么：最近字（near）；没有就用 IDS（zi）；再没有就 □ */
     text: string;
     /** text 来源：near＝最近字，ids＝组字式，none＝什么都没有 */
     from: 'near' | 'ids' | 'none';
@@ -72,7 +72,7 @@ export interface PuaShown {
 }
 
 /**
- * 私用码字的显示：c 是第 16 平面私用码时，读 near（最近字，键名占位 near_c，GM4 12-05），缺则读 ids（zi 的 IDS），再缺显示 □。
+ * 私用码字的显示：c 是第 16 平面私用码时，读 near（最近字，字段名与 hanzi 登记册 near 列同名，GM4 12-05 定），缺则读 ids（zi 的 IDS），再缺显示 □。
  * 不是我们的码返回 null。
  */
 export function puaShown(c: string, near?: string, ids?: string): PuaShown | null {
