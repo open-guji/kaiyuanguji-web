@@ -88,9 +88,7 @@ test.describe('版本对校', () => {
         await expect(page.getByTestId('compare-detail')).toBeVisible();
     });
 
-    // fixme（12-05）：数据站 items/96mid1ogzk/wyg-cd/*.txt 全 404（12-04 数据变动后丢失或改名），对校条出不来；已通知 ZM、GM3。
-    // 恢复条件：data.openguji.com/current/items/96mid1ogzk/wyg-cd/02.txt 返回 200，或确认光盘本下线后改用例。恢复后把 test.fixme 改回 test。
-    test.fixme('对照本是本书另一个版本（光盘本）', async ({ page }) => {
+    test('对照本是本书另一个版本（光盘本）', async ({ page }) => {
         await page.goto(`${PATH}?cmp=${BOOK}-wyg-cd`);
         await waitText(page);
         await waitCompared(page);
