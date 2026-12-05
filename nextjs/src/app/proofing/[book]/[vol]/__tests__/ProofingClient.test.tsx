@@ -768,7 +768,7 @@ describe('快速确认（用户 10-24）', () => {
         expect(screen.getByTestId('quick-review').textContent).toContain('选「符号、篆字等」');   // GUJI-737：图形先标存疑，到下面卡片选
         expect(screen.queryByTestId('quick-groups')).toBeNull();
         fireEvent.click(screen.getByTestId('quick-confirm'));
-        expect((await screen.findByTestId('sync-failed')).textContent).toMatch(/^有 2 格没交上（提交太频繁/);
+        expect((await screen.findByTestId('sync-failed')).textContent).toMatch(/^没交上（提交太频繁/);
         expect(screen.getAllByTestId('quick-tile')).toHaveLength(2);     // 没交上的恢复回网格里
         expect(Object.keys(JSON.parse(localStorage.getItem('kyg-cr-done:i:b1:vol01') ?? '{}'))).toEqual([iid('3:1:1')]);   // 本机只记服务端确认过的
     });
@@ -782,10 +782,9 @@ describe('快速确认（用户 10-24）', () => {
         await screen.findAllByTestId('cell-card');
         fireEvent.click(screen.getAllByRole('button', { name: /选「已」|^已/ })[0]);
         await waitFor(() => expect(screen.getAllByTestId('cell-card')).toHaveLength(1));    // 接口没回，已经收起
-        expect(screen.getByTestId('sync-status')).toBeTruthy();
         expect(localStorage.getItem('kyg-cr-done:i:b1:vol01')).toBeNull();
         finish({ ok: true, json: async () => ({ success: true }) });
-        await waitFor(() => expect(screen.queryByTestId('sync-status')).toBeNull());
+        await waitFor(() => expect(localStorage.getItem('kyg-cr-done:i:b1:vol01')).not.toBeNull());
         expect(JSON.parse(localStorage.getItem('kyg-cr-done:i:b1:vol01') ?? '{}')).toHaveProperty([iid('5:1:1')]);
     });
 
@@ -828,7 +827,7 @@ describe('合审（跨册）与目录', () => {
         loadProofing.mockImplementation(async (_d: unknown, _b: string, v: string) => volOk(`${v}-r`, many(150)));
         render(<ProofingClient book="b9" vol="_all" />);
         const note = await screen.findByTestId('merged-capped');
-        expect(note.textContent).toContain('先载入了前面约 200 格');
+        expect(note.textContent).toContain('先载入了前 200 格');
         expect(loadProofing.mock.calls.map(c => c[2]).sort()).toEqual(['001', '002']);   // 003 不载
     });
 

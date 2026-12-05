@@ -1134,13 +1134,17 @@ export function itemFields(cell: { item?: string; itemVer?: number; u?: number }
     return { ...(cell.item ? { item: cell.item, ...(cell.itemVer ? { ver: cell.itemVer } : {}) } : {}), ...uField(cell.u) };
 }
 
-export async function submitReview(draft: ReviewDraft, aid: string, fetchImpl: typeof fetch = fetch, retryDelayMs = 1500): Promise<string | null> {
+export async function submitReview(draft: ReviewDraft, aid: string, fetchImpl: typeof fetch = fetch, retryDelayMs = 1500, timeoutMs?: number): Promise<string | null> {
+    // 给了 timeoutMs（网页端 3 秒）：单次请求超时即算失败，不重试，由界面右下角提示
     const once = async (): Promise<{ err: string | null; retry: boolean }> => {
+        const ctl = timeoutMs ? new AbortController() : null;
+        const timer = ctl ? setTimeout(() => ctl.abort(), timeoutMs) : null;
         try {
             const res = await fetchImpl(CELLREVIEW_API, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ ...draft, aid }),
+                ...(ctl ? { signal: ctl.signal } : {}),
             });
             let body: { success?: boolean; error?: string } | null = null;
             try { body = await res.json(); } catch { /* 非 JSON：按状态码给文案 */ }
@@ -1148,13 +1152,15 @@ export async function submitReview(draft: ReviewDraft, aid: string, fetchImpl: t
             if (res.status === 429) return { err: '提交太频繁，请稍后再试', retry: false };
             return { err: body?.error || `提交失败（${res.status}）`, retry: res.status >= 500 };
         } catch {
-            return { err: '网络出错，请稍后再试', retry: true };
+            return { err: ctl?.signal.aborted ? '超时（3 秒没回应）' : '网络出错，请稍后再试', retry: true };
+        } finally {
+            if (timer) clearTimeout(timer);
         }
     };
     // 服务端 5xx／断网最多再试两次（隔 1.5、3 秒，别立刻重打同一个 KV 键）：同格同人覆盖旧票，重发不会多出一票。
     // 10-26 实测存票偶发 KvStore Put 超时（net_exception_timeout），一次重试不够，放宽到两次
     let r = await once();
-    for (let i = 1; r.retry && i <= 2; i++) {
+    for (let i = 1; !timeoutMs && r.retry && i <= 2; i++) {
         await new Promise((resolve) => setTimeout(resolve, retryDelayMs * i));
         r = await once();
     }
