@@ -48,3 +48,39 @@ export function cpLabel(c: string): string {
 export function shownZi(c: string): string {
     return canShow(c) ? c : cpLabel(c);
 }
+
+// ---- 第 16 平面私用码（我们自己的字）：草稿区／正式区（GM4 PUA 流程，sheldon 11-30）----
+// 码位即身份：草稿区 U+10C000–10FFFD，正式区 U+100000–10BFFF。字体未加载前，显示「最近字＋虚框」。
+
+/** 第 16 平面私用码属于哪个区；不是我们的码返回 null（外来私用码仍走码位标签） */
+export function puaZone(c: string): 'draft' | 'formal' | null {
+    const o = c.codePointAt(0);
+    if (o === undefined || [...c].length !== 1) return null;
+    if (o >= 0x10c000 && o <= 0x10fffd) return 'draft';
+    if (o >= 0x100000 && o <= 0x10bfff) return 'formal';
+    return null;
+}
+
+export interface PuaShown {
+    zone: 'draft' | 'formal';
+    /** 框里显示什么：最近字（near_c）；没有就用 IDS（zi）；再没有就 □ */
+    text: string;
+    /** text 来源：near＝最近字，ids＝组字式，none＝什么都没有 */
+    from: 'near' | 'ids' | 'none';
+    /** 悬停说明 */
+    title: string;
+}
+
+/**
+ * 私用码字的显示：c 是第 16 平面私用码时，读 near（最近字，键名占位 near_c，GM4 12-05），缺则读 ids（zi 的 IDS），再缺显示 □。
+ * 不是我们的码返回 null。
+ */
+export function puaShown(c: string, near?: string, ids?: string): PuaShown | null {
+    const zone = puaZone(c);
+    if (!zone) return null;
+    const label = zone === 'draft' ? '草稿字' : '待加载字形的登记字';
+    const n = near && [...near].length === 1 ? near : '';
+    if (n) return { zone, text: n, from: 'near', title: `${label} ${cpLabel(c)}，暂以最近字「${n}」显示` };
+    if (ids) return { zone, text: ids, from: 'ids', title: `${label} ${cpLabel(c)}，组字式 ${ids}` };
+    return { zone, text: '□', from: 'none', title: `${label} ${cpLabel(c)}` };
+}
