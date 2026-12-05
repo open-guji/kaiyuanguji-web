@@ -165,6 +165,7 @@ test.describe('整理本', () => {
         await requireO(request);
         await page.goto(
             `${TARGET}/book-index?id=${O.id}&tab=collated&juan=${encodeURIComponent(O.sampleJuanFile)}`,
+            { waitUntil: 'domcontentloaded', timeout: 120_000 },   // CI 上 load 事件偶发超 60 秒（12-05 两次红，本地 6 秒）
         );
         // N5b（0.10.0 新阅读器）：「原文」视图改名「正文」
         const live = await fetchUiVersion(request);

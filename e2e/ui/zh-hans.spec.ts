@@ -23,7 +23,8 @@ const COLLECTION_ID = '8rlb6yi1ecqo'; // 欽定四庫全書·文淵閣本
  * 专名白名单：站上原样展示的外文或专名，不是漏转。
  * 默认表已含保护表、「切換為繁體」按钮与 Kanripo 的日文名「漢籍リポジトリ」；网站另有专名时加在这里。
  */
-const ALLOW: readonly string[] = [...TRADITIONAL_ALLOWLIST];
+// 「徵」作五音之一（宫商角徵羽）在简体里仍写「徵」（《四库总目》纬书提要里的「三徵音」），不是漏转
+const ALLOW: readonly string[] = [...TRADITIONAL_ALLOWLIST, '徵音'];
 
 interface Target { name: string; path: string; fullstackOnly?: boolean }
 
