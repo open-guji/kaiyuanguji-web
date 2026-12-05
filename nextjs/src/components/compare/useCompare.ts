@@ -16,6 +16,42 @@ const NO_DECORATIONS: ReadonlyMap<string, CellDecoration> = new Map();
 
 type RunTransport = Parameters<typeof runCompare>[0]['transport'];
 
+/**
+ * 同书另一个版本（如光盘本）作对照时，章文件名不一定和底本一样（殿本 default 两位 01…，光盘本 wyg-cd 三位 001…）。
+ * 包里 runCompare 的同书分支直接拿底本章名去取对照本，对不上就 404；这里按「章序号 n（没有就同标题）」换成对照本自己 index.json 里的 file。
+ * 对照本里本来就有这个文件名的原样放行。
+ */
+interface ChapterIdx { file: string; n?: number; title?: string }
+interface LooseTransport {
+    getChapter?: (id: string, key: string, chapter: string, opts?: unknown) => Promise<unknown>;
+    getTextIndex?: (id: string, key: string) => Promise<{ chapters?: unknown } | null | undefined>;
+}
+
+export function withSiblingChapterMap(transport: RunTransport, baseId: string, baseKey: string): RunTransport {
+    const t = transport as unknown as LooseTransport;
+    if (!t.getChapter || !t.getTextIndex) return transport;
+    const getChapter = t.getChapter.bind(t);
+    const getTextIndex = t.getTextIndex.bind(t);
+    return Object.create(transport as object, {
+        getChapter: {
+            value: async (id: string, key: string, chapter: string, opts?: unknown) => {
+                if (id !== baseId || key === baseKey) return getChapter(id, key, chapter, opts);
+                try {
+                    const [bi, ti] = await Promise.all([getTextIndex(id, baseKey), getTextIndex(id, key)]);
+                    const bc = bi?.chapters as ChapterIdx[] | undefined;
+                    const tc = ti?.chapters as ChapterIdx[] | undefined;
+                    if (Array.isArray(bc) && Array.isArray(tc) && !tc.some((c) => c.file === chapter)) {
+                        const at = bc.find((c) => c.file === chapter);
+                        const hit = at && (tc.find((c) => c.n !== undefined && c.n === at.n) ?? tc.find((c) => c.title && c.title === at.title));
+                        if (hit) return getChapter(id, key, hit.file, opts);
+                    }
+                } catch { /* 取目录失败就照旧取，由上层报错 */ }
+                return getChapter(id, key, chapter, opts);
+            },
+        },
+    }) as RunTransport;
+}
+
 /** 把 ?cmp= 写回地址栏（replaceState，不留历史），保留其余查询参数与 #；target 为 null 则删掉该参数 */
 export function writeCmp(target: CompareTarget | null): void {
     const url = new URL(window.location.href);
@@ -90,7 +126,7 @@ export function useCompare({ id, versionKey, chapter, transport, target, setTarg
         const mine = ++seq.current;
         setStatus('loading');
         setResult(null);
-        runCompare({ transport, base: { id, key: versionKey, chapter }, target, cells })
+        runCompare({ transport: withSiblingChapterMap(transport, id, versionKey), base: { id, key: versionKey, chapter }, target, cells })
             .then((r) => {
                 if (seq.current !== mine) return;
                 setResult({ items: r.items, segments: r.segments, cellsRef: cells });
