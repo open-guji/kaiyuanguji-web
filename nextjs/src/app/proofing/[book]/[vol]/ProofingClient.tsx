@@ -14,7 +14,7 @@ import { useSource } from '@/components/common/SourceContext';
 import { getJson } from '@/lib/text-file';
 import { loadFacsimile } from '@/lib/facsimile';
 import { commonsResolver, displayImageUrl } from '@/lib/commons-warp';
-import { canShow, cpLabel, shownZi } from '@/lib/zi-display';
+import { canShow, cpLabel, puaShown, shownZi } from '@/lib/zi-display';
 import {
     isPlaceholder, isSegDefect, reasonGroupKey, reasonGroupLabel, loadPendingDoc, contextAround, cropRect, getAid, loadProofing, pageColOf, positionIndex, preselect, readDone, resolvePage, alignFacsToCord,
     refOpLabel, resolveCrop, cutConflict, type PendingSent, type SentMark, shownCandidates, candSourceWord, hardPairChoices, ctxWorthShowing, isDianHint, submitReview, itemFields, whyLabels, writeDone, boxInCrop,
@@ -182,7 +182,18 @@ interface CellRowProps {
 const pct = (n: number) => `${Math.floor(n * 100)}%`;
 
 /** 一个字：本站字体显示不出来（私用区、Unicode 18 以后的新字等）就显示码位 U+XXXXX，悬停看原字（lib/zi-display） */
-function Zi({ c }: { c: string }) {
+function Zi({ c, near, ids }: { c: string; near?: string; ids?: string }) {
+    // 我们自己的第 16 平面私用码（草稿区／正式区）：最近字加虚框，草稿区加「草」小标（GM4 PUA 流程）
+    const pua = puaShown(c, near, ids);
+    if (pua) {
+        return (
+            <span data-testid="zi-pua" data-zone={pua.zone} title={pua.title}
+                style={{ position: 'relative', display: 'inline-block', border: '1px dashed #a8a29e', borderRadius: 2, padding: '0 1px', ...(pua.from === 'ids' ? { fontSize: '0.5em' } : {}) }}>
+                {pua.text}
+                {pua.zone === 'draft' && <sup aria-hidden style={{ position: 'absolute', right: -2, top: -4, fontSize: '0.4em', color: '#c2410c' }}>草</sup>}
+            </span>
+        );
+    }
     if (canShow(c)) return <>{c}</>;
     return <span data-testid="zi-cp" title={c} style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: '0.55em', letterSpacing: 0 }}>{cpLabel(c)}</span>;
 }
