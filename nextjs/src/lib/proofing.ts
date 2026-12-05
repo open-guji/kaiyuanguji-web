@@ -1216,10 +1216,10 @@ export const isAllVol = (vol: string): boolean => vol === ALL_VOL;
 export interface TocEntry { vol: string; title: string; n: number }
 
 /** 总表里这本书的各册（册号升序）。标题取 titles（章目录），没有就「册 <号>」 */
-/** 目录/审阅卡标题：三位册序号＋章名，如「014 紀事本末類（卷四十九）」；没有章名退回「册 014」 */
+/** 目录/审阅卡标题：册序号＋章名，如「014 紀事本末類（卷四十九）」；没有章名退回「册 014」 */
 export function volTitle(vol: string, title?: string): string {
     if (!title) return `册 ${vol}`;
-    return /^\d{3}$/.test(vol) ? `${vol} ${title}` : title;
+    return /^\d+$/.test(vol) ? `${vol} ${title}` : title;
 }
 
 export function buildToc(index: ProofIndex | null, book: string, titles?: ReadonlyMap<string, string>): TocEntry[] {

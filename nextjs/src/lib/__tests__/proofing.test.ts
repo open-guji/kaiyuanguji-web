@@ -634,10 +634,11 @@ describe('合审组合键与目录', () => {
         expect(rawA('9:7:17')).toBe('9:7:17');
         expect(pageColOf(mergedKey('005', '9:7:17'))).toEqual([9, 7]);
     });
-    it('volTitle 三位册号前缀＋章名', async () => {
+    it('volTitle 册号前缀＋章名（位数不限）', async () => {
         const { volTitle } = await import('../proofing');
         expect(volTitle('014', '紀事本末類（卷四十九）')).toBe('014 紀事本末類（卷四十九）');
         expect(volTitle('014')).toBe('册 014');
+        expect(volTitle('01', '地理類')).toBe('01 地理類');
         expect(volTitle('a1', '卷一')).toBe('卷一');
     });
     it('buildToc 按册号数字序，标题缺省「册 号」', async () => {
