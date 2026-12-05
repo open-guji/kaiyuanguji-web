@@ -357,3 +357,27 @@ describe('OPTIONS', () => {
         expect(res.headers.get('Access-Control-Allow-Methods')).toContain('POST');
     });
 });
+
+describe('补描述（kind=unk_desc，GM4 PUA 流程）', () => {
+    const ud = { ...base, kind: 'unk_desc', item: undefined, u: 12862 };
+    const udKeys = () => [...store.keys()].filter((k) => k.startsWith('ud:'));
+    it('unrec 带描述：不要 item，键 ud:<书>:<册>:<u>:<voter>，同人同格覆盖', async () => {
+        const r1 = await fn.onRequestPost(post({ ...ud, choice: 'unrec', unk: ' 左王右旦 ' }));
+        expect(r1.status).toBe(200);
+        expect(udKeys()).toHaveLength(1);
+        expect(udKeys()[0]).toMatch(/^ud:d59f2870u874:001:12862:[0-9a-f]{16}$/);
+        expect(JSON.parse(store.get(udKeys()[0])!)).toMatchObject({ kind: 'unk_desc', choice: 'unrec', unk: '左王右旦', u: 12862, a: '12:3:7' });
+        await fn.onRequestPost(post({ ...ud, choice: 'figure', alt: '印章' }));
+        expect(udKeys()).toHaveLength(1);
+        expect(JSON.parse(store.get(udKeys()[0])!)).toMatchObject({ choice: 'figure', alt: '印章' });
+        expect(crKeys()).toHaveLength(0);
+    });
+    it('damaged（阙文）可收；char／none 不收；缺 u 或 a 不收；带 item 不收', async () => {
+        expect((await fn.onRequestPost(post({ ...ud, choice: 'damaged' }))).status).toBe(200);
+        expect((await fn.onRequestPost(post({ ...ud, choice: 'char', char: '于' }))).status).toBe(400);
+        expect((await fn.onRequestPost(post({ ...ud, choice: 'none' }))).status).toBe(400);
+        expect((await fn.onRequestPost(post({ ...ud, u: undefined, choice: 'unrec' }))).status).toBe(400);
+        expect((await fn.onRequestPost(post({ ...ud, a: undefined, choice: 'unrec' }))).status).toBe(400);
+        expect((await fn.onRequestPost(post({ ...ud, item: itemFor('12:3:7'), choice: 'unrec' }))).status).toBe(400);
+    });
+});

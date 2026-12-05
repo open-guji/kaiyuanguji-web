@@ -36,7 +36,11 @@ export { optU, optUPair, U_MAX };
 
 export const CHOICES = ['char', 'none', 'unsure', 'cut', 'jiazhu', 'main', 'figure', 'unrec', 'damaged', 'ai_confirm_none', 'released_unsure'];
 // ai_confirm_none（AI 判无字、人点确认；collect 落 v=nochar_ack）与 released_unsure（放行错判给不出字；落 v=release_withdraw）：GM2 12-04，定稿前不上线写库
+// unk_desc（补描述，GM4 PUA 流程 12-05）：book-text 里已落成 □＋unk 的格（没有待审条目）补部件描述或改判；不带 item，要 a＋u；只收 unrec／figure／damaged（阙文）
+const UNK_DESC_CHOICES = ['unrec', 'figure', 'damaged'];
 const RELEASED_CHOICES = ['char', 'ai_confirm_none', 'released_unsure'];
+// 参校本二遍复核（kind=ref_review，GM2 12-04）：book＝照书文、ref＝照参校字、char＝另写一字、unclear＝看不清（放回待审）；不收 none
+const REF_CHOICES = ['book', 'ref', 'char', 'unclear'];
 // 选的字从哪儿点来（只用来量相似字有没有用，下游不据此落裁决）：候选、相似字、机器读字、自己写、确认预勾、特殊符号
 export const PICK_SRCS = ['cand', 'alt', 'machine', 'custom', 'preselect', 'symbol'];
 const PICK_RANK_MAX = 99;
@@ -93,7 +97,13 @@ export function validateReview(body) {
     if (ub.error) return { error: 'u_box 无效' };
     if (uv.value && ub.value && ub.value !== uv.value) return { error: 'u 与框不一致（冲突），未记录这张票', conflict: true };
   }
-  if (typeof choice !== 'string' || !CHOICES.includes(choice)) return { error: 'choice 无效' };
+  const refReview = body.kind === 'ref_review';
+  if (typeof choice !== 'string' || !(refReview ? REF_CHOICES : CHOICES).includes(choice)) return { error: 'choice 无效' };
+  if (refReview) {
+    if (!uv.value) return { error: '参校复核须带 u' };
+    if (typeof a !== 'string' || !RE_CELL.test(a)) return { error: '参校复核须带 a（格位坐标）' };
+    if (choice !== 'char' && body.char) return { error: '只有 choice=char 才带字' };
+  }
   // 放行错判登记（人审终局④，GM2/GM4 12-04）：已放行格没有待审条目，不带 item，改要 a＋u；只收 char／none／unsure
   const releasedWrong = body.kind === 'released_wrong';
   if (releasedWrong) {
@@ -102,12 +112,21 @@ export function validateReview(body) {
     if (typeof a !== 'string' || !RE_CELL.test(a)) return { error: '放行错判须带 a（格位坐标）' };
     if (choice !== 'char' && body.char) return { error: 'unsure 不带字' };
   }
+  const unkDesc = body.kind === 'unk_desc';
+  if (unkDesc) {
+    if (releasedWrong) return { error: 'kind 冲突' };
+    if (!UNK_DESC_CHOICES.includes(choice)) return { error: '补描述只收 unrec／figure／damaged' };
+    if (!uv.value) return { error: '补描述须带 u' };
+    if (typeof a !== 'string' || !RE_CELL.test(a)) return { error: '补描述须带 a（格位坐标）' };
+  }
+  if (body.kind !== undefined && body.kind !== null && body.kind !== '' && !releasedWrong && !refReview && !unkDesc) return { error: 'kind 无效' };
   if (typeof body.aid !== 'string' || !RE_AID.test(body.aid)) return { error: 'aid 无效' };
   // 条目 id（必填）与版本：每格独立，票按条目记，没有批号
   const itemF = {};
+  const noItem = releasedWrong || refReview || unkDesc;
   if (!releasedWrong && choice === 'released_unsure') return { error: 'released_unsure 只用于放行错判' };
-  if (releasedWrong) {
-    if (body.item !== undefined && body.item !== null && body.item !== '') return { error: '放行错判不带 item' };
+  if (noItem) {
+    if (body.item !== undefined && body.item !== null && body.item !== '') return { error: '放行错判、参校复核、补描述不带 item' };
   } else if (typeof body.item !== 'string' || !RE_ITEM.test(body.item)) return { error: 'item（待审条目 id）必填，请刷新页面后再提交' };
   else itemF.item = body.item;
   if (body.ver !== undefined && body.ver !== null) {
@@ -169,7 +188,23 @@ export function validateReview(body) {
       pick.cands_by = body.cands_by;
     }
   }
-  return { value: { book, vol: normalizeVol(vol), ...(a ? { a } : {}), ...(uv.value ? { u: uv.value } : {}), ...(releasedWrong ? { kind: 'released_wrong', ...(char ? { chosen_char: char } : {}) } : {}), ...itemF, choice, ...(char ? { char } : {}), ...(alt ? { alt } : {}), ...(unk ? { unk } : {}), note, shown, ...pick, aid: body.aid } };
+  // 参校复核的出卡信息：复核集 set、参校本名 ref、书文现字 book_c、参校字 ref_c（只作记录，原码位，不做异体／简繁折叠）
+  const refF = {};
+  if (refReview) {
+    for (const k of ['set', 'ref']) {
+      const v = body[k];
+      if (v === undefined || v === null || v === '') continue;
+      if (typeof v !== 'string' || [...v].length > 40 || /[\u0000-\u001f\u007f]/.test(v)) return { error: `${k} 无效` };
+      refF[k] = v;
+    }
+    for (const k of ['book_c', 'ref_c']) {
+      const v = body[k];
+      if (v === undefined || v === null || v === '') continue;
+      if (!isSingleChar(v)) return { error: `${k} 须恰好一个字` };
+      refF[k] = v;
+    }
+  }
+  return { value: { book, vol: normalizeVol(vol), ...(a ? { a } : {}), ...(uv.value ? { u: uv.value } : {}), ...(unkDesc ? { kind: 'unk_desc' } : {}), ...(releasedWrong ? { kind: 'released_wrong', ...(char ? { chosen_char: char } : {}) } : {}), ...(refReview ? { kind: 'ref_review', ...refF, ...(char ? { chosen_char: char } : {}) } : {}), ...itemF, choice, ...(char ? { char } : {}), ...(alt ? { alt } : {}), ...(unk ? { unk } : {}), note, shown, ...pick, aid: body.aid } };
 }
 
 /** 按 IP 的固定窗口限速；max／prefix 缺省是精校的口径，charfix 传自己的（互不占名额） */
@@ -234,6 +269,8 @@ async function ipHash(context, ip) {
 
 /** 票的 KV 键：按条目 `cr:i:<书>:<条目>:<投票人>`。没有批号 */
 export function voteKey(v, voter) {
+  if (v.kind === 'ref_review') return `rf:${v.book}:${normalizeVol(v.vol)}:${v.u}:${voter}`;
+  if (v.kind === 'unk_desc') return `ud:${v.book}:${normalizeVol(v.vol)}:${v.u}:${voter}`;
   if (v.kind === 'released_wrong') return `rw:${v.book}:${normalizeVol(v.vol)}:${v.u}:${voter}`;
   return `cr:i:${v.book}:${v.item}:${voter}`;
 }
@@ -261,7 +298,7 @@ export async function onRequestPost(context) {
     const iph = ip ? await ipHash(context, ip) : '';
     const record = { v: 1, ...rest, voter, ...(iph ? { iph } : {}), ts: Date.now() };
     // D1 是真源：写不成回 500，读者端会排队重试（同键同值幂等）
-    await writeInboxStrict(context, rest.kind === 'released_wrong' ? 'released_wrong' : 'cellreview', key, record, record.ts);
+    await writeInboxStrict(context, rest.kind === 'released_wrong' || rest.kind === 'ref_review' ? rest.kind : 'cellreview', key, record, record.ts);
     return json(headers, 200, { success: true });
   } catch (e) {
     console.error('Cellreview POST error:', e);

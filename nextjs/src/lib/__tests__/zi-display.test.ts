@@ -43,3 +43,20 @@ describe('zi-display', () => {
         expect(cpLabel('之')).toBe('U+4E4B');
     });
 });
+
+import { puaShown, puaZone } from '../zi-display';
+describe('第 16 平面私用码显示', () => {
+    it('分区', () => {
+        expect(puaZone(String.fromCodePoint(0x10c000))).toBe('draft');
+        expect(puaZone(String.fromCodePoint(0x10bfff))).toBe('formal');
+        expect(puaZone(String.fromCodePoint(0xe7b8))).toBeNull();
+        expect(puaZone('王')).toBeNull();
+    });
+    it('最近字 → IDS → □', () => {
+        const c = String.fromCodePoint(0x10c001);
+        expect(puaShown(c, '珥', '⿰王耳')?.text).toBe('珥');
+        expect(puaShown(c, undefined, '⿰王旦')).toMatchObject({ text: '⿰王旦', from: 'ids' });
+        expect(puaShown(c)).toMatchObject({ text: '□', from: 'none', zone: 'draft' });
+        expect(puaShown('王')).toBeNull();
+    });
+});

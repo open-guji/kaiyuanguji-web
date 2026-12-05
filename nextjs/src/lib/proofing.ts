@@ -1104,7 +1104,7 @@ export interface ReviewDraft {
     a: string;
     /** 待审条目 id 与版本（端点按条目记票，没有批号；缺 item 端点会拒） */
     /** 放行错判登记（已放行格没有条目，不带 item，要 a＋u；服务端把 note 写成 released_wrong） */
-    kind?: 'released_wrong';
+    kind?: 'released_wrong' | 'unk_desc';
     item?: string;
     ver?: number;
     /** 字格永久编号（单上有就带；键不变，只进值） */
