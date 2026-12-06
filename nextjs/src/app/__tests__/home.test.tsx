@@ -31,7 +31,7 @@ describe('首页（N1）', () => {
     it('手机端规划中的卡默认收起，点「展开」再出来（overview#325）', async () => {
         render(await HomePage());
         const list = document.getElementById('home-features')!;
-        const more = screen.getByRole('button', { name: /还有 4 项规划中/ });
+        const more = screen.getByRole('button', { name: /还有 3 项规划中/ });
         expect(list).toHaveAttribute('data-collapsed');
         expect(more).toHaveAttribute('aria-expanded', 'false');
         expect(more).toHaveAttribute('aria-controls', 'home-features');
@@ -62,15 +62,15 @@ describe('首页（N1）', () => {
         expect(HOME_FEATURES.map((f) => t(f.titleKey))).toEqual([
             '古籍元数据',
             '资源收集',
-            '图文对读',
+            '文本化',
             '全文检索',
             '协同校对',
             '古籍专用模型',
         ]);
-        expect(HOME_FEATURES.filter((f) => f.live).map((f) => t(f.titleKey))).toEqual(['古籍元数据', '资源收集']);
+        expect(HOME_FEATURES.filter((f) => f.live).map((f) => t(f.titleKey))).toEqual(['古籍元数据', '资源收集', '文本化']);
         render(await HomePage());
-        expect(screen.getAllByText('已上线')).toHaveLength(2);
-        expect(screen.getAllByText('规划中')).toHaveLength(HOME_FEATURES.length - 2);
+        expect(screen.getAllByText('已上线')).toHaveLength(3);
+        expect(screen.getAllByText('规划中')).toHaveLength(HOME_FEATURES.length - 3);
         // 「资源收集」的说明：收集网上的文字资源和影印资源
         expect(t(HOME_FEATURES[1].textKey)).toMatch(/文字资源和影印资源/);
     });
@@ -133,13 +133,20 @@ describe('首页（N1）', () => {
     it('v3：已上线的卡片带入口、规划中的没有；许可徽标在两栏标题前；不出「看一个例子」', async () => {
         render(await HomePage());
         const live = document.querySelectorAll('.home-feature.is-live');
-        expect(live).toHaveLength(2);
-        expect(document.querySelectorAll('.home-feature:not(.is-live)')).toHaveLength(HOME_FEATURES.length - 2);
+        expect(live).toHaveLength(3);
+        expect(document.querySelectorAll('.home-feature:not(.is-live)')).toHaveLength(HOME_FEATURES.length - 3);
         expect(within(live[0] as HTMLElement).getByRole('link', { name: /进入古籍总目/ }).getAttribute('href')).toBe('/catalog');
         expect(document.querySelectorAll('.home-feature:not(.is-live) a')).toHaveLength(0);
         expect(screen.getByLabelText('许可：CC BY-SA 4.0').textContent).toBe('CC BY-SA 4.0');
         expect(screen.getByLabelText('许可：Apache-2.0').textContent).toBe('Apache-2.0');
         expect(screen.getByRole('search')).toBeInTheDocument();
+    });
+
+    it('进度数字：stats.json 有的项显示折算值，没有的项不显示', async () => {
+        (getCurrentJsonServer as jest.Mock).mockResolvedValueOnce({ work: 911812, work_by_subtype: { book: 259023, poem: 424860 }, book: 428776, entity: 177362 });
+        render(await HomePage());
+        const stats = Array.from(document.querySelectorAll('.home-feature-stats')).map((e) => e.textContent);
+        expect(stats).toEqual(['25.9 万 部作品42.9 万 个版本17.7 万 个实体', '7 个版本554 万 字']);
     });
 
     it('收录数：读 stats.json 的 work+book 向下取整到万；读不到回退 85 万', async () => {

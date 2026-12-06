@@ -48,7 +48,7 @@ test.describe('首页', () => {
     test('「我们在做的事」六项标题；「一起把古籍做成开放数据」已删；页脚是黑底、没有开放协议一栏', async ({ page }) => {
         await page.goto(TARGET);
         await expect(page.locator('.home-feature h3')).toHaveText([
-            /^古籍元数据/, /^资源收集/, /^图文对读/, /^全文检索/, /^协同校对/, /^古籍专用模型/,
+            /^古籍元数据/, /^资源收集/, /^文本化/, /^全文检索/, /^协同校对/, /^古籍专用模型/,
         ]);
         await expect(page.getByText('一起把古籍做成开放数据')).toHaveCount(0);
         const footer = page.getByRole('contentinfo');
