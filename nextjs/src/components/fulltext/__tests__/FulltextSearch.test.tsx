@@ -41,6 +41,10 @@ describe('地址与片段', () => {
         expect(searchHref('學而', 'plain')).toBe('/search?q=%E5%AD%B8%E8%80%8C');
         expect(searchHref('學而', 'exact', 'abc12345')).toBe('/search?q=%E5%AD%B8%E8%80%8C&mode=exact&book=abc12345');
     });
+    it('引擎已转义的 &lt; &gt; 只转一次（不显示成 &amp;lt;）', () => {
+        expect(safeSnippetHtml('春秋&gt;<mark>天下</mark>&lt;禮&amp;')).toBe('春秋&gt;<mark>天下</mark>&lt;禮&amp;');
+        expect(safeSnippetHtml('&lt;script&gt;x&lt;/script&gt;')).toBe('&lt;script&gt;x&lt;/script&gt;');
+    });
     it('片段只放行 <mark>；组字式换成 span；换行压成空格', () => {
         const h = safeSnippetHtml('<img src=x onerror=1><mark>學</mark>\n\n:zi[亻爾]曰', 'z');
         expect(h).toBe('&lt;img src=x onerror=1&gt;<mark>學</mark> <span class="z" title="組字">亻爾</span>曰');
