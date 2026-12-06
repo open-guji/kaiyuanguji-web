@@ -66,6 +66,8 @@ export const charfix = defineMessages({
     },
     edit: {
         button: '編輯正文',
+        buttonTitle: '在正文裡直接改錯字、補標點，改完提交給整理組核對',
+        active: '編輯中',
         title: '編輯本冊正文',
         hint: '直接在下面改：增刪字、改錯字、加改標點都可以，回車另起一段；〔〕裡是雙行小注。顯示的是底本原字，不轉繁簡。',
         noVersion: '本章缺文本版本，暫不能編輯',
@@ -76,6 +78,7 @@ export const charfix = defineMessages({
         review: '檢查改動',
         reviewTitle: '檢查改動',
         inline: '正在編輯正文：直接在正文裡改，改完點「檢查改動」。',
+        inlineHint: '正在編輯：直接在下面的正文裡增刪字、改錯字、加改標點，回車另起一段；〔〕裡是雙行小注。顯示的是底本原字，不轉繁簡。改完點右上「檢查改動」。',
         dirty: '已改 {n} 段',
         back: '繼續修改',
         none: '還沒有改動。',
@@ -201,6 +204,8 @@ export const charfix = defineMessages({
     },
     edit: {
         button: '编辑正文',
+        buttonTitle: '在正文里直接改错字、补标点，改完提交给整理组核对',
+        active: '编辑中',
         title: '编辑本册正文',
         hint: '直接在下面改：增删字、改错字、加改标点都可以，回车另起一段；〔〕里是双行小注。显示的是底本原字，不转繁简。',
         noVersion: '本章缺文本版本，暂不能编辑',
@@ -211,6 +216,7 @@ export const charfix = defineMessages({
         review: '检查改动',
         reviewTitle: '检查改动',
         inline: '正在编辑正文：直接在正文里改，改完点「检查改动」。',
+        inlineHint: '正在编辑：直接在下面的正文里增删字、改错字、加改标点，回车另起一段；〔〕里是双行小注。显示的是底本原字，不转繁简。改完点右上「检查改动」。',
         dirty: '已改 {n} 段',
         back: '继续修改',
         none: '还没有改动。',

@@ -9,6 +9,9 @@ export function fakeApi(o: {
     ctx?: Partial<ReaderChapterCtx>;
     rects?: Record<string, DOMRect | null>;
     locate?: ReaderApi['locate'];
+    /** 本条目各版本（book-index-ui 0.66.19 起的 api.versions） */
+    versions?: { key: string; label: string; primary: boolean }[];
+    setVersion?: (key: string) => void;
 }) {
     const calls = { refresh: [] as Array<string | undefined>, scrollTo: [] as Array<[string, unknown]> };
     const cells = (o.cells ?? []).map((c, i) => ({ page: 1, col: 1 + i, ...c }));
@@ -28,7 +31,9 @@ export function fakeApi(o: {
         setPref: () => {},
         t: (k: string) => k,
         convert: (s: string) => s,
-    } as ReaderApi;
+        versions: o.versions ?? [],
+        setVersion: o.setVersion ?? (() => {}),
+    } as unknown as ReaderApi;
     return { api, calls };
 }
 

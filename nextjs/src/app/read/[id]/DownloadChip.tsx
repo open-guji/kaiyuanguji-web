@@ -40,7 +40,7 @@ export const GLYPH_NOTE: Record<ExportGlyph, string> = {
 export const GLYPHS: ExportGlyph[] = ['original', 'traditional', 'simplified'];
 export const HINT = '古籍 Markdown（guji-format），文件開頭記書名與各項版本號；生僻字需裝相應字庫才顯示。';
 
-export default function DownloadChip({ target, storage }: { target: DownloadTarget; storage: object }) {
+export default function DownloadChip({ target, storage, variant = 'chip' }: { target: DownloadTarget; storage: object; variant?: 'chip' | 'tool' }) {
     const { convert } = useConvert();
     const formats = availableFormats(target.chapter);
     const btn = useRef<HTMLButtonElement>(null);
@@ -119,6 +119,21 @@ export default function DownloadChip({ target, storage }: { target: DownloadTarg
 
     return (
         <>
+            {variant === 'tool' ? (
+                <button
+                    ref={btn}
+                    type="button"
+                    className="bim-rd-t"
+                    data-testid="download-chip"
+                    aria-expanded={open}
+                    aria-haspopup="dialog"
+                    title={convert('下載本冊（古籍 Markdown）')}
+                    onClick={() => setOpen((o) => !o)}
+                >
+                    <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8m0 0-3-3m3 3 3-3M3 12.5v1h10v-1" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                    {convert('下載')}
+                </button>
+            ) : (
             <button
                 ref={btn}
                 type="button"
@@ -134,6 +149,7 @@ export default function DownloadChip({ target, storage }: { target: DownloadTarg
             >
                 {convert('下載本冊')}
             </button>
+            )}
             {open && pos && createPortal(
                 <span
                     role="dialog"
