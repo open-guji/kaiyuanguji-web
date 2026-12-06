@@ -33,13 +33,17 @@ const HOME_EXAMPLES: { labelKey: SiteMessageKey; href: string }[] = [
 // 回退到下面的默认值 85（A11 11-15 搜索库计数 works+books=851,652）。
 const HOME_COUNT_FALLBACK_WAN = 85;
 
-type HomeStatsJson = Partial<Record<HomeStatField, number>>;
+type HomeStatsJson = Partial<Record<HomeStatField, number>> & { work_by_subtype?: { book?: number } };
+
+// 「文本化」只数 is_original 的自做书（只有几部），stats.json 里没有这口径，用 ops/home_text_stats.py 生成的快照
+import textStats from '@/data/home-text-stats.json';
 
 async function homeStats(): Promise<HomeStatsJson> {
   try {
-    return (await getCurrentJsonServer<HomeStatsJson>('stats.json')) ?? {};
+    const s = (await getCurrentJsonServer<HomeStatsJson>('stats.json')) ?? {};
+    return { ...s, ...textStats };
   } catch {
-    return {};
+    return { ...textStats };
   }
 }
 
@@ -86,7 +90,7 @@ export default async function HomePage() {
           <h2 id="home-features-title"><T k="home.featuresTitle" /></h2>
           <span className="home-meta"><T k="home.featuresMeta" /></span>
         </div>
-        <HomeFeatures stats={stats} />
+        <HomeFeatures stats={{ ...stats, work: stats.work_by_subtype?.book }} />
       </section>
 
       <HomeOpen />

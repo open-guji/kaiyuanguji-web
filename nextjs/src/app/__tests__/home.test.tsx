@@ -143,10 +143,10 @@ describe('首页（N1）', () => {
     });
 
     it('进度数字：stats.json 有的项显示折算值，没有的项不显示', async () => {
-        (getCurrentJsonServer as jest.Mock).mockResolvedValueOnce({ work: 911812, book: 428776, entity: 177362, text_book: 120, text_char: 123456789 });
+        (getCurrentJsonServer as jest.Mock).mockResolvedValueOnce({ work: 911812, work_by_subtype: { book: 259023, poem: 424860 }, book: 428776, entity: 177362 });
         render(await HomePage());
         const stats = Array.from(document.querySelectorAll('.home-feature-stats')).map((e) => e.textContent);
-        expect(stats).toEqual(['91.2 万 部作品42.9 万 个版本17.7 万 个实体', '120 个版本1.23 亿 字']);
+        expect(stats).toEqual(['25.9 万 部作品42.9 万 个版本17.7 万 个实体', '7 个版本554 万 字']);
     });
 
     it('收录数：读 stats.json 的 work+book 向下取整到万；读不到回退 85 万', async () => {
