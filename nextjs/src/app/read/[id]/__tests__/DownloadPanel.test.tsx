@@ -12,6 +12,17 @@ jest.mock('@/lib/export/download', () => ({
     saveText: (...a: unknown[]) => saveText(...a),
 }));
 
+const buildWholeBook = jest.fn(async (_req: unknown, _s: unknown, o: { onProgress?: (p: { done: number; total: number }) => void }) => {
+    o.onProgress?.({ done: 1, total: 2 });
+    return { filename: 'all.zip', blob: new Blob(['z']), count: 2, skipped: [] };
+});
+const saveBlob = jest.fn();
+jest.mock('@/lib/export/download-all', () => ({
+    ...jest.requireActual('@/lib/export/download-all'),
+    buildWholeBook: (...a: unknown[]) => (buildWholeBook as (...x: unknown[]) => unknown)(...a),
+    saveBlob: (...a: unknown[]) => saveBlob(...a),
+}));
+
 import DownloadPanel from '../DownloadPanel';
 
 const target = {
@@ -37,6 +48,30 @@ describe('DownloadPanel', () => {
         expect((screen.getByTestId('download-links') as HTMLInputElement).disabled).toBe(true);
         fireEvent.click(screen.getByTestId('download-fmt-entity'));
         expect((screen.getByTestId('download-links') as HTMLInputElement).disabled).toBe(false);
+    });
+
+    it('全書：版本目录有多册时出「範圍」，选全書按所选格式逐册打 zip 存下', async () => {
+        const ch = (f: string) => ({ file: f, char_file: `${f}.char.json`, punct_file: `${f}.punct.json` });
+        const storage = { getTextIndex: jest.fn(async () => ({ chapters: [ch('001'), ch('002'), { file: '003' }] })) };
+        render(<DownloadPanel target={target} storage={storage} />);
+        const book = await screen.findByTestId('download-scope-book');
+        expect(book.closest('label')!.textContent).toContain('全書（2 冊）');
+        expect(screen.getByTestId('download-go').textContent).toBe('下載本冊 .md');
+        fireEvent.click(book);
+        expect(screen.getByTestId('download-go').textContent).toBe('下載全書 .zip（2 冊）');
+        fireEvent.click(screen.getByTestId('download-go'));
+        await waitFor(() => expect(saveBlob).toHaveBeenCalledWith('all.zip', expect.any(Blob)));
+        const req = (buildWholeBook.mock.calls[0] as unknown[])[0] as { chapters: { file: string }[]; format: string };
+        expect(req.chapters.map((c) => c.file)).toEqual(['001', '002']);
+        expect(req.format).toBe('punct');
+        expect(saveText).not.toHaveBeenCalled();
+        expect(screen.getByTestId('download-go').textContent).toContain('已下載 2 冊');
+    });
+
+    it('只有一册（或取不到目录）：不出「範圍」', async () => {
+        render(<DownloadPanel target={target} storage={{ getTextIndex: async () => ({ chapters: [target.chapter] }) }} />);
+        await waitFor(() => expect(screen.queryByTestId('download-scope-book')).toBeNull());
+        expect(screen.getByTestId('download-go').textContent).toBe('下載 .md');
     });
 
     it('章条目没声明任何可导出层时整块不出', () => {
