@@ -6,8 +6,9 @@
  * 盯的几件事：
  *  1) 开关：开关文件（COS JSON）isolate 缓存、读失败沿用上次、从没读到当关；FULLTEXT_ENABLED=0 硬关；没配源站当关；
  *     关时搜索 503 disabled、no-store、不打上游；op=status 短缓存
- *  2) 白名单与校验：不合法 400 不打上游；只转发白名单参数；q 截到 61 码点
- *  3) 上游：带 X-FT-Token；4xx/5xx JSON 透传；401/403/404 与网络错 → 503 upstream；超时 → 504 timeout；响应不带源站与令牌
+ *  2) 白名单与校验：不合法 400 不打上游；只转发白名单参数（上游是 Manticore 服务的 /v1/search、/v1/fetch）；q 截到 65 码点
+ *  3) 上游：带 X-FT-Token；4xx/5xx 的 { error:{code,message} } 摊平透传；401/403/404 与网络错 → 503 upstream；超时 → 504 timeout；响应不带源站与令牌
+ *  6) 书名：读 titles.json 给 group 补 title／byline，读不到照样出结果
  *  4) 限流 30/分（按 request.eo.clientIp）→ 429 rate_limited
  *  5) 缓存：同一查询第二次 HIT、不打上游；浏览器 max-age=60
  */
@@ -32,11 +33,20 @@ let switchCalls: number;
 let upstreamCalls: { url: string; headers: Record<string, string> }[];
 let upstreamImpl: (url: string) => Promise<Response>;
 
-const SAMPLE = { q: '學而', mode: 'fuzzy', normalized: '学而', truncated: false, total_hits: 1, groups: [] };
+const SAMPLE = { query: { q: '學而', mode: 'plain', normalized: '学而', truncated: false }, total: { passages: 1, books: 1, capped: false }, groups: [{ book_id: 'd59df01avcw0', hit_count: 1, hits: [] }], next_cursor: null };
+let titlesSeq = 0;
+let TITLES_URL = '';
+let titlesBody: unknown;
+let titlesCalls: number;
 const ok = (obj: unknown = SAMPLE) => new Response(JSON.stringify(obj), { status: 200, headers: { 'Content-Type': 'application/json' } });
 
 function install() {
   g.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+    if (url === TITLES_URL) {
+      titlesCalls++;
+      if (titlesBody === null) return new Response('nope', { status: 404 });
+      return new Response(JSON.stringify(titlesBody), { status: 200 });
+    }
     if (url === switchUrl) {
       switchCalls++;
       if (switchStatus === -1) throw new TypeError('network');
@@ -55,7 +65,11 @@ let ipSeq = 0;
 let ip: string;
 beforeEach(() => {
   switchUrl = newSwitchUrl();
-  env = { FULLTEXT_ORIGIN: ORIGIN, FULLTEXT_TOKEN: TOKEN, FULLTEXT_SWITCH_URL: switchUrl };
+  env = { FULLTEXT_ORIGIN: ORIGIN, FULLTEXT_TOKEN: TOKEN, FULLTEXT_SWITCH_URL: switchUrl, FULLTEXT_TITLES_URL: TITLES_URL };
+  titlesBody = {};
+  titlesCalls = 0;
+  TITLES_URL = `https://data.example.com/current/read/titles-${++titlesSeq}.json`;
+  env.FULLTEXT_TITLES_URL = TITLES_URL;
   switchBody = { enabled: true, reason: '', updatedAt: '2026-10-19T10:00:00-07:00', by: 'x' };
   switchStatus = 200;
   switchCalls = 0;
@@ -181,10 +195,14 @@ describe('白名单与校验', () => {
     ['q=a&limit=0', 'limit 下限'],
     ['q=a&limit=51', 'limit 上限'],
     ['q=a&limit=1.5', 'limit 非整数'],
-    ['q=a&offset=-1', 'offset 下限'],
-    ['q=a&offset=10001', 'offset 上限'],
+    ['q=a&mode=fuzzy2', 'mode 拼错'],
     ['q=a&per_book=21', 'per_book 上限'],
-    ['q=a&entry=../x', 'entry 非字母数字'],
+    ['q=a&books=../x', 'books 非法'],
+    ['q=a&books=' + Array.from({ length: 21 }, (_, i) => `abcdefgh${String(i).padStart(2, '0')}`).join(','), 'books 超过 20 个'],
+    ['q=a&cursor=%3Cscript%3E', 'cursor 非法字符'],
+    ['op=fetch&id=x', 'fetch 的 id 非法'],
+    ['op=fetch&id=guji%3Aabc&context=4', 'fetch 的 context 上限'],
+    ['op=list&id=x', '不认识的 op'],
   ])('%s（%s）→ 400 bad_query，不打上游', async (qs) => {
     const res = await get(qs);
     expect(res.status).toBe(400);
@@ -194,13 +212,13 @@ describe('白名单与校验', () => {
 
   test('只转发白名单参数（补默认值），带 X-FT-Token', async () => {
     const q = uq();
-    const res = await search(q, '&mode=exact&limit=20&offset=40&per_book=5&entry=d59df01avcw0&evil=1&token=x');
+    const res = await search(q, '&mode=exact&limit=20&per_book=5&books=d59df01bxyz1,d59df01avcw0&cursor=eyJ2IjoxfQ&evil=1&token=x');
     expect(res.status).toBe(200);
     expect(upstreamCalls).toHaveLength(1);
     const u = new URL(upstreamCalls[0].url);
-    expect(u.origin + u.pathname).toBe(`${ORIGIN}/api/fulltext`);
+    expect(u.origin + u.pathname).toBe(`${ORIGIN}/v1/search`);
     expect(Object.fromEntries(u.searchParams)).toEqual({
-      q, mode: 'exact', group: 'book', limit: '20', offset: '40', per_book: '5', entry: 'd59df01avcw0',
+      q, mode: 'exact', group: 'book', limit: '20', per_book: '5', books: 'd59df01avcw0,d59df01bxyz1', cursor: 'eyJ2IjoxfQ',
     });
     expect(upstreamCalls[0].headers['X-FT-Token']).toBe(TOKEN);
   });
@@ -211,11 +229,24 @@ describe('白名单与校验', () => {
     expect(new URL(upstreamCalls[0].url).searchParams.get('mode')).toBe('near');
   });
 
-  test('q 截到 61 个码点（含扩展区字），超长判定交给上游', async () => {
+  test('旧值 mode=fuzzy 当 plain', async () => {
+    await search(uq(), '&mode=fuzzy');
+    expect(new URL(upstreamCalls[0].url).searchParams.get('mode')).toBe('plain');
+  });
+
+  test('op=fetch 转到 /v1/fetch', async () => {
+    const res = await get(`op=fetch&id=${encodeURIComponent('guji:d59df01avcw0.default:001.0')}&context=1`);
+    expect(res.status).toBe(200);
+    const u = new URL(upstreamCalls[0].url);
+    expect(u.pathname).toBe('/v1/fetch');
+    expect(Object.fromEntries(u.searchParams)).toEqual({ id: 'guji:d59df01avcw0.default:001.0', context: '1' });
+  });
+
+  test('q 截到 65 个码点（含扩展区字），超长判定交给上游', async () => {
     const long = '𠀀'.repeat(30) + '學'.repeat(50) + uq();
     await search(long);
     const sent = new URL(upstreamCalls[0].url).searchParams.get('q')!;
-    expect(Array.from(sent)).toHaveLength(61);
+    expect(Array.from(sent)).toHaveLength(65);
     expect(sent.startsWith('𠀀'.repeat(30))).toBe(true);
   });
 });
@@ -253,9 +284,9 @@ describe('上游', () => {
 
       // 别的 isolate 写进边缘缓存的条目（本 isolate 内存里没有）
       const q2 = uq();
-      const key = new URLSearchParams({ q: q2, mode: 'fuzzy', group: 'book', limit: '10', offset: '0', per_book: '3' }).toString();
-      const cached = { ...SAMPLE, q: q2 };
-      store.set(`https://fulltext-cache.invalid/v1?${key}`, JSON.stringify({ t: Date.now(), body: JSON.stringify(cached) }));
+      const key = '/v1/search|' + new URLSearchParams({ q: q2, mode: 'plain', group: 'book', limit: '10', per_book: '3' }).toString();
+      const cached = { ...SAMPLE, query: { ...SAMPLE.query, q: q2 } };
+      store.set(`https://fulltext-cache.invalid/v2?${encodeURIComponent(key)}`, JSON.stringify({ t: Date.now(), body: JSON.stringify(cached) }));
       const res = await search(q2);
       expect(res.headers.get('X-Fulltext-Cache')).toBe('HIT');
       expect(await body(res)).toEqual(cached);
@@ -265,18 +296,25 @@ describe('上游', () => {
     }
   });
 
-  test('上游 4xx/5xx 带 JSON：原样透传状态码与 JSON，不缓存，Retry-After 透传', async () => {
-    upstreamImpl = async () => new Response(JSON.stringify({ error: 'busy' }), { status: 503, headers: { 'Retry-After': '3' } });
+  test('上游 4xx/5xx 带 JSON：状态码透传、错误摊平成 { error: code, message }，不缓存，Retry-After 透传', async () => {
+    upstreamImpl = async () => new Response(JSON.stringify({ error: { code: 'busy', message: '排队已满' } }), { status: 503, headers: { 'Retry-After': '3' } });
     const q = uq();
     const res = await search(q);
     expect(res.status).toBe(503);
-    expect(await body(res)).toEqual({ error: 'busy' });
+    expect(await body(res)).toEqual({ error: 'busy', message: '排队已满' });
     expect(res.headers.get('Cache-Control')).toBe('no-store');
     expect(res.headers.get('Retry-After')).toBe('3');
     upstreamImpl = async () => new Response(JSON.stringify({ error: 'bad_query', message: 'x' }), { status: 400 });
     const r2 = await search(q);
     expect(r2.status).toBe(400);
     expect(upstreamCalls).toHaveLength(2);
+  });
+
+  test('fetch 的 404 not_found 是正常结果，照样透传', async () => {
+    upstreamImpl = async () => new Response(JSON.stringify({ error: { code: 'not_found', message: '没有这一段' } }), { status: 404 });
+    const res = await get(`op=fetch&id=${encodeURIComponent('guji:d59df01avcw0.default:999.0')}`);
+    expect(res.status).toBe(404);
+    expect((await body(res)).error).toBe('not_found');
   });
 
   test.each([401, 403, 404])('上游 %d（令牌／地址配错）→ 503 upstream', async (st) => {
@@ -316,6 +354,25 @@ describe('上游', () => {
     upstreamImpl = async () => new Response('<html>', { status: 200 });
     const res = await search();
     expect(res.status).toBe(503);
+  });
+});
+
+describe('书名', () => {
+  test('group 补 title／byline；没有的书不补；titles.json 读一次后缓存', async () => {
+    titlesBody = { d59df01avcw0: ['論語集解', '〔魏〕何晏 集解'] };
+    upstreamImpl = async () => ok({ ...SAMPLE, groups: [{ book_id: 'd59df01avcw0', hit_count: 1, hits: [] }, { book_id: 'zzzzzzzz0000', hit_count: 1, hits: [] }] });
+    const res = await search(uq());
+    const b = await body(res);
+    expect(b.groups[0]).toMatchObject({ title: '論語集解', byline: '〔魏〕何晏 集解' });
+    expect(b.groups[1].title).toBeUndefined();
+    await search(uq());
+    expect(titlesCalls).toBe(1);
+  });
+
+  test('titles.json 读不到：照样出结果，只是没有书名', async () => {
+    const res = await fn.onRequestGet({ request: Object.assign(new Request(`https://www.example.com/api/fulltext?q=${encodeURIComponent(uq())}`), { eo: { clientIp: ip } }), env: { ...env, FULLTEXT_TITLES_URL: 'https://data.example.com/missing.json' } });
+    expect(res.status).toBe(200);
+    expect((await body(res)).groups[0].title).toBeUndefined();
   });
 });
 

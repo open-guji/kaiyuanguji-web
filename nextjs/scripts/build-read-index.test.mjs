@@ -17,6 +17,7 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { nodeIdFor, UNCLASSIFIED_ID } from './build-catalog-index.mjs';
 import {
+    buildTitles,
     READ_PAGE_SIZE, READ_PERIODS, OWN_PICK_BLURB, OWN_PICK_LABEL, buildSections, pickList, bundleRead, compareReadCards, comparePeriodCards, periodOf, readCuration,
     toReadCard, verifyReadProbes,
 } from './build-read-index.mjs';
@@ -305,6 +306,11 @@ test('bundleRead：sections.json 与年代分页；没有策展文件时推荐�
         assert.equal(existsSync(join(f.out, 'read/period/modern')), false); // 没条目的段不出文件
         const st = json(join(f.out, 'read/period/suitang/1.json'));
         assert.deepEqual(st.map((c) => c.id), ['sp']);
+
+        // 全文搜索补书名：可读的 Work 与 Book 都在，值是 [书名, 责任者行?]
+        const titles = json(join(f.out, 'read/titles.json'));
+        assert.equal(Object.keys(titles).length, 33);
+        for (const v of Object.values(titles)) assert.ok(Array.isArray(v) && typeof v[0] === 'string' && v.length <= 2);
     } finally {
         rmSync(f.root, { recursive: true, force: true });
     }
@@ -461,4 +467,14 @@ test('pickList：自建本排推荐最前，顶替策展里同作品的那张，
     assert.equal(picks[1].type_label, OWN_PICK_LABEL);
     // 没有自建本、没有策展：空
     assert.deepEqual(pickList({ all: [gwz], byId, curationPicks: [], card }), []);
+});
+
+test('buildTitles：版本名进书名括注，责任者最多两位、带朝代', () => {
+    const t = buildTitles([
+        { id: 'b', title: '紅樓夢', edition: '程甲本', authors: [{ name: '曹雪芹', dynasty: '清' }, { name: '高鶚' }, { name: '某' }] },
+        { id: 'a', title: '無名' },
+    ]);
+    assert.deepEqual(Object.keys(t), ['a', 'b']);
+    assert.deepEqual(t.a, ['無名']);
+    assert.deepEqual(t.b, ['紅樓夢（程甲本）', '〔清〕曹雪芹、高鶚']);
 });

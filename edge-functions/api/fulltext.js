@@ -1,24 +1,27 @@
-// 全文搜索代理（EdgeOne Pages Function）：浏览器 → /api/fulltext → 上海搜索机上的全文检索服务（fulltext/service/）。
+// 全文搜索代理（EdgeOne Pages Function）：浏览器 → /api/fulltext → 上海搜索机上的 Manticore 全文搜索服务
+//（open-guji/guji-text-search 的 engines/manticore，接口规范 api/spec.md 0.3.x，2026-12-06 起；原 Tantivy 版 F1 契约停用）。
 //
 // 为什么要这层：
-//   - 源站地址与令牌只在服务端：浏览器看不到搜索机 IP／端口，也拿不到 X-FT-Token；
-//   - 参数白名单与范围校验在边缘先做一遍（与契约 F1 同，fulltext/docs/design.md 第六节），不合法的不打上游；
-//   - 全局开关（见下「开关」）：全文搜索还不太稳，服务出问题时要能一下子把前后端一起关掉、入口隐藏，且不必重新构建发布；
-//   - 按 IP 限流、结果缓存（isolate 内存＋边缘 Cache API），护住只有 2 核的搜索机。
+//   - 源站地址与令牌只在服务端：浏览器看不到搜索机 IP／端口，也拿不到令牌；
+//   - 参数白名单与范围校验在边缘先做一遍，不合法的不打上游；
+//   - 全局开关（见下「开关」）：服务出问题时一下子把前后端一起关掉、入口隐藏，不必重新构建发布；
+//   - 按 IP 限流、结果缓存（isolate 内存＋边缘 Cache API），护住只有 2 核的搜索机；
+//   - 给结果补书名（引擎只给书 id）：读数据站 current/read/titles.json（构建期 build-read-index 产出），isolate 内缓存。
 //
 // 接口（只读，GET）：
 //   GET /api/fulltext?op=status
-//       → 200 { enabled: bool, reason?: string }，Cache-Control: public, max-age=30。前端挂载时先查它，enabled 为真才显示「全文」tab。
-//   GET /api/fulltext?q=學而時習之&mode=fuzzy&group=book&limit=10&offset=0&per_book=3&entry=
-//       → 透传上游的 F1 响应（样例 fulltext/contract/sample_response.json）。
-//       参数白名单（其余参数一律丢弃，不到上游）：
-//         q         必填、去掉首尾空白后不能为空；超过 60 字的截断交给上游（上游回 truncated:true）。
-//                   这里只截到 61 个码点：上游看到的前 60 字与是否超长都不变，缓存键却有了上限。
-//         mode      fuzzy|exact|near（near＝差一字：多一字、少一字、错一字，≥4 字才放宽；group 多 exact_count）
-//         group     book|none
-//         limit     1..50              offset    0..MAX_OFFSET（10000）
-//         per_book  1..20              entry     只许字母数字（1..32 位）
+//       → 200 { enabled: bool, reason?: string }，Cache-Control: public, max-age=30。前端先查它，enabled 为真才显示入口。
+//   GET /api/fulltext?q=學而時習之&mode=plain&group=book&limit=10&per_book=3&books=<id,id>&cursor=<上页 next_cursor>
+//       → 上游 /v1/search 的响应（规范 4.2），每个 group 补 title、byline（查不到书名就不补），平铺时每条 hit 补 title。
+//       参数白名单（其余一律丢弃）：
+//         q         必填、去掉首尾空白后不能为空；只截到 65 个码点（上游 64 字以上截断并回 truncated:true）
+//         mode      plain|exact|near（旧值 fuzzy 当 plain）
+//         group     book|none        limit 1..50        per_book 1..20
+//         books     书 id 逗号分隔，最多 20 个（「本书内搜索」用）      cursor  上游给的不透明游标，原样传
 //       不合法 → 400 { error: 'bad_query', message }。
+//   GET /api/fulltext?op=fetch&id=<段落 id>&context=0..3
+//       → 上游 /v1/fetch（规范 4.3），看上下文用。
+//   上游的错误 { error: { code, message } } 摊平成 { error: code, message }（与本函数自己的错误同形）。
 //
 // 开关（全局，不用重新构建）：
 //   1) 环境变量 FULLTEXT_ENABLED === '0' → 硬关，压过开关文件（EdgeOne 的环境变量构建时烘进去，改了要重新部署，只作兜底）。
@@ -51,16 +54,23 @@
 //   FULLTEXT_ENABLED      '0' ＝ 硬关；其余值不起作用
 //   FULLTEXT_SWITCH_URL   开关文件地址（不配用 DEFAULT_SWITCH_URL）
 
+import { DATA_ORIGIN } from './hosts.js';
+
 const DEFAULT_SWITCH_URL = 'https://book-index-data-1394555822.cos.ap-shanghai.myqcloud.com/fulltext/switch.json';
 
-const MAX_Q_CODEPOINTS = 60; // 与 fulltext/service/app.py 的 MAX_Q 一致
+const MAX_Q_CODEPOINTS = 64; // 与规范 MAX_Q 一致
 const MAX_LIMIT = 50;
-const MAX_OFFSET = 10000;
 const MAX_PER_BOOK = 20;
-const ENTRY_RE = /^[0-9A-Za-z]{1,32}$/;
-const MODES = ['fuzzy', 'exact', 'near'];
+const BOOK_RE = /^[0-9a-z]{8,16}$/;
+const MAX_BOOKS = 20;
+const CURSOR_RE = /^[A-Za-z0-9_\-=.~]{1,512}$/;
+const MODES = ['plain', 'exact', 'near'];
+const MAX_ID_CHARS = 300;
+const TITLES_PATH = '/current/read/titles.json';
+const TITLES_TTL_SECONDS = 1800;
+const TITLES_RETRY_SECONDS = 60;
 
-const UPSTREAM_TIMEOUT_MS = 8000; // 上游服务自己 6 秒超时（与 Meili 共机、要读盘），浏览器等 10 秒
+const UPSTREAM_TIMEOUT_MS = 8000; // 上游 exact／near 复核预算 4 秒，再加读盘与排队；浏览器等 10 秒
 const SWITCH_TIMEOUT_MS = 2000;
 const SWITCH_TTL_SECONDS = 30;
 const SWITCH_RETRY_SECONDS = 10;
@@ -92,6 +102,7 @@ function getConfig(context) {
     token: readEnv(context, 'FULLTEXT_TOKEN').trim(),
     hardOff: readEnv(context, 'FULLTEXT_ENABLED').trim() === '0',
     switchUrl: readEnv(context, 'FULLTEXT_SWITCH_URL').trim() || DEFAULT_SWITCH_URL,
+    titlesUrl: readEnv(context, 'FULLTEXT_TITLES_URL').trim() || `${DATA_ORIGIN}${TITLES_PATH}`,
   };
 }
 
@@ -191,27 +202,96 @@ function intParam(sp, name, def, lo, hi) {
   return v;
 }
 
-/** 校验并规整成上游参数（固定顺序，兼作缓存键） */
+/** 校验并规整成上游 /v1/search 参数（固定顺序，兼作缓存键） */
 function parseSearchParams(sp) {
   const rawQ = sp.get('q') || '';
   if (!rawQ.trim()) throw new BadQuery('q 不能为空');
-  // 截到 61 个码点：上游 q[:60] 与 truncated 判定都不变（见文件头）
   const q = Array.from(rawQ).slice(0, MAX_Q_CODEPOINTS + 1).join('');
-  const mode = sp.get('mode') || 'fuzzy';
-  if (!MODES.includes(mode)) throw new BadQuery('mode 取值只能是 fuzzy、exact 或 near');
+  let mode = sp.get('mode') || 'plain';
+  if (mode === 'fuzzy') mode = 'plain';
+  if (!MODES.includes(mode)) throw new BadQuery('mode 取值只能是 plain、exact 或 near');
   const group = sp.get('group') || 'book';
   if (group !== 'book' && group !== 'none') throw new BadQuery('group 取值只能是 book 或 none');
-  const entry = sp.get('entry') || '';
-  if (entry && !ENTRY_RE.test(entry)) throw new BadQuery('entry 格式非法');
+  const booksRaw = sp.get('books') || '';
+  const books = booksRaw ? [...new Set(booksRaw.split(',').map((x) => x.trim()).filter(Boolean))].sort() : [];
+  if (books.length > MAX_BOOKS) throw new BadQuery(`books 最多 ${MAX_BOOKS} 个`);
+  if (books.some((b) => !BOOK_RE.test(b))) throw new BadQuery('books 里有格式非法的书 id');
+  const cursor = sp.get('cursor') || '';
+  if (cursor && !CURSOR_RE.test(cursor)) throw new BadQuery('cursor 格式非法');
   const p = new URLSearchParams();
   p.set('q', q);
   p.set('mode', mode);
   p.set('group', group);
   p.set('limit', String(intParam(sp, 'limit', 10, 1, MAX_LIMIT)));
-  p.set('offset', String(intParam(sp, 'offset', 0, 0, MAX_OFFSET)));
   p.set('per_book', String(intParam(sp, 'per_book', 3, 1, MAX_PER_BOOK)));
-  if (entry) p.set('entry', entry);
+  if (books.length) p.set('books', books.join(','));
+  if (cursor) p.set('cursor', cursor);
   return p.toString();
+}
+
+/** 校验 /v1/fetch 参数 */
+function parseFetchParams(sp) {
+  const id = sp.get('id') || '';
+  // eslint-disable-next-line no-control-regex
+  if (!id.startsWith('guji:') || id.length > MAX_ID_CHARS || /[\u0000-\u001f\u007f\s]/.test(id)) throw new BadQuery('id 格式非法');
+  const p = new URLSearchParams();
+  p.set('id', id);
+  p.set('context', String(intParam(sp, 'context', 0, 0, 3)));
+  return p.toString();
+}
+
+// ─── 书名（引擎只给书 id；titles.json 由 build-read-index 产出：{ <id>: [书名, 责任者行?] }） ───
+
+const titlesState = { url: '', map: null, nextCheck: 0, inflight: null };
+
+async function loadTitles(url) {
+  const now = Date.now();
+  if (titlesState.url !== url) Object.assign(titlesState, { url, map: null, nextCheck: 0, inflight: null });
+  if (now < titlesState.nextCheck) return titlesState.map;
+  if (!titlesState.inflight) {
+    titlesState.inflight = (async () => {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), SWITCH_TIMEOUT_MS * 2);
+      try {
+        const res = await fetch(url, { signal: ctrl.signal, headers: { Accept: 'application/json' } });
+        const j = res.ok ? await res.json() : null;
+        return j && typeof j === 'object' && !Array.isArray(j) ? j : null;
+      } catch {
+        return null;
+      } finally {
+        clearTimeout(timer);
+      }
+    })().then((m) => {
+      if (titlesState.url === url) {
+        if (m) titlesState.map = m; // 读失败沿用旧的
+        titlesState.nextCheck = Date.now() + (m ? TITLES_TTL_SECONDS : TITLES_RETRY_SECONDS) * 1000;
+        titlesState.inflight = null;
+      }
+      return m;
+    });
+  }
+  await titlesState.inflight;
+  return titlesState.map;
+}
+
+function titleOf(map, id) {
+  const v = map && Object.prototype.hasOwnProperty.call(map, id) ? map[id] : null;
+  if (!Array.isArray(v) || typeof v[0] !== 'string') return null;
+  return { title: v[0], byline: typeof v[1] === 'string' && v[1] ? v[1] : undefined };
+}
+
+/** 给 search 响应补书名；不认识的形状原样返回 */
+function withTitles(body, map) {
+  if (!map || !body || typeof body !== 'object') return body;
+  for (const g of Array.isArray(body.groups) ? body.groups : []) {
+    const t = g && titleOf(map, g.book_id);
+    if (t) Object.assign(g, t);
+  }
+  for (const h of Array.isArray(body.hits) ? body.hits : []) {
+    const t = h && titleOf(map, h.book_id);
+    if (t) h.title = t.title;
+  }
+  return body;
 }
 
 // ─── 限流 ───
@@ -273,7 +353,7 @@ function edgeCache() {
 }
 
 function edgeCacheRequest(key) {
-  return new Request(`https://fulltext-cache.invalid/v1?${key}`);
+  return new Request(`https://fulltext-cache.invalid/v2?${encodeURIComponent(key)}`);
 }
 
 async function edgeGet(key, now) {
@@ -312,13 +392,23 @@ async function deferOrAwait(context, promise) {
 
 // ─── 上游 ───
 
+/** 上游错误 { error: { code, message } } → 本函数的错误形状 { error: code, message } */
+function flattenError(parsed) {
+  const e = parsed && parsed.error;
+  if (e && typeof e === 'object' && typeof e.code === 'string') {
+    return { error: e.code, ...(typeof e.message === 'string' ? { message: e.message.slice(0, 200) } : {}) };
+  }
+  return parsed;
+}
+
 /** 打上游，返回 { status, body(string), headers, cacheable } */
 async function callUpstream(config, key) {
+  const [path, query] = key.split('|');
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), UPSTREAM_TIMEOUT_MS);
   let res;
   try {
-    res = await fetch(`${config.origin}/api/fulltext?${key}`, {
+    res = await fetch(`${config.origin}${path}?${query}`, {
       signal: ctrl.signal,
       headers: { Accept: 'application/json', ...(config.token ? { 'X-FT-Token': config.token } : {}) },
     });
@@ -336,17 +426,18 @@ async function callUpstream(config, key) {
   } catch {
     parsed = undefined;
   }
-  if (res.status === 401 || res.status === 403 || res.status === 404) {
+  if (res.status === 401 || res.status === 403 || (res.status === 404 && !(path === '/v1/fetch' && parsed && parsed.error && parsed.error.code === 'not_found'))) {
     console.error(`全文搜索上游回 ${res.status}：多半是 FULLTEXT_TOKEN 或 FULLTEXT_ORIGIN 配错`);
     return { status: 503, body: JSON.stringify({ error: 'upstream' }), cacheable: false };
   }
   if (res.ok) {
     if (!parsed || typeof parsed !== 'object') return { status: 503, body: JSON.stringify({ error: 'upstream' }), cacheable: false };
-    return { status: 200, body: text, cacheable: true };
+    if (path === '/v1/search') parsed = withTitles(parsed, await loadTitles(config.titlesUrl));
+    return { status: 200, body: JSON.stringify(parsed), cacheable: true };
   }
   const retryAfter = res.headers && res.headers.get && res.headers.get('Retry-After');
   const headers = retryAfter && /^\d{1,5}$/.test(retryAfter) ? { 'Retry-After': retryAfter } : {};
-  if (parsed && typeof parsed === 'object') return { status: res.status, body: JSON.stringify(parsed), headers, cacheable: false };
+  if (parsed && typeof parsed === 'object') return { status: res.status, body: JSON.stringify(flattenError(parsed)), headers, cacheable: false };
   return { status: res.status >= 500 ? res.status : 503, body: JSON.stringify({ error: 'upstream' }), headers, cacheable: false };
 }
 
@@ -385,7 +476,7 @@ async function handle(context) {
   const config = getConfig(context);
   const op = sp.get('op');
   if (op === 'status') return handleStatus(config);
-  if (op !== null) return json(400, { error: 'bad_query', message: 'op 只能是 status' }, NO_STORE);
+  if (op !== null && op !== 'fetch') return json(400, { error: 'bad_query', message: 'op 只能是 status 或 fetch' }, NO_STORE);
 
   const timing = serverTiming();
   let t0 = clock();
@@ -396,7 +487,7 @@ async function handle(context) {
   t0 = clock();
   let key;
   try {
-    key = parseSearchParams(sp);
+    key = op === 'fetch' ? `/v1/fetch|${parseFetchParams(sp)}` : `/v1/search|${parseSearchParams(sp)}`;
   } catch (e) {
     if (e instanceof BadQuery) return json(400, { error: 'bad_query', message: e.message }, NO_STORE);
     throw e;
