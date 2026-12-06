@@ -47,6 +47,8 @@
 .snippet { font-family: var(--bim-font-reader-serif, var(--bim-font-serif, serif)); font-size: 15.5px; line-height: 1.85; }
 .snippet mark { background: none; color: var(--bim-accent, #8b0000); font-weight: 600; border-bottom: 1.5px solid currentColor; }
 .zi { padding: 0 1px; font-size: 0.85em; color: var(--bim-meta-fg, #7a7068); border: 1px dotted currentColor; }
+/* 双行小注：和阅读页小注一样（book-index-ui .guji-text-char.is-sub：0.8em、opacity .9），片段里排成行内小字 */
+.note { font-size: 0.8em; opacity: 0.9; }
 .allInBook { display: inline-block; margin-top: 6px; font-size: 13px; color: var(--bim-accent, #8b0000); text-decoration: none; }
 .allInBook:hover { text-decoration: underline; }
 
