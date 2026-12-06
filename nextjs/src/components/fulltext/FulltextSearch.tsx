@@ -157,6 +157,13 @@ export default function FulltextSearch({ fetchImpl, basePath = '/search', embedd
     const [error, setError] = useState<FulltextError | null>(null);
     const [loading, setLoading] = useState(false);
     const [disabled, setDisabled] = useState(false);
+    // 搜了 2 秒还没回：提示在算（近似匹配冷查询可到 4 秒）
+    const [slow, setSlow] = useState(false);
+    useEffect(() => {
+        if (!loading) { setSlow(false); return; }
+        const id = setTimeout(() => setSlow(true), 2000);
+        return () => clearTimeout(id);
+    }, [loading]);
     const seq = useRef(0);
 
     const run = useCallback(async (cursor: string | null) => {
@@ -273,7 +280,7 @@ export default function FulltextSearch({ fetchImpl, basePath = '/search', embedd
                         </div>
                     )}
                     {data?.groups.map((g) => <BookGroup key={g.book_id} g={g} q={q} mode={mode} scoped={!!book} base={basePath} t={t} />)}
-                    {loading && <p className={s.loading}>{t('fulltext.loading')}</p>}
+                    {loading && <p className={s.loading}>{slow ? t(mode === 'near' ? 'fulltext.loadingSlowNear' : 'fulltext.loadingSlow') : t('fulltext.loading')}</p>}
                     {!loading && data?.next_cursor && (
                         <button type="button" className={s.more} onClick={() => void run(data.next_cursor)}>
                             {book ? t('fulltext.loadMoreHits') : t('fulltext.loadMore', { n: Math.min(PAGE_BOOKS, remainingBooks || PAGE_BOOKS) })}
