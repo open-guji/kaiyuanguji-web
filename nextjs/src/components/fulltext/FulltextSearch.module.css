@@ -1,0 +1,71 @@
+/* 正文搜索页：沿用 book-index-ui 的纸墨配色变量（--bim-*），朱色只用在命中与主按钮 */
+.page { max-width: 880px; margin: 0 auto; padding: 32px 20px 64px; color: var(--bim-ink, #2b2622); }
+.head { margin-bottom: 18px; }
+.embedded { max-width: 880px; color: var(--bim-ink, #2b2622); }
+.embedded .controls { margin-top: 0; }
+.h1 { font-family: var(--bim-font-serif, serif); font-size: 26px; letter-spacing: 0.12em; margin: 0 0 6px; }
+.lead { margin: 0; font-size: 14px; color: var(--bim-meta-fg, #7a7068); }
+.sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+.form { display: flex; align-items: stretch; border: 1px solid var(--bim-rule-dashed, #cfc6b8); background: var(--bim-card-bg, #fffdf8); }
+.form:focus-within { border-color: var(--bim-accent, #8b0000); }
+.input { flex: 1; min-width: 0; padding: 12px 14px; border: 0; background: none; font: inherit; font-family: var(--bim-font-serif, serif); font-size: 17px; color: inherit; outline: none; }
+.input::-webkit-search-cancel-button { cursor: pointer; }
+.submit { padding: 0 24px; border: 0; background: var(--bim-accent, #8b0000); color: var(--bim-page-bg, #fbf7ef); font: inherit; font-size: 15px; letter-spacing: 0.2em; cursor: pointer; }
+
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 12px 0 0; }
+.modes { display: inline-flex; border: 1px solid var(--bim-rule-dashed, #cfc6b8); }
+.mode { padding: 4px 14px; border: 0; background: none; font: inherit; font-size: 13.5px; color: var(--bim-meta-fg, #7a7068); cursor: pointer; }
+.mode + .mode { border-left: 1px solid var(--bim-rule-dashed, #cfc6b8); }
+.modeOn { background: var(--bim-ink, #2b2622); color: var(--bim-page-bg, #fbf7ef); }
+.modeHint { font-size: 12.5px; color: var(--bim-meta-fg, #7a7068); }
+
+.scope { display: flex; gap: 12px; align-items: center; margin-top: 12px; font-size: 14px; }
+.scope > span:first-child { padding: 3px 10px; background: var(--bim-card-bg, #f3ede2); border-left: 3px solid var(--bim-accent, #8b0000); }
+.scopeClear { font-size: 13px; color: var(--bim-meta-fg, #7a7068); }
+
+.results { margin-top: 22px; }
+.summary { padding-bottom: 10px; border-bottom: 1px solid var(--bim-rule-dashed, #cfc6b8); margin-bottom: 6px; }
+.summaryMain { margin: 0; font-size: 14px; }
+.summaryNote { margin-left: 12px; font-size: 12.5px; color: var(--bim-meta-fg, #7a7068); }
+.notes { margin: 6px 0 0; padding: 0; list-style: none; font-size: 12.5px; color: var(--bim-warning, #8a5a00); }
+
+.book { padding: 16px 0 14px; border-bottom: 1px dashed var(--bim-rule-dashed, #cfc6b8); }
+.bookHead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 6px; }
+.bookTitle { margin: 0; font-family: var(--bim-font-serif, serif); font-size: 18px; font-weight: 600; }
+.bookTitle a { color: inherit; text-decoration: none; }
+.bookTitle a:hover { color: var(--bim-accent, #8b0000); }
+.byline { font-size: 13px; color: var(--bim-meta-fg, #7a7068); }
+.count { margin-left: auto; font-size: 12.5px; color: var(--bim-meta-fg, #7a7068); white-space: nowrap; }
+
+.hits { list-style: none; margin: 0; padding: 0; }
+.hit + .hit { margin-top: 2px; }
+.hitLink { display: grid; grid-template-columns: 8.5em 1fr; gap: 12px; padding: 7px 8px; margin: 0 -8px; color: inherit; text-decoration: none; border-radius: 2px; }
+.hitLink:hover, .hitLink:focus-visible { background: var(--bim-card-bg, #f3ede2); }
+.hitWhere { font-size: 12.5px; line-height: 1.9; color: var(--bim-meta-fg, #7a7068); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dot { margin: 0 4px; }
+.snippet { font-family: var(--bim-font-reader-serif, var(--bim-font-serif, serif)); font-size: 15.5px; line-height: 1.85; }
+.snippet mark { background: none; color: var(--bim-accent, #8b0000); font-weight: 600; border-bottom: 1.5px solid currentColor; }
+.zi { padding: 0 1px; font-size: 0.85em; color: var(--bim-meta-fg, #7a7068); border: 1px dotted currentColor; }
+.allInBook { display: inline-block; margin-top: 6px; font-size: 13px; color: var(--bim-accent, #8b0000); text-decoration: none; }
+.allInBook:hover { text-decoration: underline; }
+
+.more { display: block; margin: 22px auto 0; padding: 8px 28px; border: 1px solid var(--bim-ink, #2b2622); background: none; font: inherit; font-size: 14px; cursor: pointer; }
+.more:hover { background: var(--bim-ink, #2b2622); color: var(--bim-page-bg, #fbf7ef); }
+.loading { margin: 18px 0; font-size: 13.5px; color: var(--bim-meta-fg, #7a7068); }
+.empty { padding: 28px 0; font-size: 15px; }
+.empty p { margin: 0 0 8px; }
+.linkBtn { padding: 0; border: 0; background: none; font: inherit; font-size: 14px; color: var(--bim-accent, #8b0000); cursor: pointer; text-decoration: underline; }
+.error { padding: 10px 14px; font-size: 14px; color: var(--bim-danger, #8b0000); background: #fdf1ef; border: 1px solid #efcdc6; }
+.retry { margin-left: 12px; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-decoration: underline; cursor: pointer; }
+.off { margin-top: 28px; padding: 14px 16px; font-size: 14px; background: var(--bim-card-bg, #f3ede2); }
+.intro { margin-top: 28px; font-size: 14px; line-height: 1.9; color: var(--bim-meta-fg, #7a7068); }
+.intro h2 { margin: 0 0 4px; font-size: 14px; font-weight: 600; color: var(--bim-ink, #2b2622); }
+.intro ul { margin: 0; padding-left: 1.2em; }
+
+@media (max-width: 640px) {
+    .page { padding: 20px 14px 48px; }
+    .hitLink { grid-template-columns: 1fr; gap: 0; }
+    .count { margin-left: 0; }
+    .modeHint { flex-basis: 100%; }
+}

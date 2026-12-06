@@ -36,7 +36,7 @@ jobs:
           npx jest fulltext --coverage \
             --collectCoverageFrom='src/lib/fulltext/**/*.ts' \
             --collectCoverageFrom='src/components/fulltext/**/*.tsx' \
-            --coverageThreshold='{"./src/lib/fulltext/fulltext-offsets.ts":{"lines":90},"./src/components/fulltext/FulltextResults.tsx":{"lines":70}}'
+            --coverageThreshold='{"./src/lib/fulltext/fulltext-offsets.ts":{"lines":90},"./src/components/fulltext/FulltextSearch.tsx":{"lines":70}}'
       # 全文相关测试不许被 skip／todo／only／xfail 掉：命中即红（只查 fulltext 文件，不管全仓）
       - name: 禁止 skip／xfail（fulltext 测试）
         run: |

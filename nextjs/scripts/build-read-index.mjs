@@ -9,6 +9,7 @@
  *   read/featured.json             { collated: ReadCard[], books: ReadCard[] }（旧首页用；首页换成 sections 后删）
  *   read/tree.json                 CatalogNode[]：与古籍总目同一套分类树与节点 id，
  *                                   只计「可读」的 Work，没有可读条目的节点不出现
+ *   read/titles.json               { <id>: [书名, 责任者行?] }：全部可读 Work 与 Book，给全文搜索补书名（edge-functions/api/fulltext.js）
  *   read/<nodeId>/<page>.json      ReadCard[]：该节点（含子孙）下的可读 Work，每页 20 条，
  *                                   有整理本的在前，再按书名（拼音序）；page 从 1 起
  *
@@ -122,6 +123,17 @@ function cardPeriod(card, d) {
         if (p) return p;
     }
     return periodOf(d.dynasty);
+}
+
+/** 全文搜索补书名用：{ id: [书名（带版本名）, 责任者行] }，责任者行如「〔清〕曹雪芹」，没有作者只给书名 */
+export function buildTitles(cards) {
+    const out = {};
+    for (const c of [...cards].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
+        const title = c.edition ? `${c.title}（${c.edition}）` : c.title;
+        const byline = (c.authors ?? []).slice(0, 2).map((a) => `${a.dynasty ? `〔${a.dynasty}〕` : ''}${a.name}`).join('、');
+        out[c.id] = byline ? [title, byline] : [title];
+    }
+    return out;
 }
 
 /** 有整理本在前，再按书名拼音，最后按 id（输出稳定） */
@@ -487,7 +499,7 @@ export function bundleRead({ index, rootDirFor, textDirFor, dataDir, taxonomyFil
     const { sections, skipped } = buildSections({ works: workList, books, tree: built.tree, curation });
     if (skipped.length) log(`  ⚠ read: 策展文件里 ${skipped.length} 个 id 不可读或不存在，已略过：${skipped.slice(0, 10).join('、')}${skipped.length > 10 ? '…' : ''}`);
 
-    const extra = { 'featured.json': { collated: collatedUnique, books }, 'sections.json': sections };
+    const extra = { 'featured.json': { collated: collatedUnique, books }, 'sections.json': sections, 'titles.json': buildTitles([...workList, ...books]) };
     const periodLists = buildPeriodLists([...workList, ...books]);
     for (const [key, list] of periodLists) {
         const pages = Math.max(1, Math.ceil(list.length / READ_PAGE_SIZE));
