@@ -358,19 +358,30 @@ describe('上游', () => {
 });
 
 describe('书名', () => {
-  test('group 补 title／byline；没有的书不补；titles.json 读一次后缓存', async () => {
+  test('group 补 title／byline；书名表里没有的书（站内打不开）去掉并扣总数；titles.json 读一次后缓存', async () => {
     titlesBody = { d59df01avcw0: ['論語集解', '〔魏〕何晏 集解'] };
-    upstreamImpl = async () => ok({ ...SAMPLE, groups: [{ book_id: 'd59df01avcw0', hit_count: 1, hits: [] }, { book_id: 'zzzzzzzz0000', hit_count: 1, hits: [] }] });
+    upstreamImpl = async () => ok({ ...SAMPLE, total: { passages: 5, books: 2, capped: false }, groups: [{ book_id: 'd59df01avcw0', hit_count: 2, hits: [] }, { book_id: 'zzzzzzzz0000', hit_count: 3, hits: [] }] });
     const res = await search(uq());
     const b = await body(res);
+    expect(b.groups).toHaveLength(1);
     expect(b.groups[0]).toMatchObject({ title: '論語集解', byline: '〔魏〕何晏 集解' });
-    expect(b.groups[1].title).toBeUndefined();
+    expect(b.total).toEqual({ passages: 2, books: 1, capped: false });
     await search(uq());
     expect(titlesCalls).toBe(1);
   });
 
+  test('平铺：书名表里没有的书的段去掉', async () => {
+    titlesBody = { d59df01avcw0: ['論語集解'] };
+    upstreamImpl = async () => ok({ ...SAMPLE, total: { passages: 2, books: 2, capped: false }, groups: undefined, hits: [{ id: 'a', book_id: 'd59df01avcw0' }, { id: 'b', book_id: 'zzzzzzzz0000' }] });
+    const b = await body(await search(uq()));
+    expect(b.hits.map((h: { id: string }) => h.id)).toEqual(['a']);
+    expect(b.hits[0].title).toBe('論語集解');
+    expect(b.total.passages).toBe(1);
+  });
+
   test('titles.json 读不到：照样出结果，只是没有书名', async () => {
-    const res = await fn.onRequestGet({ request: Object.assign(new Request(`https://www.example.com/api/fulltext?q=${encodeURIComponent(uq())}`), { eo: { clientIp: ip } }), env: { ...env, FULLTEXT_TITLES_URL: 'https://data.example.com/missing.json' } });
+    titlesBody = null; // titles.json 404
+    const res = await search(uq());
     expect(res.status).toBe(200);
     expect((await body(res)).groups[0].title).toBeUndefined();
   });
