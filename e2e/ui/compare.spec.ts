@@ -36,13 +36,15 @@ test.describe('版本对校', () => {
     test('来源行点「對校」：网址带上 cmp，出计数条与正文标记', async ({ page }) => {
         await page.goto(PATH);
         await waitText(page);
-        const btn = page.getByTestId('compare-button').first();
-        test.skip(!(await btn.isVisible().catch(() => false)), '来源行没有「對校」按钮（对校插件未上线）');
-        await btn.click();
+        // 2026-12 改版：对照本在工具条「對校 ▾」选单里
+        const menu = page.getByTestId('compare-menu');
+        test.skip(!(await menu.isVisible().catch(() => false)), '工具条没有「對校」选单（对校插件未上线）');
+        await menu.click();
+        await page.getByTestId('compare-button').first().click();
         // 按钮只给条目 id，网址里补上该条目的主版本 key
         await expect(page).toHaveURL(new RegExp(`[?&]cmp=${WORK}(-[a-z0-9-]+)?$`));
         await waitCompared(page);
-        await expect(btn).toHaveAttribute('aria-pressed', 'true');
+        await expect(menu).toHaveAttribute('data-active', '');
         await expect.poll(() => marks(page).count(), { timeout: 15_000 }).toBeGreaterThan(10);
     });
 
@@ -92,7 +94,8 @@ test.describe('版本对校', () => {
         await page.goto(`${PATH}?cmp=${BOOK}-wyg-cd`);
         await waitText(page);
         await waitCompared(page);
-        await expect(page.getByTestId('compare-sibling-button').first()).toHaveAttribute('aria-pressed', 'true');
+        await page.getByTestId('compare-menu').click();
+        await expect(page.getByTestId('compare-sibling-button').first()).toHaveAttribute('aria-checked', 'true');
     });
 
     test('参数不合法：静默忽略，按普通阅读页显示', async ({ page }) => {

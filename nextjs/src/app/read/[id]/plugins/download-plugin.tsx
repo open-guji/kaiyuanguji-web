@@ -19,7 +19,7 @@ export interface DownloadPluginOpts {
 }
 
 /**
- * 「下载本冊」（A33）：宽屏是书名栏里的小浮层（DownloadChip），窄屏是设置抽屉「下載」组里的面板（DownloadPanel）。
+ * 「下载本冊」（A33）：宽屏是工具条上的「下載」小浮层（DownloadChip），窄屏是设置抽屉「下載」组里的面板（DownloadPanel）。
  * 宽窄由阅读器给的 ctx.viewport 定，不再自己量；只有 original 版本（有版本号、有可导出格式）才出。
  */
 export function downloadPlugin(o: DownloadPluginOpts): ReaderPlugin {
@@ -42,14 +42,14 @@ export function downloadPlugin(o: DownloadPluginOpts): ReaderPlugin {
     };
     return {
         id: 'kyg:download',
+        // 工具条右侧「怎么看」组里的「下載」（2026-12 改版：从书名行挪过来，与阅读设置并排）
         toolbar: {
-            slot: 'subtitle',
+            slot: 'actions',
             order: 10,
             render: (api) => {
                 if (api.ctx.viewport !== 'wide') return null;
                 const x = targetOf(api);
-                // 书名栏放不下时副标题从尾部截成「…」，「下载本冊」放最前（排在版本号芯片前面）
-                return x ? <><DownloadChip storage={api.ctx.transport} target={x.target} />{' '}</> : null;
+                return x ? <DownloadChip storage={api.ctx.transport} target={x.target} variant="tool" /> : null;
             },
         },
         settings: {
