@@ -41,13 +41,17 @@ describe('地址与片段', () => {
         expect(searchHref('學而', 'plain')).toBe('/search?q=%E5%AD%B8%E8%80%8C');
         expect(searchHref('學而', 'exact', 'abc12345')).toBe('/search?q=%E5%AD%B8%E8%80%8C&mode=exact&book=abc12345');
     });
-    it('引擎已转义的 &lt; &gt; 只转一次（不显示成 &amp;lt;）', () => {
-        expect(safeSnippetHtml('春秋&gt;<mark>天下</mark>&lt;禮&amp;')).toBe('春秋&gt;<mark>天下</mark>&lt;禮&amp;');
-        expect(safeSnippetHtml('&lt;script&gt;x&lt;/script&gt;')).toBe('&lt;script&gt;x&lt;/script&gt;');
+    it('引擎已转义的 &lt; &gt; 只转一次；<…> 是双行小注，换成小字 span', () => {
+        expect(safeSnippetHtml('春秋&lt;禮&amp;運&gt;<mark>天下</mark>')).toBe('春秋<span class="note">禮&amp;運</span><mark>天下</mark>');
+        expect(safeSnippetHtml('&lt;script&gt;x', 'zi', 'n')).toBe('<span class="n">script</span>x');
+    });
+    it('片段从注中间截断：首尾补齐；命中跨注边界时 mark 正确嵌套', () => {
+        expect(safeSnippetHtml('史册&gt;春秋&lt;禮運')).toBe('<span class="note">史册</span>春秋<span class="note">禮運</span>');
+        expect(safeSnippetHtml('甲<mark>天&lt;下</mark>乙&gt;丙')).toBe('甲<mark>天</mark><span class="note"><mark>下</mark>乙</span>丙');
     });
     it('片段只放行 <mark>；组字式换成 span；换行压成空格', () => {
         const h = safeSnippetHtml('<img src=x onerror=1><mark>學</mark>\n\n:zi[亻爾]曰', 'z');
-        expect(h).toBe('&lt;img src=x onerror=1&gt;<mark>學</mark> <span class="z" title="組字">亻爾</span>曰');
+        expect(h).toBe('<span class="note">img src=x onerror=1</span><mark>學</mark> <span class="z" title="組字">亻爾</span>曰');
     });
 });
 
