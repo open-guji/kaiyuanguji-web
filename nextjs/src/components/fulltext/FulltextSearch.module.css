@@ -1,6 +1,8 @@
 /* 正文搜索页：沿用 book-index-ui 的纸墨配色变量（--bim-*），朱色只用在命中与主按钮 */
 .page { max-width: 880px; margin: 0 auto; padding: 32px 20px 64px; color: var(--bim-ink, #2b2622); }
 .head { margin-bottom: 18px; }
+.embedded { max-width: 880px; color: var(--bim-ink, #2b2622); }
+.embedded .controls { margin-top: 0; }
 .h1 { font-family: var(--bim-font-serif, serif); font-size: 26px; letter-spacing: 0.12em; margin: 0 0 6px; }
 .lead { margin: 0; font-size: 14px; color: var(--bim-meta-fg, #7a7068); }
 .sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

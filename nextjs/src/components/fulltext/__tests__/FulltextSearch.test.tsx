@@ -113,7 +113,7 @@ describe('FulltextSearch', () => {
         const f = route(res(200, { enabled: true }), () => res(200, sample));
         render(<FulltextSearch fetchImpl={asFetch(f)} />);
         fireEvent.click(screen.getByRole('radio', { name: '原字' }));
-        expect(mockReplace).toHaveBeenCalledWith('/search?q=%E5%AD%A6%E8%80%8C&mode=exact');
+        expect(mockReplace).toHaveBeenCalledWith('/search?q=%E5%AD%A6%E8%80%8C&mode=exact', { scroll: false });
     });
 
     it('提交：push 新地址', () => {
@@ -131,7 +131,7 @@ describe('FulltextSearch', () => {
         render(<FulltextSearch fetchImpl={asFetch(f)} />);
         expect(await screen.findByText(/正文中没有找到/)).toBeTruthy();
         fireEvent.click(screen.getByRole('button', { name: /改用「近似」/ }));
-        expect(mockReplace).toHaveBeenCalledWith(expect.stringContaining('mode=near'));
+        expect(mockReplace).toHaveBeenCalledWith(expect.stringContaining('mode=near'), { scroll: false });
     });
 
     it('服务 503：报错并可重试', async () => {
