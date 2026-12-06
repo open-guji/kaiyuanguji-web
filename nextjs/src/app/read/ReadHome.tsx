@@ -11,11 +11,15 @@
  * 的 CSS 与引用哈希跟着变。
  */
 import Link from 'next/link';
+import { Suspense, useEffect, useRef, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { ReadHomeView, useConvert } from 'book-index-ui';
 import type { ReadHomeLinks } from 'book-index-ui';
 import LayoutWrapper from '@/components/layout/LayoutWrapper';
 import BimLocaleProvider from '@/components/common/BimLocaleProvider';
 import { useSiteT } from '@/i18n/use-site-t';
+import FulltextSearch, { searchHref } from '@/components/fulltext/FulltextSearch';
+import { useFulltextStatus } from '@/components/fulltext/use-fulltext-status';
 import {
     READ_PERIODS, readCardHref, readHomeHref, readPeriodHref,
     type CatalogNode, type ReadCard, type ReadSections, type ResolvedPeriod,
@@ -52,7 +56,10 @@ const S = {
     empty: { padding: '48px 0', color: 'var(--color-ink-2)' },
     search: { display: 'flex', alignItems: 'stretch', maxWidth: 760, margin: '0 0 12px', border: '1px solid var(--bim-rule-dashed)', background: 'var(--bim-card-bg)' } as const,
     searchInput: { flex: 1, minWidth: 0, padding: '12px 14px', border: 0, background: 'none', font: 'inherit', fontSize: 15, color: 'var(--bim-ink)' } as const,
-    searchBtn: { padding: '0 22px', border: 0, background: 'var(--bim-accent)', color: 'var(--bim-page-bg)', font: 'inherit', fontSize: 15, letterSpacing: '0.2em', cursor: 'pointer' } as const,
+    searchBtn: { padding: '0 22px', border: 0, background: 'var(--bim-accent)', color: 'var(--bim-page-bg)', font: 'inherit', fontSize: 15, letterSpacing: '0.2em', cursor: 'pointer', whiteSpace: 'nowrap' } as const,
+    /** 次按钮（搜书目）：白底描边，与主按钮（搜正文）并排 */
+    searchBtn2: { padding: '0 18px', border: 0, borderLeft: '1px solid var(--bim-rule-dashed)', background: 'none', color: 'var(--bim-ink)', font: 'inherit', fontSize: 15, letterSpacing: '0.12em', cursor: 'pointer', whiteSpace: 'nowrap' } as const,
+    back: { display: 'inline-block', margin: '0 0 16px', fontSize: 13.5, color: 'var(--bim-aux-fg)' } as const,
 };
 
 const LINKS: Partial<ReadHomeLinks> = {
@@ -62,16 +69,63 @@ const LINKS: Partial<ReadHomeLinks> = {
     work: (id) => `/item/${encodeURIComponent(id)}`,
 };
 
-/** 页首：「在可读书中搜索」——搜索页还没有「站内可读」筛选，先跳普通搜索 */
-function SearchBox() {
+/**
+ * 页首检索框。正文搜索开着时两个按钮：「搜正文」（主按钮，回车即它，结果就在本页下方，地址 /read?q=）
+ * 与「搜书目」（跳 /book-index?q=）；没开时只有原来的「搜索」（跳书目检索）。
+ * 关掉 JS 也能用：两个按钮各带 formAction。
+ */
+function SearchBox({ initial = '' }: { initial?: string }) {
     const t = useSiteT();
+    const router = useRouter();
+    const live = useFulltextStatus();
+    const [q, setQ] = useState(initial);
+    useEffect(() => { setQ(initial); }, [initial]);
+    const text = live === true;
+    // 点了哪个按钮（个别环境的 submit 事件不带 submitter）
+    const clicked = useRef<string | null>(null);
+    const submit = (e: React.FormEvent<HTMLFormElement>) => {
+        e.preventDefault();
+        const kind = ((e.nativeEvent as SubmitEvent).submitter as HTMLElement | null)?.dataset.kind ?? clicked.current ?? (text ? 'text' : 'meta');
+        clicked.current = null;
+        const v = q.trim();
+        if (kind === 'text') router.push(v ? searchHref(v, 'plain', null, '/read') : '/read');
+        else router.push(v ? `/book-index?q=${encodeURIComponent(v)}` : '/book-index');
+    };
     return (
-        <form role="search" action="/book-index" method="get" style={S.search} data-read-search>
-            <label htmlFor="read-q" style={S.sr}>{t('readHome.searchLabel')}</label>
-            <input id="read-q" name="q" type="search" placeholder={t('readHome.searchPlaceholder')} style={S.searchInput} />
-            <button type="submit" style={S.searchBtn}>{t('readHome.search')}</button>
-        </form>
+        <>
+            <form role="search" action={text ? '/read' : '/book-index'} method="get" style={S.search} onSubmit={submit} data-read-search>
+                <label htmlFor="read-q" style={S.sr}>{t('readHome.searchLabel')}</label>
+                <input
+                    id="read-q" name="q" type="search" value={q} onChange={(e) => setQ(e.target.value)}
+                    placeholder={text ? t('readHome.placeholderBoth') : t('readHome.searchPlaceholder')} style={S.searchInput}
+                />
+                {text && <button type="submit" data-kind="text" formAction="/read" onClick={() => { clicked.current = 'text'; }} style={S.searchBtn} title={t('readHome.searchTextHint')}>{t('readHome.searchText')}</button>}
+                <button type="submit" data-kind="meta" formAction="/book-index" onClick={() => { clicked.current = 'meta'; }} style={text ? S.searchBtn2 : S.searchBtn} title={text ? t('readHome.searchMetaHint') : undefined}>
+                    {text ? t('readHome.searchMeta') : t('readHome.search')}
+                </button>
+            </form>
+        </>
     );
+}
+
+/** /read?q=…：正文搜索结果放在检索框下方，代替首页各分区（正文搜索没开放时照常出首页） */
+function ReadSearchOrHome({ sections }: { sections: ReadSections | null | undefined }) {
+    const t = useSiteT();
+    const sp = useSearchParams();
+    const q = (sp.get('q') ?? '').trim();
+    const live = useFulltextStatus();
+    if (q && live !== false) {
+        return (
+            <div style={{ maxWidth: 880 }}>
+                <SearchBox initial={q} />
+                <Link href="/read" style={S.back}>← {t('readHome.backHome')}</Link>
+                {live === true && <FulltextSearch basePath="/read" embedded />}
+            </div>
+        );
+    }
+    return sections
+        ? <ReadHomeView sections={sections} links={LINKS} head={<SearchBox />} />
+        : <p style={S.empty}>{t('readHome.empty')}</p>;
 }
 
 function Cards({ cards }: { cards: ReadCard[] }) {
@@ -206,9 +260,9 @@ function Body({ sections, tree, current, period }: ReadHomeProps) {
     return (
         <div style={S.wrap}>
             <h1 style={S.sr}>{t('readHome.read')}</h1>
-            {sections
-                ? <ReadHomeView sections={sections} links={LINKS} head={<SearchBox />} />
-                : <p style={S.empty}>{t('readHome.empty')}</p>}
+            <Suspense fallback={sections ? <ReadHomeView sections={sections} links={LINKS} head={<SearchBox />} /> : null}>
+                <ReadSearchOrHome sections={sections} />
+            </Suspense>
         </div>
     );
 }

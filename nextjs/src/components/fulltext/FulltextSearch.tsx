@@ -32,13 +32,14 @@ export function modeFromParam(v: string | null): FulltextMode {
     return (FULLTEXT_MODES as string[]).includes(v ?? '') ? (v as FulltextMode) : 'plain';
 }
 
-/** 生成本页地址；mode 默认值不写进地址 */
-export function searchHref(q: string, mode: FulltextMode = 'plain', book?: string | null): string {
+/** 生成搜索地址（默认 /search，阅读页内嵌时是 /read）；mode 默认值不写进地址 */
+export function searchHref(q: string, mode: FulltextMode = 'plain', book?: string | null, base = '/search'): string {
     const p = new URLSearchParams();
-    p.set('q', q);
+    if (q) p.set('q', q);
     if (mode !== 'plain') p.set('mode', mode);
     if (book) p.set('book', book);
-    return `/search?${p.toString()}`;
+    const qs = p.toString();
+    return qs ? `${base}?${qs}` : base;
 }
 
 export function errorMessage(e: FulltextError, t: SiteT): string {
@@ -67,7 +68,7 @@ function HitItem({ hit, t }: { hit: FulltextHit; t: SiteT }) {
     );
 }
 
-function BookGroup({ g, q, mode, scoped, t }: { g: FulltextGroup; q: string; mode: FulltextMode; scoped: boolean; t: SiteT }) {
+function BookGroup({ g, q, mode, scoped, base, t }: { g: FulltextGroup; q: string; mode: FulltextMode; scoped: boolean; base: string; t: SiteT }) {
     const more = !scoped && g.hit_count > g.hits.length;
     const count = `${g.hit_count}${g.group_capped ? '+' : ''}`;
     return (
@@ -85,7 +86,7 @@ function BookGroup({ g, q, mode, scoped, t }: { g: FulltextGroup; q: string; mod
                 {g.hits.map((h) => <HitItem key={h.id} hit={h} t={t} />)}
             </ol>
             {more && (
-                <Link className={s.allInBook} href={searchHref(q, mode, g.book_id)} prefetch={false}>
+                <Link className={s.allInBook} href={searchHref(q, mode, g.book_id, base)} prefetch={false}>
                     {t('fulltext.allInBook', { n: count })} →
                 </Link>
             )}
@@ -131,9 +132,15 @@ function Intro({ t }: { t: SiteT }) {
     );
 }
 
-interface Props { fetchImpl?: typeof fetch }
+interface Props {
+    fetchImpl?: typeof fetch;
+    /** 本组件所在页的路径：独立页 /search，阅读页内嵌 /read。切换方式、限一本书都在这条路径上改查询串 */
+    basePath?: string;
+    /** 内嵌：不出页标题和检索框（检索框由所在页提供），只出匹配方式与结果 */
+    embedded?: boolean;
+}
 
-export default function FulltextSearch({ fetchImpl }: Props) {
+export default function FulltextSearch({ fetchImpl, basePath = '/search', embedded = false }: Props) {
     const t = useSiteT();
     const router = useRouter();
     const sp = useSearchParams();
@@ -191,12 +198,11 @@ export default function FulltextSearch({ fetchImpl }: Props) {
         e.preventDefault();
         const v = input.trim().slice(0, FULLTEXT_MAX_Q * 2);
         if (!v) return;
-        router.push(searchHref(v, mode, book));
+        router.push(searchHref(v, mode, book, basePath));
     };
     const setMode = (m: FulltextMode) => {
         if (m === mode) return;
-        if (q) router.replace(searchHref(q, m, book));
-        else router.replace(m === 'plain' ? '/search' : `/search?mode=${m}`);
+        router.replace(searchHref(q, m, book, basePath), { scroll: false });
     };
 
     const off = live === false || disabled;
@@ -204,12 +210,15 @@ export default function FulltextSearch({ fetchImpl }: Props) {
     const remainingBooks = data && !book ? Math.max(0, data.total.books - data.groups.length) : 0;
 
     return (
-        <div className={s.page}>
+        <div className={embedded ? s.embedded : s.page}>
+            {!embedded && (
             <header className={s.head}>
                 <h1 className={s.h1}>{t('fulltext.title')}</h1>
                 <p className={s.lead}>{t('fulltext.lead')}</p>
             </header>
+            )}
 
+            {!embedded && (
             <form role="search" className={s.form} onSubmit={submit} action="/search" method="get">
                 <label htmlFor="ft-q" className={s.sr}>{t('fulltext.searchLabel')}</label>
                 <input
@@ -221,6 +230,7 @@ export default function FulltextSearch({ fetchImpl }: Props) {
                 {book && <input type="hidden" name="book" value={book} />}
                 <button type="submit" className={s.submit}>{t('fulltext.search')}</button>
             </form>
+            )}
 
             <div className={s.controls}>
                 <div role="radiogroup" aria-label={t('fulltext.modeLabel')} className={s.modes}>
@@ -238,13 +248,13 @@ export default function FulltextSearch({ fetchImpl }: Props) {
             {book && (
                 <div className={s.scope}>
                     <span>{t('fulltext.scope', { title: scopeTitle ?? book })}</span>
-                    {q && <Link href={searchHref(q, mode)} className={s.scopeClear}>{t('fulltext.scopeClear')} ×</Link>}
+                    {q && <Link href={searchHref(q, mode, null, basePath)} className={s.scopeClear}>{t('fulltext.scopeClear')} ×</Link>}
                 </div>
             )}
 
             {off && <p className={s.off} role="status">{t('fulltext.off')}</p>}
 
-            {!off && !q && <Intro t={t} />}
+            {!off && !q && !embedded && <Intro t={t} />}
 
             {!off && q && (
                 <div className={s.results} aria-busy={loading}>
@@ -262,7 +272,7 @@ export default function FulltextSearch({ fetchImpl }: Props) {
                             {mode === 'plain' && [...q].length >= 4 && <button type="button" className={s.linkBtn} onClick={() => setMode('near')}>{t('fulltext.emptyTryNear')}</button>}
                         </div>
                     )}
-                    {data?.groups.map((g) => <BookGroup key={g.book_id} g={g} q={q} mode={mode} scoped={!!book} t={t} />)}
+                    {data?.groups.map((g) => <BookGroup key={g.book_id} g={g} q={q} mode={mode} scoped={!!book} base={basePath} t={t} />)}
                     {loading && <p className={s.loading}>{t('fulltext.loading')}</p>}
                     {!loading && data?.next_cursor && (
                         <button type="button" className={s.more} onClick={() => void run(data.next_cursor)}>

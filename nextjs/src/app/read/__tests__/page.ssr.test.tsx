@@ -18,7 +18,11 @@ jest.mock('../read-data', () => ({
     getReadPageServer: (n: string, p: number) => mockPage(n, p),
     getReadPeriodPageServer: (k: string, p: number) => mockPeriodPage(k, p),
 }));
-jest.mock('next/navigation', () => ({ notFound: () => { throw new Error('NEXT_NOT_FOUND'); } }));
+jest.mock('next/navigation', () => ({
+    notFound: () => { throw new Error('NEXT_NOT_FOUND'); },
+    useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
+    useSearchParams: () => new URLSearchParams(),
+}));
 jest.mock('@/components/layout/LayoutWrapper', () => ({ children }: { children: unknown }) => children);
 
 const TREE = [
