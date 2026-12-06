@@ -17,13 +17,24 @@ export const home = defineMessages({
         submit: '搜索',
     },
     featuresTitle: '我們在做的事',
-    featuresMeta: '古籍元數據、資源收集已上線，其餘在陸續推進',
+    featuresMeta: '古籍元數據、資源收集、文本化已上線，其餘在陸續推進',
     live: '已上線',
     planned: '規劃中',
     plannedMore: '還有 {count} 項規劃中：{list}',
     plannedSep: '、',
     expand: '展開',
     collapse: '收起規劃中的 {count} 項',
+    // 进度数据：数字由组件按「萬／億」折算后填进 {n}
+    stats: {
+        wan: '{n} 萬',
+        yi: '{n} 億',
+        work: '部作品',
+        version: '個版本',
+        entity: '個實體',
+        facsimile: '種影印',
+        holding: '處館藏',
+        char: '字',
+    },
     features: {
         metadata: {
             title: '古籍元數據',
@@ -34,9 +45,9 @@ export const home = defineMessages({
             title: '資源收集',
             text: '收集網上已有的文字資源和影印資源，逐條掛到對應的作品與版本下，順著鏈接就能查到出處。',
         },
-        imageText: {
-            title: '圖文對讀',
-            text: '識別出的每個字對回書影上的位置，讀文字時隨時對看原書。',
+        textify: {
+            title: '文本化',
+            text: '以出版級的標準進行文本識別，保留所有排版信息。支持圖文對讀。',
         },
         fullText: {
             title: '全文檢索',
@@ -87,13 +98,23 @@ export const home = defineMessages({
         submit: '搜索',
     },
     featuresTitle: '我们在做的事',
-    featuresMeta: '古籍元数据、资源收集已上线，其余在陆续推进',
+    featuresMeta: '古籍元数据、资源收集、文本化已上线，其余在陆续推进',
     live: '已上线',
     planned: '规划中',
     plannedMore: '还有 {count} 项规划中：{list}',
     plannedSep: '、',
     expand: '展开',
     collapse: '收起规划中的 {count} 项',
+    stats: {
+        wan: '{n} 万',
+        yi: '{n} 亿',
+        work: '部作品',
+        version: '个版本',
+        entity: '个实体',
+        facsimile: '种影印',
+        holding: '处馆藏',
+        char: '字',
+    },
     features: {
         metadata: {
             title: '古籍元数据',
@@ -104,9 +125,9 @@ export const home = defineMessages({
             title: '资源收集',
             text: '收集网上已有的文字资源和影印资源，逐条挂到对应的作品与版本下，顺着链接就能查到出处。',
         },
-        imageText: {
-            title: '图文对读',
-            text: '识别出的每个字对回书影上的位置，读文字时随时对看原书。',
+        textify: {
+            title: '文本化',
+            text: '以出版级的标准进行文本识别，保留所有排版信息。支持图文对读。',
         },
         fullText: {
             title: '全文检索',

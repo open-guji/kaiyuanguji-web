@@ -2,7 +2,8 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { HOME_FEATURES } from './features';
+import { HOME_FEATURES, type HomeStatField } from './features';
+import { compactCount } from '@/lib/home-stats';
 import { useSiteT } from '@/i18n/use-site-t';
 
 /**
@@ -11,7 +12,7 @@ import { useSiteT } from '@/i18n/use-site-t';
  * 默认只露已上线的两张，规划中的收成一行「还有 N 项规划中：…」，点开再看。
  * 收起只在 max-width: 760px 下生效（globals.css），桌面三列照旧全显示、这个按钮不出现。
  */
-export default function HomeFeatures() {
+export default function HomeFeatures({ stats = {} }: { stats?: Partial<Record<HomeStatField, number>> }) {
   const t = useSiteT();
   const [collapsed, setCollapsed] = useState(true);
   const planned = HOME_FEATURES.filter((f) => !f.live);
@@ -29,6 +30,7 @@ export default function HomeFeatures() {
               <span className={f.live ? 'status is-live' : 'status'}>{t(f.live ? 'home.live' : 'home.planned')}</span>
             </h3>
             <p>{t(f.textKey)}</p>
+            <FeatureStats feature={f} stats={stats} />
             {f.cta && (
               <Link className="home-feature-cta" href={f.cta.href}>
                 {t(f.cta.labelKey)} <span aria-hidden="true">→</span>
@@ -61,5 +63,24 @@ export default function HomeFeatures() {
         </button>
       )}
     </>
+  );
+}
+
+/** 进度数字一行：数字加粗在前、单位在后，挨着排、放不下换行；stats.json 里没有的项不显示，整行没有就不出这一行 */
+function FeatureStats({ feature, stats }: { feature: (typeof HOME_FEATURES)[number]; stats: Partial<Record<HomeStatField, number>> }) {
+  const t = useSiteT();
+  const items = (feature.stats ?? []).filter((s) => typeof stats[s.field] === 'number' && stats[s.field]! > 0);
+  if (items.length === 0) return null;
+  return (
+    <ul className="home-feature-stats">
+      {items.map((s) => {
+        const { key, n } = compactCount(stats[s.field]!);
+        return (
+          <li key={s.field}>
+            <b>{key ? t(key, { n }) : n}</b> {t(s.labelKey)}
+          </li>
+        );
+      })}
+    </ul>
   );
 }

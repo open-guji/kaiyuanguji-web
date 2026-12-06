@@ -1503,6 +1503,24 @@
     color: var(--color-ink-2);
     line-height: 1.7;
   }
+  /* 进度数字：一行，数字加粗用等宽数字，单位小一号；放不下换行 */
+  .home-feature-stats {
+    margin: 12px 0 0;
+    padding: 10px 0 0;
+    list-style: none;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 16px;
+    border-top: var(--bim-fr-row-bd);
+    font-size: var(--fs-sm);
+    color: var(--color-ink-2);
+  }
+  .home-feature-stats b {
+    font-size: var(--fs-md);
+    font-weight: var(--fw-bold);
+    color: var(--color-ink);
+    font-variant-numeric: tabular-nums;
+  }
   /* 「还有 N 项规划中」展开键：只在手机端出现（overview#325） */
   .home-features-more {
     display: none;

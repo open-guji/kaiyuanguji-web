@@ -5,6 +5,7 @@ import HomeFeatures from '@/components/home/HomeFeatures';
 import HomeOpen from '@/components/home/HomeOpen';
 import T from '@/i18n/T';
 import type { SiteMessageKey } from '@/i18n/translate';
+import type { HomeStatField } from '@/components/home/features';
 import { getCurrentJsonServer } from '@/lib/server/item-data';
 
 // 2026-09-29 设计稿 v3（overview#286）：眉题前加短横；检索框改成一体的方框（图标＋输入＋按钮）；
@@ -32,19 +33,25 @@ const HOME_EXAMPLES: { labelKey: SiteMessageKey; href: string }[] = [
 // 回退到下面的默认值 85（A11 11-15 搜索库计数 works+books=851,652）。
 const HOME_COUNT_FALLBACK_WAN = 85;
 
-async function homeCountWan(): Promise<number> {
+type HomeStatsJson = Partial<Record<HomeStatField, number>>;
+
+async function homeStats(): Promise<HomeStatsJson> {
   try {
-    const s = await getCurrentJsonServer<{ work?: number; book?: number }>('stats.json');
-    const n = (s?.work ?? 0) + (s?.book ?? 0);
-    const wan = Math.floor(n / 10000);
-    return Number.isFinite(wan) && wan > 0 ? wan : HOME_COUNT_FALLBACK_WAN;
+    return (await getCurrentJsonServer<HomeStatsJson>('stats.json')) ?? {};
   } catch {
-    return HOME_COUNT_FALLBACK_WAN;
+    return {};
   }
 }
 
+function homeCountWan(s: HomeStatsJson): number {
+  const n = (s.work ?? 0) + (s.book ?? 0);
+  const wan = Math.floor(n / 10000);
+  return Number.isFinite(wan) && wan > 0 ? wan : HOME_COUNT_FALLBACK_WAN;
+}
+
 export default async function HomePage() {
-  const countWan = await homeCountWan();
+  const stats = await homeStats();
+  const countWan = homeCountWan(stats);
   return (
     <LayoutWrapper navOnHero>
       <section className="home-hero">
@@ -79,7 +86,7 @@ export default async function HomePage() {
           <h2 id="home-features-title"><T k="home.featuresTitle" /></h2>
           <span className="home-meta"><T k="home.featuresMeta" /></span>
         </div>
-        <HomeFeatures />
+        <HomeFeatures stats={stats} />
       </section>
 
       <HomeOpen />
