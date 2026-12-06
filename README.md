@@ -20,7 +20,7 @@
 | `nextjs/` | 网站本体 |
 | `e2e/` | **打线上站点**的验收测试（Playwright），部署后 CI 自动跑；本地 `TARGET=http://localhost:3000` |
 | `perf/` | 性能基准与旧 smoke（Playwright + CDP） |
-| `indexer/` | 跑在上海服务器上的索引器（Meili 已下线，PG 灌库见 `search-pg/`）（`full-reindex.mjs`、`reindex-limited.sh`），**不在 CI 里跑** |
+| `indexer/` | 搜索文档渲染（`render-docs.mjs`、`diff-docs.mjs`），产物由 `search-pg/` 灌进上海搜索机的 Postgres |
 | `edge-functions/` | EdgeOne Pages 边缘函数：用户反馈、精校票、改字意见、讨论、待审条目（`/api/pending`，见 `docs/精校页与待审条目.md`）、登录（邀请制＋邮箱登录／注册，见 `docs/membership.md`）、搜索代理等（`api/*`、`oauth/*`）。读者意见类数据 11-22 起存中心库 D1（经 Worker `/v1/web/inbox`），KV 兼容层待退役 |
 | `search-pg/` | 搜索的 Postgres 后端（search-api、入库程序、SQL），见其 README |
 | `ops/` | 全栈构建包装、清缓存、回滚计划、数据巡检、服务器救援等脚本 |

@@ -32,7 +32,7 @@ www 加进 `FULLSTACK_HOSTS`，要么 verify 传 `SITE_ARCH=fullstack`——忘�
 |---------|------|--------|-----------|
 | `contract` | `contract/` | 数据管线、搜索后端、站点产物自述 | 数据没上线 / 部署没生效 |
 | `ui` | `ui/` | 用户在浏览器里实际看到的内容 | 页面回归 |
-| `degradable` | `degradable/` | 搜索 L1（Meilisearch） | 只记录，**不阻断发版**（前端有 L2 兜底） |
+| `degradable` | `degradable/` | 搜索 L1（/api/search → search-api） | 只记录，**不阻断发版**（前端有 L2 兜底） |
 
 ## 写用例前必读：别制造假红
 

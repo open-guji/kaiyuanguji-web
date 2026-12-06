@@ -3,11 +3,9 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Server-side scripts for Meilisearch indexer + EdgeOne cache purge (runs on Shanghai cloud)",
+  "description": "Search doc renderer (render-docs / diff-docs) for the Postgres search machine, plus EdgeOne cache purge",
   "scripts": {
-    "purge": "node purge-edgeone.mjs",
-    "reindex": "node full-reindex.mjs",
-    "reindex-and-purge": "./reindex-and-purge.sh"
+    "purge": "node purge-edgeone.mjs"
   },
   "dependencies": {
     "opencc-js": "1.0.5",

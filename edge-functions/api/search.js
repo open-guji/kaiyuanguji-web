@@ -1,7 +1,8 @@
-// 站内搜索代理（EdgeOne Pages Function）：浏览器 → /api/search → Meilisearch。
+// 站内搜索代理（EdgeOne Pages Function）：浏览器 → /api/search → 上海搜索机 search-api（Postgres，search-pg/）。
+// Meili 已于 2026-11-30 下线；后端开关（meili｜pg｜shadow）与 Meili 回落 2026-12-06 删除，只剩 PG 一条路。
 //
 // 为什么要这层（S1，2026-09-28）：
-//   - Meili 地址与只读 key 不再下发到浏览器（以前 NEXT_PUBLIC_MEILI_KEY 编进前端 chunk）；
+//   - 上游地址与 key 不下发到浏览器；
 //   - 只放行白名单里的索引与参数，limit／offset 有上限；filter 里 `is_draft = false`（只搜正式条目）
 //     由服务端写死、浏览器改不了；浏览器只能在它后面 AND 上受限的筛选（见下「filter」）；
 //   - 结果在 isolate 内存与边缘 Cache API 各存一份（见下「缓存」）；以后换搜索后端只改这里，前端不动。
@@ -13,57 +14,42 @@
 //   GET  /api/search?q=史記&index=works&filter=dynasty IN ["唐","宋"] AND classification = "史部"
 //        → 筛选（搜索页 v4 的朝代／部类／资源／存佚，overview#291 P1a），见下「filter」
 //   POST /api/search  {"queries":[{"indexUid":"works","q":"史記","limit":5,"offset":0,"filter":"has_image = true"}]}
-//        → 与 Meili multi-search 同形（每条 query 同样过白名单，其余字段一律丢弃）
+//        → multi-search 形状（每条 query 同样过白名单，其余字段一律丢弃）
 //
-// filter（只读、受限的子集，不是把 Meili 的过滤串透传）：
+// filter（只读、受限的子集，不透传原串）：
 //   语法：clause (AND clause)*；clause 是 `字段 = "值"`、`字段 IN ["值", …]`（同一字段多选，OR），布尔字段是 `字段 = true|false`。
 //   字段按索引限定（FILTER_FIELDS）：works 可筛 type／dynasty／classification／loss_status／has_image／has_text／has_site_text／has_ext_text／has_collated，
 //   其余索引更少；碰到白名单外的字段（含 is_draft）、语法不对、超长（FILTER_MAX_CHARS）、条数过多（FILTER_MAX_CLAUSES／
 //   FILTER_MAX_IN_VALUES）、同一字段出现两次，一律 400 bad_request，不会悄悄丢掉再放行（悄悄丢掉会让用户看到「筛了但没筛」）。
-//   解析后按 AST 重新拼串再发给 Meili（值用 JSON.stringify），原串不会到上游；`is_draft = false` 永远排在最前。
-//   空串值表示「该字段为空」（如 classification = "" ＝ 未分類），代理改写成 Meili 的 IS EMPTY（`= ""` 在 Meili 里筛不到空值）。
+//   解析成 clause 列表发给 search-api，原串不会到上游；只搜正式条目由 search-api 在库里写死。
+//   空串值表示「该字段为空」（如 classification = "" ＝ 未分類）。
 //   sort：只认 era:asc|desc（按年代）、title:asc|desc（按书名），只对 works／books／entities；见 SORT_MAP。
 // locale（overview#342）：`locale=zh-Hans`（POST 体里同名字段）时，命中的显示字段（DISPLAY_FIELDS：书名、作者、朝代等）
 //   在这里转简体，与 nextjs/src/lib/server/simplify.ts 同一套逻辑（内嵌核心，含转换前后等长的保证）——首页检索候选不引 opencc，靠它跟繁简偏好走。
 //   不传或 zh-Hant 原样返回（结果页 L1 不传，行为不变）；其他值一律 400。缓存键带 locale。
 // 返回：{ results: [{ indexUid, hits, estimatedTotalHits, limit, offset }] }
 //   hits 只含卡片渲染要的字段；works/books 的 _formatted 只留 description_search（简介命中片段）。
-// 失败：Meili 不可用／超时 → 503 { error, code }，前端据此退回浏览器兜底（L2）；手里有 24 小时内的旧结果时先给旧的（STALE）。
+// 失败：search-api 不可用／超时／没配 → 503 { error, code }，前端据此退回浏览器兜底（L2）；手里有 24 小时内的旧结果时先给旧的（STALE）。
 //
 // 缓存（overview#353）：索引最多每晚重建一次（indexer/README.md），所以结果 10 分钟内算新鲜（HIT），
 //   10 分钟～24 小时之间先回旧结果、后台（context.waitUntil）重取（STALE）；平台没有 waitUntil 时过了新鲜期就同步重取。
 //   边缘缓存写入也走 waitUntil，不压在首个请求上；同一 isolate 里同一查询并发只打一次上游。浏览器侧 max-age 5 分钟。
 //   响应头 X-Search-Cache：HIT／STALE／MISS／BYPASS。
 // 观测（overview#353）：响应带 Server-Timing（DevTools「Timing」页可见，curl -D- 可看）：
-//   parse 解析校验、cache 查内存＋边缘缓存、upstream 函数→Meili 往返（desc 为第几次请求）、
-//   meili Meili 自报的 processingTimeMs（多条取最大）、total 函数内总耗时。upstream − meili ≈ 函数到源站的网络＋排队。
+//   parse 解析校验、cache 查内存＋边缘缓存、upstream 函数→search-api 往返、
+//   db search-api 自报的 processingTimeMs（多条取最大）、total 函数内总耗时。upstream − db ≈ 函数到源站的网络＋排队。
 //
 // 配置（EdgeOne 项目环境变量，经 context.env 读；E1 之后全栈项目在构建时烘进 context.env）：
-//   MEILI_URL          Meili API base（不配则用 NEXT_PUBLIC_MEILI_URL，再不配用 DEFAULT_MEILI_URL）
-//   MEILI_SEARCH_KEY   只读搜索 key（不配则用 NEXT_PUBLIC_MEILI_KEY——全栈项目构建环境里有它）
-// 绝不放 master key：本函数只调 /multi-search。
-//
-// 后端开关（Postgres 迁移，docs/search-pg-migration.md）：meili（默认）｜pg｜shadow。
-//   SEARCH_PG_URL / SEARCH_PG_KEY   上海搜索机 search-api（:7710）地址与 Bearer key；没配 PG_URL 就永远走 Meili
-//   SEARCH_SWITCH_URL               开关文件（COS 公开 JSON {"backend":"meili|pg|shadow"}，缺省 DEFAULT_SEARCH_SWITCH_URL）
-//   SEARCH_BACKEND                  环境变量强制覆盖（调试用，优先于开关文件）
-//   pg：打 search-api，失败当场回落 Meili（回滚不靠用户重试）；shadow：返回 Meili 结果，后台抽样（SHADOW_SAMPLE）打 PG 比对并只记日志。
+//   SEARCH_PG_URL / SEARCH_PG_KEY   上海搜索机 search-api（:7710）地址与 Bearer key；没配就一律 503（前端退回 L2）。
+//   响应头 X-Search-Backend 恒为 pg（runbook 里探活看它）。
 
 import { Converter } from 'opencc-js/t2cn';
 // 异体字 → 正字（overview#350）：与组件库、nextjs/src/lib/server/simplify.ts 同一张表，t2cn 之前先归一
 import VARIANT_CHARS from 'book-index-ui/variant-chars';
-import { API_ORIGIN } from './hosts.js';
-
-const DEFAULT_MEILI_URL = API_ORIGIN;
-const DEFAULT_SEARCH_SWITCH_URL = 'https://book-index-data-1394555822.cos.ap-shanghai.myqcloud.com/search/switch.json';
-const BACKENDS = ['meili', 'pg', 'shadow'];
-const SWITCH_TTL_SECONDS = 30;
-const SWITCH_RETRY_SECONDS = 10;
-const SHADOW_SAMPLE = 0.05;
 
 const ALLOWED_INDEXES = ['works', 'books', 'collections', 'entities'];
 const MAX_LIMIT = 50;
-const MAX_OFFSET = 1000; // Meili 默认 maxTotalHits
+const MAX_OFFSET = 1000; // 与 search-api 的上限一致
 const MAX_QUERY_CHARS = 100;
 const MAX_QUERIES = ALLOWED_INDEXES.length;
 const UPSTREAM_TIMEOUT_MS = 2000;
@@ -72,8 +58,7 @@ const CACHE_FRESH_SECONDS = 600;
 const CACHE_STALE_SECONDS = 24 * 3600;
 const BROWSER_MAX_AGE_SECONDS = 300;
 
-// filter 的限额与字段白名单（'s' = 字符串字段，'b' = 布尔字段）。字段必须是该索引的 filterableAttributes
-// （indexer/full-reindex.mjs 的 SETTINGS），否则 Meili 会 400；is_draft 不在其中，由服务端强制。
+// filter 的限额与字段白名单（'s' = 字符串字段，'b' = 布尔字段），与 search-api 能筛的字段一致；is_draft 不在其中，由服务端强制。
 const FILTER_MAX_CHARS = 700;
 const FILTER_MAX_CLAUSES = 6;
 // 朝代分组（搜索页 v4）展开成 30+ 个取值，IN 上限与总长按它放宽（2026-09-30，overview#298）
@@ -87,8 +72,7 @@ const FILTER_FIELDS = {
   entities: { type: 's', dynasty: 's', office_ids: 's', office_place_ids: 's' },
 };
 // sort（搜索页 v4「按年代／按书名」）：对外只认这四个键，翻译成索引里的可排序字段；
-// collections 没有这两个字段，带 sort 一律 400。索引重建前没有这些可排序字段，Meili 会 400，
-// 代理这时去掉 sort 重发（结果按相关度，响应里 sortIgnored: true），不让搜索页整页报错。
+// collections 没有这两个字段，带 sort 一律 400。
 const SORT_MAP = {
   'era:asc': 'era_rank:asc',
   'era:desc': 'era_rank:desc',
@@ -98,12 +82,6 @@ const SORT_MAP = {
 const SORT_INDEXES = new Set(['works', 'books', 'entities']);
 const MEMORY_CACHE_MAX = 500;
 
-// 只有 works/books 有 description_search（见 indexer/full-reindex.mjs 的 SETTINGS）
-const DESCRIPTION_HIGHLIGHT_INDEXES = new Set(['works', 'books']);
-const DESCRIPTION_CROP_LENGTH = 80;
-// 与 book-index-ui 的 SNIPPET_MARK_START／END 一致：控制字符作高亮标记，前端按它切段渲染
-const HIGHLIGHT_PRE = '\u0001';
-const HIGHLIGHT_POST = '\u0002';
 // 前端 meili-storage.ts 的 hitToEntry 用到的字段；其余（*_search、completeness 等）不外传
 const ATTRIBUTES_TO_RETRIEVE = [
   'id', 'type', 'is_draft', 'title', 'primary_name', 'author', 'dynasty', 'era', 'sort_year',
@@ -225,46 +203,10 @@ function readEnv(context, name) {
 }
 
 function getConfig(context) {
-  const baseUrl = readEnv(context, 'MEILI_URL') || readEnv(context, 'NEXT_PUBLIC_MEILI_URL') || DEFAULT_MEILI_URL;
-  const apiKey = readEnv(context, 'MEILI_SEARCH_KEY') || readEnv(context, 'NEXT_PUBLIC_MEILI_KEY');
   return {
-    baseUrl: baseUrl.replace(/\/+$/, ''),
-    apiKey,
     pgUrl: readEnv(context, 'SEARCH_PG_URL').trim().replace(/\/+$/, ''),
     pgKey: readEnv(context, 'SEARCH_PG_KEY'),
-    switchUrl: readEnv(context, 'SEARCH_SWITCH_URL').trim() || DEFAULT_SEARCH_SWITCH_URL,
-    forcedBackend: readEnv(context, 'SEARCH_BACKEND').trim(),
   };
-}
-
-// ─── 后端开关 ───
-const switchState = { backend: 'meili', nextCheck: 0 };
-
-async function currentBackend(config) {
-  if (!config.pgUrl) return 'meili';
-  if (BACKENDS.includes(config.forcedBackend)) return config.forcedBackend;
-  const now = Date.now();
-  if (now < switchState.nextCheck) return switchState.backend;
-  switchState.nextCheck = now + SWITCH_RETRY_SECONDS * 1000; // 先占位：并发请求不重复拉
-  try {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 1500);
-    try {
-      const res = await fetch(config.switchUrl, { signal: ctrl.signal });
-      if (res.ok) {
-        const v = await res.json();
-        if (v && BACKENDS.includes(v.backend)) {
-          switchState.backend = v.backend;
-          switchState.nextCheck = now + SWITCH_TTL_SECONDS * 1000;
-        }
-      }
-    } finally {
-      clearTimeout(timer);
-    }
-  } catch {
-    // 读失败沿用上次的值
-  }
-  return switchState.backend;
 }
 
 class BadRequest extends Error {}
@@ -376,11 +318,8 @@ function parseFilter(raw, indexUid) {
 }
 
 /**
- * clause 列表 → 发给 Meili 的过滤串；is_draft = false 永远在最前，值一律 JSON.stringify（不含原串）。
- *
- * 空串值（如 classification = ""，表示「没有部类」＝未分類）要改写：Meili 1.12 里 `field = ""` 永远筛不到
- * 空值（2026-09-30 用本机 Meili v1.12.8 实测），得写 `field IS EMPTY`。所以前端照索引里的值用 ""，
- * 代理负责翻译：`= ""` → `IS EMPTY`；`IN ["史部", ""]` → `(field IN ["史部"] OR field IS EMPTY)`。
+ * clause 列表 → 规范串，只用作缓存键（沿用 Meili 时代的写法，键不变，已有边缘缓存照样命中）。
+ * 不发给上游：search-api 收的是 clause 列表。
  */
 function buildFilterString(clauses) {
   const parts = ['is_draft = false'];
@@ -402,7 +341,7 @@ function buildFilterString(clauses) {
 }
 
 /**
- * 把一条外来 query 规整成可发给 Meili 的形状。只认 indexUid/q/limit/offset/filter，
+ * 把一条外来 query 规整成可发给 search-api 的形状。只认 indexUid/q/limit/offset/filter，
  * 其余参数（attributesToRetrieve、sort……）一律丢弃，由服务端写死；filter 走 parseFilter 的受限语法。
  */
 function sanitizeQuery(raw, defaultLimit = 5) {
@@ -425,29 +364,6 @@ function parseSort(raw, indexUid) {
   if (typeof raw !== 'string' || !Object.prototype.hasOwnProperty.call(SORT_MAP, raw)) throw new BadRequest('sort 只认 era:asc|desc、title:asc|desc');
   if (!SORT_INDEXES.has(indexUid)) throw new BadRequest(`${indexUid} 索引不支持 sort`);
   return SORT_MAP[raw];
-}
-
-/** 规整后的 query → Meili multi-search 里的一条（服务端写死 filter／字段／高亮） */
-function toMeiliQuery(sq) {
-  const out = {
-    indexUid: sq.indexUid,
-    q: sq.q,
-    limit: sq.limit,
-    offset: sq.offset,
-    // 网站搜索只暴露 production 条目（2026-09 draft 混入回归）；is_draft = false 前端不可改，
-    // 后面只会跟 parseFilter 校验过的筛选
-    filter: buildFilterString(sq.filter),
-    attributesToRetrieve: ATTRIBUTES_TO_RETRIEVE,
-  };
-  if (sq.sort) out.sort = [sq.sort];
-  if (DESCRIPTION_HIGHLIGHT_INDEXES.has(sq.indexUid)) {
-    out.attributesToHighlight = ['description_search'];
-    out.attributesToCrop = ['description_search'];
-    out.cropLength = DESCRIPTION_CROP_LENGTH;
-    out.highlightPreTag = HIGHLIGHT_PRE;
-    out.highlightPostTag = HIGHLIGHT_POST;
-  }
-  return out;
 }
 
 /** 从请求里解析出规整后的 queries 与 locale（GET 查询串或 POST multi-search 体） */
@@ -481,9 +397,9 @@ async function parseQueries(request) {
   return { queries, locale: parseLocale(params.get('locale')) };
 }
 
-/** Meili 返回 → 对外结果：只留白名单字段，_formatted 只留简介片段 */
-function shapeResults(meiliJson, queries) {
-  const results = Array.isArray(meiliJson && meiliJson.results) ? meiliJson.results : [];
+/** search-api 返回 → 对外结果：只留白名单字段，_formatted 只留简介片段 */
+function shapeResults(upstreamJson, queries) {
+  const results = Array.isArray(upstreamJson && upstreamJson.results) ? upstreamJson.results : [];
   return queries.map((sq, i) => {
     const r = results[i] || {};
     const hits = (Array.isArray(r.hits) ? r.hits : []).map((h) => {
@@ -506,7 +422,7 @@ function shapeResults(meiliJson, queries) {
 // ─── 缓存：isolate 内存 LRU ＋（有的话）边缘 Cache API；条目都是 { t: 写入时刻, body } ───
 
 const memoryCache = new Map(); // key → { t, body }
-const inflight = new Map(); // key → Promise<{ body, cacheable, timing }>
+const inflight = new Map(); // key → Promise<{ body }>
 
 function cacheKey(queries, locale) {
   const key = JSON.stringify(queries.map((q) => [q.indexUid, q.q, q.limit, q.offset, buildFilterString(q.filter), q.sort]));
@@ -608,9 +524,9 @@ function serverTiming() {
   };
 }
 
-/** Meili 自报的处理耗时：multi-search 每条一个 processingTimeMs，取最大 */
-function meiliProcessingMs(meiliJson) {
-  const results = Array.isArray(meiliJson && meiliJson.results) ? meiliJson.results : [];
+/** search-api 自报的处理耗时：每条一个 processingTimeMs，取最大 */
+function upstreamProcessingMs(upstreamJson) {
+  const results = Array.isArray(upstreamJson && upstreamJson.results) ? upstreamJson.results : [];
   const ms = results.map((r) => r && r.processingTimeMs).filter((n) => typeof n === 'number');
   return ms.length ? Math.max(...ms) : undefined;
 }
@@ -625,45 +541,7 @@ class UpstreamError extends Error {
   }
 }
 
-async function callMeili(config, queries, timing, attempt = 1) {
-  const t0 = clock();
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), UPSTREAM_TIMEOUT_MS);
-  try {
-    let res;
-    try {
-      res = await fetch(`${config.baseUrl}/multi-search`, {
-        method: 'POST',
-        signal: ctrl.signal,
-        headers: {
-          'Content-Type': 'application/json',
-          ...(config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {}),
-        },
-        body: JSON.stringify({ queries: queries.map(toMeiliQuery) }),
-      });
-    } catch (e) {
-      const timedOut = ctrl.signal.aborted;
-      throw new UpstreamError(timedOut ? 'timeout' : `fetch failed: ${e && e.message}`, timedOut ? 504 : 502);
-    }
-    if (!res.ok) {
-      // 带上 Meili 的错误码（只在服务端用，不回传给浏览器）：sort 降级只认排序类错误
-      let code;
-      try {
-        const err = await res.json();
-        if (err && typeof err.code === 'string') code = err.code;
-      } catch {
-        // 上游没给 JSON 就没有 code
-      }
-      throw new UpstreamError(`HTTP ${res.status}`, res.status, code);
-    }
-    return await res.json();
-  } finally {
-    clearTimeout(timer);
-    if (timing) timing.add('upstream', clock() - t0, String(attempt));
-  }
-}
-
-/** 规整后的 query → search-api 的一条（filter 直接用 parseFilter 的 clause 列表，不拼 Meili 串） */
+/** 规整后的 query → search-api 的一条（filter 直接用 parseFilter 的 clause 列表） */
 function toPgQuery(sq) {
   const out = { indexUid: sq.indexUid, q: sq.q, limit: sq.limit, offset: sq.offset, filter: sq.filter };
   if (sq.sort) out.sort = sq.sort;
@@ -671,6 +549,7 @@ function toPgQuery(sq) {
 }
 
 async function callPg(config, queries, timing) {
+  if (!config.pgUrl) throw new UpstreamError('SEARCH_PG_URL 没配', 503);
   const t0 = clock();
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), UPSTREAM_TIMEOUT_MS);
@@ -691,25 +570,7 @@ async function callPg(config, queries, timing) {
     return await res.json();
   } finally {
     clearTimeout(timer);
-    if (timing) timing.add('pg', clock() - t0);
-  }
-}
-
-/** shadow：后台打 PG，与 Meili 结果比前 5 名 id 重合度，只写日志（console.log 一行 JSON，可在边缘日志里统计） */
-async function shadowCompare(config, queries, meiliJson, ms) {
-  const t0 = clock();
-  try {
-    const pgJson = await callPg(config, queries, null);
-    const a = shapeResults(meiliJson, queries);
-    const b = shapeResults(pgJson, queries);
-    const rows = queries.map((q, i) => {
-      const ma = a[i].hits.slice(0, 5).map((h) => h.id);
-      const pb = b[i].hits.slice(0, 5).map((h) => h.id);
-      return { i: q.indexUid, q: q.q, top1: ma[0] === pb[0], overlap5: ma.filter((x) => pb.includes(x)).length, n: ma.length };
-    });
-    console.log(JSON.stringify({ shadow: 'ok', ms_pg: Math.round(clock() - t0), ms_meili: ms, rows }));
-  } catch (e) {
-    console.log(JSON.stringify({ shadow: 'error', error: String(e && e.message), ms_pg: Math.round(clock() - t0) }));
+    if (timing) timing.add('upstream', clock() - t0);
   }
 }
 
@@ -722,60 +583,22 @@ function json(status, obj, extraHeaders = {}) {
 
 const UNAVAILABLE_MESSAGE = '搜索服务暂时不可用，已切换到简易搜索（仅按书名、作者匹配）。';
 
-/**
- * 打上游并规整出响应体。sort 降级的结果标 cacheable: false（不进缓存）；成功且可缓存的顺手写缓存
- * （内存当场写，边缘缓存交给 waitUntil）。上游失败抛 UpstreamError。
- */
-async function loadFromUpstream(context, queries, locale, key, timing, backend = 'meili') {
-  const config = getConfig(context);
-  let meiliJson;
-  let sortIgnored = false;
-  let usedPg = false;
-  let pgError = '';
-  if (backend === 'pg') {
-    try {
-      meiliJson = await callPg(config, queries, timing);
-      usedPg = true;
-    } catch (e) {
-      console.log(JSON.stringify({ pg: 'fallback_to_meili', error: String(e && e.message) }));
-      // 调试头 X-Search-Pg-Error：只给错误类别与状态码，去掉地址／IP，不泄露上游
-      pgError = String((e && (e.code || e.name)) || 'error') + (e && e.status ? ` ${e.status}` : '') + ': ' + String((e && e.message) || '').replace(/https?:\/\/\S+/g, '<url>').replace(/\d{1,3}(\.\d{1,3}){3}(:\d+)?/g, '<ip>').replace(/[^\x20-\x7e]/g, '?').slice(0, 120);
-    }
-  }
-  try {
-    if (!usedPg) meiliJson = await callMeili(config, queries, timing);
-  } catch (e) {
-    // 索引还没重建出可排序字段时 Meili 对 sort 回 400 + invalid_search_sort：去掉 sort 重发一次，按相关度出结果。
-    // 只认排序类错误码——其它 400（filter 写错等）照常当失败，不能被降级悄悄吞掉
-    if (e && e.status === 400 && typeof e.code === 'string' && e.code.startsWith('invalid_search_sort') && queries.some((q) => q.sort)) {
-      sortIgnored = true;
-      meiliJson = await callMeili(config, queries.map((q) => ({ ...q, sort: null })), timing, 2);
-    } else {
-      throw e;
-    }
-  }
-  timing.add(usedPg ? 'pg_db' : 'meili', meiliProcessingMs(meiliJson));
-  if (backend === 'shadow' && !usedPg && Math.random() < SHADOW_SAMPLE) {
-    const job = shadowCompare(config, queries, meiliJson, meiliProcessingMs(meiliJson));
-    if (context && typeof context.waitUntil === 'function') context.waitUntil(job);
-  }
-
-  const shaped = localizeResults(shapeResults(meiliJson, queries), locale);
-  if (sortIgnored) {
-    // 降级结果（没排序）不进缓存：否则索引重建后一段时间内同一查询还会命中这份未排序的结果
-    return { body: JSON.stringify({ results: shaped.map((r) => ({ ...r, sortIgnored: true })) }), cacheable: false, backend: usedPg ? 'pg' : 'meili', pgError };
-  }
+/** 打上游并规整出响应体；成功的顺手写缓存（内存当场写，边缘缓存交给 waitUntil）。上游失败抛 UpstreamError。 */
+async function loadFromUpstream(context, queries, locale, key, timing) {
+  const upstreamJson = await callPg(getConfig(context), queries, timing);
+  timing.add('db', upstreamProcessingMs(upstreamJson));
+  const shaped = localizeResults(shapeResults(upstreamJson, queries), locale);
   const entry = { t: Date.now(), body: JSON.stringify({ results: shaped }) };
   memorySet(key, entry);
   await deferOrAwait(context, edgePut(key, entry));
-  return { body: entry.body, cacheable: true, backend: usedPg ? 'pg' : 'meili', pgError };
+  return { body: entry.body };
 }
 
 /** 同一 isolate 里同一查询并发只打一次上游（热门词刚过期时一拥而上） */
-function loadOnce(context, queries, locale, key, timing, backend) {
+function loadOnce(context, queries, locale, key, timing) {
   let p = inflight.get(key);
   if (!p) {
-    p = loadFromUpstream(context, queries, locale, key, timing, backend).finally(() => {
+    p = loadFromUpstream(context, queries, locale, key, timing).finally(() => {
       if (inflight.get(key) === p) inflight.delete(key);
     });
     inflight.set(key, p);
@@ -798,22 +621,20 @@ async function handleSearch(context) {
   }
   timing.add('parse', timing.since(t0));
 
-  let backend = 'meili';
   const okHeaders = (state) => ({
     'Cache-Control': `public, max-age=${BROWSER_MAX_AGE_SECONDS}`,
     'X-Search-Cache': state,
-    'X-Search-Backend': backend,
+    'X-Search-Backend': 'pg',
     'Server-Timing': timing.header(),
   });
 
-  // 空查询：不打上游（Meili 空 q 会返回全表占位结果）
+  // 空查询：不打上游
   if (queries.every((q) => !q.q)) {
     return json(200, { results: shapeResults({ results: [] }, queries) }, okHeaders('EMPTY'));
   }
 
-  backend = await currentBackend(getConfig(context));
-  // pg 的结果单独成键：切换（或回滚）后不会互相吃到对方的缓存；shadow 返回的是 Meili 结果，与 meili 共键
-  const key = (backend === 'pg' ? 'pg|' : '') + cacheKey(queries, locale);
+  // 键前缀 pg| 沿用切换期的写法（Meili 时代无前缀的旧条目不会被拿来用）
+  const key = 'pg|' + cacheKey(queries, locale);
   const now = Date.now();
   t0 = clock();
   let entry = memoryGet(key, now);
@@ -829,14 +650,14 @@ async function handleSearch(context) {
     if (age < CACHE_FRESH_SECONDS * 1000) return json(200, entry.body, okHeaders('HIT'));
     if (canDefer) {
       // 先给旧的，后台刷新；刷新失败不影响这次响应（旧的还能撑到 STALE 期满）
-      context.waitUntil(loadOnce(context, queries, locale, key, serverTiming(), backend).catch(() => {}));
+      context.waitUntil(loadOnce(context, queries, locale, key, serverTiming()).catch(() => {}));
       return json(200, entry.body, okHeaders('STALE'));
     }
   }
 
   let loaded;
   try {
-    loaded = await loadOnce(context, queries, locale, key, timing, backend);
+    loaded = await loadOnce(context, queries, locale, key, timing);
   } catch (e) {
     // 上游挂了但手里有 STALE 期内的旧结果：先给旧的，比退回简易搜索强
     if (entry) return json(200, entry.body, okHeaders('STALE'));
@@ -845,10 +666,7 @@ async function handleSearch(context) {
     // 不回传上游地址与原始报错，只给代码与提示
     return json(503, { error: UNAVAILABLE_MESSAGE, code }, { 'Cache-Control': 'no-store', 'Retry-After': '30', 'Server-Timing': timing.header() });
   }
-  if (!loaded.cacheable) {
-    return json(200, loaded.body, { 'Cache-Control': 'no-store', 'X-Search-Cache': 'BYPASS', 'X-Search-Backend': loaded.backend, ...(loaded.pgError ? { 'X-Search-Pg-Error': loaded.pgError } : {}), 'Server-Timing': timing.header() });
-  }
-  return json(200, loaded.body, { ...okHeaders('MISS'), 'X-Search-Backend': loaded.backend, ...(loaded.pgError ? { 'X-Search-Pg-Error': loaded.pgError } : {}) });
+  return json(200, loaded.body, okHeaders('MISS'));
 }
 
 // ─── 响应压缩（overview#487） ───
