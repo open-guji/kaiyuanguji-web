@@ -164,7 +164,7 @@ function BookIndexContent() {
           initialQuery={searchQuery}
           onQueryChange={handleQueryChange}
         />
-        {/* 去正文搜索（/search）的入口。构建期开关 NEXT_PUBLIC_FULLTEXT_TAB 默认关，关时渲染为空；开着时再看运行时开关（/api/fulltext?op=status） */}
+        {/* 去正文搜索（/search）的入口。运行时开关（/api/fulltext?op=status）关时渲染为空 */}
         <FulltextCrossLink q={searchQuery} />
       </div>
       </BidUrlProvider>
