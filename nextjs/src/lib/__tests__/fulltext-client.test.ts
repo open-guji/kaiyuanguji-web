@@ -1,5 +1,5 @@
 import sample from '../fulltext/__fixtures__/sample_response.json';
-import { fetchFulltext, fetchFulltextStatus, buildFulltextUrl, isFulltextResponse } from '../fulltext/fulltext-client';
+import { fetchFulltext, fetchFulltextStatus, buildFulltextUrl, isFulltextResponse, hitReaderHref, wrapFlat } from '../fulltext/fulltext-client';
 
 const resp = (status: number, body?: unknown, headers: Record<string, string> = {}) =>
     ({
@@ -16,16 +16,32 @@ describe('fulltext-client', () => {
         expect(r.ok).toBe(true);
         if (r.ok) {
             expect(Object.keys(r.data).sort()).toEqual(Object.keys(sample).sort());
-            expect(r.data.groups[0].hits[0].label).toBe('學而第一');
-            expect(r.data.groups[0].hits[1].label).toBeNull();
+            expect(r.data.groups[0].title).toBe('論語注疏（武英殿本）');
+            expect(r.data.groups[0].hits[0].label).toBe('卷一');
+            expect(r.data.groups[1].hits[0].label).toBeNull();
         }
     });
-    it('URL：只带给定参数，q 被编码', () => {
-        const u = buildFulltextUrl({ q: '學 而&x', mode: 'exact', limit: 20.7, offset: 0 });
-        expect(u).toBe('/api/fulltext?q=%E5%AD%B8+%E8%80%8C%26x&mode=exact&limit=20&offset=0');
+    it('URL：只带给定参数，q 被编码；mode=plain 不写', () => {
+        const u = buildFulltextUrl({ q: '學 而&x', mode: 'exact', limit: 20.7, books: ['abc12345', 'def67890'], cursor: 'c1' });
+        expect(u).toBe('/api/fulltext?q=%E5%AD%B8+%E8%80%8C%26x&mode=exact&books=abc12345%2Cdef67890&limit=20&cursor=c1');
+        expect(buildFulltextUrl({ q: 'a', mode: 'plain', group: 'none' })).toBe('/api/fulltext?q=a&group=none');
+    });
+    it('平铺响应包成一组；阅读页链接只取本站路径', async () => {
+        const flat = { ...sample, groups: undefined, hits: sample.groups[0].hits.map((h) => ({ ...h, title: '某書' })) };
+        delete (flat as any).groups;
+        const w = wrapFlat(flat) as any;
+        expect(isFulltextResponse(w)).toBe(true);
+        expect(w.groups).toHaveLength(1);
+        expect(w.groups[0]).toMatchObject({ book_id: 'd59df01bxyz1', title: '某書', hit_count: sample.total.passages });
+        const r = await fetchFulltext({ q: 'a', group: 'none' }, withFetch(async () => resp(200, flat)));
+        expect(r.ok && r.data.groups[0].hits.length).toBe(2);
+        expect(hitReaderHref(sample.groups[0].hits[0])).toBe('/read/d59df01bxyz1/001?ft=001%3A4-9&ftq=%E5%AD%B8');
+        expect(hitReaderHref({ url: 'javascript:alert(1)', book_id: 'b', chapter: '002' })).toBe('/read/b/002');
+        expect(hitReaderHref({ book_id: 'b', chapter: '002' })).toBe('/read/b/002');
     });
     it('400 / 429(Retry-After) / 503 / 504', async () => {
         expect(await fetchFulltext({ q: 'a' }, withFetch(async () => resp(400)))).toEqual({ ok: false, kind: 'bad_query', status: 400 });
+        expect(await fetchFulltext({ q: 'a' }, withFetch(async () => resp(400, { error: 'bad_query', message: '太长' })))).toEqual({ ok: false, kind: 'bad_query', status: 400, message: '太长' });
         expect(await fetchFulltext({ q: 'a' }, withFetch(async () => resp(429, undefined, { 'Retry-After': '30' }))))
             .toEqual({ ok: false, kind: 'rate_limited', status: 429, retryAfterSec: 30 });
         expect(await fetchFulltext({ q: 'a' }, withFetch(async () => resp(429)))).toMatchObject({ kind: 'rate_limited', retryAfterSec: null });

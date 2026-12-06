@@ -1,60 +1,65 @@
 /**
- * 全文搜索客户端（GUJI-163 / F6 步 2）：`/api/fulltext`（F1 契约）的类型与 `fetchFulltext()`。
+ * 全文搜索客户端：网站代理 `/api/fulltext`（转 guji-text-search 规范 v1 的 `/v1/search`）的类型与请求。
  *
- * - `matches` 是章内 Unicode 码点偏移（见 fulltext-offsets.ts）；`passage` 是该段在章内的 [起,止) 码点区间。
- * - `snippet` 是响应里唯一可作 innerHTML 的字段（只含 `<mark>`）；`q`、`label`、`title` 一律当文本节点。
+ * - 响应形状见 guji-text-search api/spec.md §4.2；代理只额外给每组补 `title`、`byline`（查不到就不补）。
+ * - `snippet` 是响应里唯一可作 innerHTML 的字段（引擎已转义，只含 `<mark>`）；其余字段一律当文本。
+ * - `matches` 是段内码点偏移；`url` 是阅读页链接（带 `?ft=<章>:<起>-<止>&ftq=`，章内码点偏移），前端只取路径部分。
  * - 错误不抛给调用方：返回判别联合 `{ ok:false, kind }`，界面按 kind 降级。
- * - 运行时开关：`fetchFulltextStatus()` 查 `/api/fulltext?op=status`（边缘函数读 COS 上的开关文件）；
- *   搜索时边缘函数回 503 `{error:'disabled'}` 映射成 kind `disabled`，界面据此立刻隐藏入口。
+ * - 运行时开关：`fetchFulltextStatus()` 查 `/api/fulltext?op=status`；搜索时代理回 503 `{error:'disabled'}` 映射成 kind `disabled`。
  */
 
-/** near＝差一字（多一字、少一字、错一字都算，≥4 字才放宽）；前端暂不提供入口 */
-export type FulltextMode = 'exact' | 'fuzzy' | 'near';
-export type CodepointRange = [number, number];
+/** plain＝繁简异体归一（默认）；exact＝只认原字；near＝差一字（多一字、少一字、错一字，四字以上才放宽） */
+export type FulltextMode = 'plain' | 'exact' | 'near';
+export const FULLTEXT_MODES: FulltextMode[] = ['plain', 'exact', 'near'];
+
+export interface FulltextMatch { start: number; end: number; ref?: string }
 
 export interface FulltextHit {
+    id: string;
+    book_id: string;
     chapter: string;
+    seq: number;
     label: string | null;
-    passage: CodepointRange;
-    matches: CodepointRange[];
+    length: number;
+    matches: FulltextMatch[];
     snippet: string;
+    url?: string;
+    /** 平铺（group=none）时代理补的书名 */
+    title?: string;
 }
 
 export interface FulltextGroup {
-    entry: string;
-    title: string;
+    book_id: string;
+    title?: string;
+    byline?: string;
     hit_count: number;
-    /** 仅 mode=near：该书完全命中原串的段数 */
-    exact_count?: number;
+    group_capped?: boolean;
     hits: FulltextHit[];
 }
 
 export interface FulltextResponse {
-    q: string;
-    mode: FulltextMode;
-    normalized: string;
-    truncated: boolean;
-    total_books: number;
-    total_books_capped: boolean;
-    has_more: boolean;
-    total_hits: number;
-    capped: boolean;
+    query: { q: string; mode: FulltextMode; normalized: string; truncated: boolean; near_active?: boolean };
+    total: { passages: number; books: number; capped: boolean };
     groups: FulltextGroup[];
-    took_ms: { search: number; locate: number; total: number };
+    next_cursor: string | null;
+    diagnostics?: { code: string; message?: string }[];
+    took_ms?: number | Record<string, number>;
 }
 
 export interface FulltextParams {
     q: string;
     mode?: FulltextMode;
-    group?: string;
+    /** 只在这些书里搜（书 id） */
+    books?: string[];
+    /** book＝按书分组（默认）；none＝平铺，客户端把平铺结果包成一组（只用于限定一本书时） */
+    group?: 'book' | 'none';
     limit?: number;
-    offset?: number;
     per_book?: number;
-    entry?: string;
+    cursor?: string | null;
 }
 
 export type FulltextError =
-    | { ok: false; kind: 'bad_query'; status: 400 }
+    | { ok: false; kind: 'bad_query'; status: 400; message?: string }
     | { ok: false; kind: 'rate_limited'; status: 429; retryAfterSec: number | null }
     | { ok: false; kind: 'unavailable'; status: 503 }
     | { ok: false; kind: 'disabled'; status: 503 }
@@ -66,33 +71,62 @@ export type FulltextResult = { ok: true; data: FulltextResponse } | FulltextErro
 
 export const FULLTEXT_ENDPOINT = '/api/fulltext';
 export const FULLTEXT_TIMEOUT_MS = 10000;
+/** 与代理一致：查询最多 64 个字 */
+export const FULLTEXT_MAX_Q = 64;
 
 export function buildFulltextUrl(p: FulltextParams, base = FULLTEXT_ENDPOINT): string {
     const u = new URLSearchParams();
     u.set('q', p.q);
-    if (p.mode) u.set('mode', p.mode);
-    if (p.group) u.set('group', p.group);
-    if (p.entry) u.set('entry', p.entry);
-    for (const k of ['limit', 'offset', 'per_book'] as const) {
+    if (p.mode && p.mode !== 'plain') u.set('mode', p.mode);
+    if (p.books?.length) u.set('books', p.books.join(','));
+    if (p.group === 'none') u.set('group', 'none');
+    for (const k of ['limit', 'per_book'] as const) {
         const v = p[k];
         if (typeof v === 'number' && Number.isFinite(v)) u.set(k, String(Math.trunc(v)));
     }
+    if (p.cursor) u.set('cursor', p.cursor);
     return `${base}?${u.toString()}`;
 }
 
-const isRange = (r: unknown): r is CodepointRange =>
-    Array.isArray(r) && r.length === 2 && Number.isInteger(r[0]) && Number.isInteger(r[1]);
+/** 平铺响应（group=none，顶层 hits）包成一组，界面只处理分组形状 */
+export function wrapFlat(v: unknown): unknown {
+    if (!v || typeof v !== 'object') return v;
+    const o = v as Record<string, any>;
+    if (Array.isArray(o.groups) || !Array.isArray(o.hits)) return v;
+    const first = o.hits[0];
+    const { hits, ...rest } = o;
+    const groups = first && typeof first.book_id === 'string'
+        ? [{ book_id: first.book_id, ...(typeof first.title === 'string' ? { title: first.title } : {}), hit_count: o.total?.passages ?? hits.length, hits }]
+        : [];
+    return { ...rest, groups };
+}
 
-/** 形态检查：只确认客户端要用到的字段；多余字段忽略（向前兼容）。 */
+const isMatch = (m: any): m is FulltextMatch => !!m && Number.isInteger(m.start) && Number.isInteger(m.end);
+
+/** 形态检查：只确认界面要用到的字段；多余字段忽略（向前兼容）。 */
 export function isFulltextResponse(v: unknown): v is FulltextResponse {
     if (!v || typeof v !== 'object') return false;
-    const o = v as Record<string, unknown>;
-    if (typeof o.q !== 'string' || typeof o.total_hits !== 'number' || !Array.isArray(o.groups)) return false;
+    const o = v as Record<string, any>;
+    if (!o.query || typeof o.query.q !== 'string') return false;
+    if (!o.total || typeof o.total.passages !== 'number' || typeof o.total.books !== 'number') return false;
+    if (!Array.isArray(o.groups)) return false;
+    if (o.next_cursor !== null && o.next_cursor !== undefined && typeof o.next_cursor !== 'string') return false;
     return o.groups.every((g: any) =>
-        g && typeof g.entry === 'string' && typeof g.title === 'string' && Array.isArray(g.hits) &&
+        g && typeof g.book_id === 'string' && typeof g.hit_count === 'number' && Array.isArray(g.hits) &&
         g.hits.every((h: any) =>
-            h && typeof h.chapter === 'string' && isRange(h.passage) && Array.isArray(h.matches) &&
-            h.matches.every(isRange) && typeof h.snippet === 'string'));
+            h && typeof h.id === 'string' && typeof h.chapter === 'string' && typeof h.snippet === 'string' &&
+            Array.isArray(h.matches) && h.matches.every(isMatch)));
+}
+
+/** 阅读页链接：引擎给的是绝对地址（站点可能不同），只取路径＋查询串，留在本站 */
+export function hitReaderHref(hit: Pick<FulltextHit, 'url' | 'book_id' | 'chapter'>): string {
+    if (hit.url) {
+        try {
+            const u = new URL(hit.url, 'https://x.invalid');
+            if (u.pathname.startsWith('/read/')) return `${u.pathname}${u.search}`;
+        } catch { /* 落到下面 */ }
+    }
+    return `/read/${encodeURIComponent(hit.book_id)}/${encodeURIComponent(hit.chapter)}`;
 }
 
 export async function fetchFulltext(
@@ -107,27 +141,29 @@ export async function fetchFulltext(
     opts.signal?.addEventListener('abort', () => ctrl.abort());
     try {
         const res = await f(buildFulltextUrl(p, opts.base), { signal: ctrl.signal, headers: { Accept: 'application/json' } });
-        if (res.status === 400) return { ok: false, kind: 'bad_query', status: 400 };
+        let body: any = null;
+        const readBody = async () => { try { body = await res.json(); } catch { body = null; } return body; };
+        if (res.status === 400) {
+            await readBody();
+            const message = body && typeof body.message === 'string' ? body.message : undefined;
+            return { ok: false, kind: 'bad_query', status: 400, ...(message ? { message } : {}) };
+        }
         if (res.status === 429) {
             const raw = res.headers?.get?.('Retry-After');
             const ra = raw ? Number(raw) : NaN;
             return { ok: false, kind: 'rate_limited', status: 429, retryAfterSec: Number.isFinite(ra) && ra >= 0 ? ra : null };
         }
         if (res.status === 503) {
-            // 全局开关关了（边缘函数回 {error:'disabled'}）与服务忙／预热中（busy／warming…）分开
-            let err: unknown;
-            try { err = await res.json(); } catch { err = null; }
-            const disabled = !!err && typeof err === 'object' && (err as { error?: unknown }).error === 'disabled';
-            return disabled ? { ok: false, kind: 'disabled', status: 503 } : { ok: false, kind: 'unavailable', status: 503 };
+            await readBody();
+            return body?.error === 'disabled' ? { ok: false, kind: 'disabled', status: 503 } : { ok: false, kind: 'unavailable', status: 503 };
         }
         if (res.status === 504) return { ok: false, kind: 'timeout', status: 504 };
         if (!res.ok) return { ok: false, kind: 'bad_response', status: res.status };
-        let json: unknown;
-        try { json = await res.json(); } catch { return { ok: false, kind: 'bad_response', status: res.status }; }
-        return isFulltextResponse(json) ? { ok: true, data: json } : { ok: false, kind: 'bad_response', status: res.status };
+        await readBody();
+        body = wrapFlat(body);
+        return isFulltextResponse(body) ? { ok: true, data: body } : { ok: false, kind: 'bad_response', status: res.status };
     } catch {
         if (timedOut) return { ok: false, kind: 'timeout' };
-        if (opts.signal?.aborted) return { ok: false, kind: 'offline' };
         return { ok: false, kind: 'offline' };
     } finally {
         clearTimeout(timer);

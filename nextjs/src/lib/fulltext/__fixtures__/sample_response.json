@@ -1,49 +1,91 @@
 {
-  "q": "學而時習之",
-  "mode": "fuzzy",
-  "normalized": "学而时习之",
-  "truncated": false,
-  "total_books": 2,
-  "total_books_capped": false,
-  "has_more": false,
-  "total_hits": 3,
-  "capped": false,
+  "query": {
+    "q": "学而时习之",
+    "mode": "plain",
+    "normalized": "学而时习之",
+    "truncated": false,
+    "near_active": false
+  },
+  "total": {
+    "passages": 3,
+    "books": 2,
+    "capped": false
+  },
   "groups": [
     {
-      "entry": "d59df01avcw0",
-      "title": "論語集解",
+      "book_id": "d59df01bxyz1",
       "hit_count": 2,
+      "group_capped": false,
       "hits": [
         {
+          "id": "guji:d59df01bxyz1.default:001.1",
+          "book_id": "d59df01bxyz1",
           "chapter": "001",
-          "label": "學而第一",
-          "passage": [0, 38],
-          "matches": [[3, 8]],
-          "snippet": "子曰：<mark>學而時習之</mark>，不亦說乎？"
+          "seq": 1,
+          "label": "卷一",
+          "length": 49,
+          "matches": [
+            {
+              "start": 4,
+              "end": 9,
+              "ref": "guji:d59df01bxyz1.default:001.1@學而時習之[1]"
+            }
+          ],
+          "snippet": "夫子嘗言<mark>學而時習之</mark>，其義在是。又曰學而習之，蓋省文也。\n\n:zi[亻爾]曰學而…",
+          "url": "https://site.example/read/d59df01bxyz1/001?ft=001%3A4-9&ftq=%E5%AD%B8"
         },
         {
-          "chapter": "020",
-          "label": null,
-          "passage": [112, 160],
-          "matches": [[130, 135]],
-          "snippet": "故曰<mark>學而時習之</mark>者，言不廢也。"
+          "id": "guji:d59df01bxyz1.default:002.1",
+          "book_id": "d59df01bxyz1",
+          "chapter": "002",
+          "seq": 1,
+          "label": "卷二",
+          "length": 21,
+          "matches": [
+            {
+              "start": 0,
+              "end": 5,
+              "ref": "guji:d59df01bxyz1.default:002.1@学而时习之[1]"
+            }
+          ],
+          "snippet": "<mark>学而时习之</mark>，简体抄本。三人行必有我师焉。\n",
+          "url": "https://site.example/read/d59df01bxyz1/002?ft=002%3A0-5&ftq=%E5%AD%B8"
         }
-      ]
+      ],
+      "title": "論語注疏（武英殿本）",
+      "byline": "〔魏〕何晏注"
     },
     {
-      "entry": "d59df01bxyz1",
-      "title": "示例書名",
+      "book_id": "d59df01avcw0",
       "hit_count": 1,
+      "group_capped": false,
       "hits": [
         {
-          "chapter": "003",
-          "label": "示例章",
-          "passage": [0, 20],
-          "matches": [[4, 9]],
-          "snippet": "夫子嘗言<mark>學而時習之</mark>，其義在是。"
+          "id": "guji:d59df01avcw0.default:001.1",
+          "book_id": "d59df01avcw0",
+          "chapter": "001",
+          "seq": 1,
+          "label": null,
+          "length": 82,
+          "matches": [
+            {
+              "start": 4,
+              "end": 9,
+              "ref": "guji:d59df01avcw0.default:001.1@學而時習之[1]"
+            }
+          ],
+          "snippet": "子曰：「<mark>學而時習之</mark>，不亦說乎？有朋自遠方來，不亦樂乎？人不知而不慍，不亦君子乎…",
+          "url": "https://site.example/read/d59df01avcw0/001?ft=001%3A4-9&ftq=%E5%AD%B8"
         }
       ]
     }
   ],
-  "took_ms": { "search": 18.2, "locate": 4.1, "total": 23.0 }
+  "next_cursor": null,
+  "diagnostics": [],
+  "versions": {
+    "spec": "0.3.1",
+    "engine": "naive-reference",
+    "corpus": "fixture@1",
+    "normalizer": "charmap@66e5a872"
+  }
 }

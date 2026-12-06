@@ -13,6 +13,7 @@ import { readHome } from './read-home';
 import { bookIndex } from './book-index';
 import { seo } from './seo';
 import { charfix } from './charfix';
+import { fulltext } from './fulltext';
 
 export const NAMESPACES = {
     nav,
@@ -26,6 +27,7 @@ export const NAMESPACES = {
     bookIndex,
     seo,
     charfix,
+    fulltext,
 } satisfies Record<string, MessageSet<unknown>>;
 
 export type SiteMessages = { [K in keyof typeof NAMESPACES]: (typeof NAMESPACES)[K]['zh-Hant'] };
