@@ -29,12 +29,13 @@ describe('关于页（N6）', () => {
         expect(screen.queryByRole('heading', { name: '团队' })).toBeNull();
     });
 
-    it('致谢只列维基文库和 Kanripo', () => {
+    it('致谢列维基文库、Kanripo 和 CHGIS', () => {
         render(<AboutPage />);
         const thanks = document.getElementById('thanks')!;
         expect(within(thanks).getAllByRole('link').map((a) => a.textContent)).toEqual([
             '维基文库',
             'Kanripo（漢籍リポジトリ）',
+            'CHGIS 中国历史地理信息系统',
         ]);
     });
 
