@@ -26,6 +26,19 @@ jest.mock('@/lib/transport', () => ({
 import ReaderClient from '../ReaderClient';
 
 const SHIXU = 'd59f2ew0ctmo';
+
+/** 2026-12 改版：版本在工具条「文本 ▾」选单里（source-version 项），不再是原生下拉框 */
+async function openTextMenu() {
+    const btn = await screen.findByTestId('text-source');
+    if (btn.getAttribute('aria-expanded') !== 'true') fireEvent.click(btn);
+    return screen.findAllByTestId('source-version');
+}
+const label = (el: HTMLElement) => (el.textContent ?? '').replace('✓', '');
+const checked = (els: HTMLElement[]) => els.find((e) => e.getAttribute('aria-checked') === 'true')?.getAttribute('data-value');
+async function pickVersion(key: string) {
+    const items = await openTextMenu();
+    await act(async () => { fireEvent.click(items.find((e) => e.getAttribute('data-value') === key)!); });
+}
 const TWO = { id: SHIXU, versions: [version('default', '維基文庫', 'transcription', 'CC BY-SA 4.0'), version('kanripo', 'Kanripo', 'transcription', 'CC BY 4.0')] };
 
 beforeEach(() => {
@@ -35,28 +48,29 @@ beforeEach(() => {
 });
 
 describe('阅读页版本下拉框', () => {
-    it('两份版本：工具条出「版本」下拉框，默认主版本，选项只写来源', async () => {
+    it('两份版本：工具条「文本」选单列出两份，默认主版本，选项只写来源；不再有自带的「来源」下拉框', async () => {
         render(<ReaderClient id={SHIXU} initial={{ chapter: '001' }} bookTitle="詩序" />);
-        const select = await screen.findByRole('combobox', { name: '来源' });
-        expect(select).toHaveValue('default');
-        expect(Array.from(select.querySelectorAll('option')).map((o) => o.textContent)).toEqual(['维基文库', 'Kanripo']);
+        const items = await openTextMenu();
+        expect(checked(items)).toBe('default');
+        expect(items.map(label)).toEqual(['维基文库', 'Kanripo']);
+        expect(screen.queryByRole('combobox', { name: '来源' })).toBeNull();
     });
 
     it('切换版本：地址变成 /<key>/<章>，停在同一章（对不上回第一章），出处授权跟着变', async () => {
         window.history.replaceState(null, '', `/read/${SHIXU}/003`);
         pathname = `/read/${SHIXU}/003`;
         render(<ReaderClient id={SHIXU} initial={{ chapter: '003' }} bookTitle="詩序" />);
-        const select = await screen.findByRole('combobox', { name: '来源' });
+        await openTextMenu();
         await waitFor(() => expect(screen.getAllByText(/CC BY-SA 4\.0/).length).toBeGreaterThan(0));
 
         // Kanripo 只有 1 章，003 对不上 → 第一章
-        await act(async () => { fireEvent.change(select, { target: { value: 'kanripo' } }); });
+        await pickVersion('kanripo');
         await waitFor(() => expect(window.location.pathname).toBe(`/read/${SHIXU}/kanripo/001`));
         await waitFor(() => expect(screen.getAllByText(/CC BY 4\.0/).length).toBeGreaterThan(0));
         expect(screen.queryByText(/CC BY-SA 4\.0/)).toBeNull();
 
         // 切回主版本，地址里不带 key
-        await act(async () => { fireEvent.change(await screen.findByRole('combobox', { name: '来源' }), { target: { value: 'default' } }); });
+        await pickVersion('default');
         await waitFor(() => expect(window.location.pathname).toBe(`/read/${SHIXU}/001`));
     });
 
@@ -79,9 +93,9 @@ describe('阅读页版本下拉框', () => {
     it('有全文版又有别的全文版：下拉只列全文版，主版本在前', async () => {
         manifest = { id: SHIXU, versions: [version('default', '整理本', 'collated', '未知'), version('wikisource', '維基文庫', 'transcription', 'CC BY-SA 4.0'), version('kanripo', 'Kanripo', 'transcription', 'CC BY 4.0')] };
         render(<ReaderClient id={SHIXU} initial={{ chapter: '001' }} bookTitle="詩序" />);
-        const select = await screen.findByRole('combobox', { name: '来源' });
-        expect(select).toHaveValue('wikisource');
-        expect(Array.from(select.querySelectorAll('option')).map((o) => o.textContent)).toEqual(['维基文库', 'Kanripo']);
+        const items = await openTextMenu();
+        expect(checked(items)).toBe('wikisource');
+        expect(items.map(label)).toEqual(['维基文库', 'Kanripo']);
     });
 
     it('只有整理本且 license=未知：保留 default，license 原样显示「未知」（不改写）', async () => {
