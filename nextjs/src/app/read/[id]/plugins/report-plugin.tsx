@@ -54,7 +54,7 @@ interface Snap {
 interface InlineEdit {
     active: boolean;
     dirty: number;
-    start(s: { paragraphs: ReadonlyArray<{ key: string; text: string; heading?: number }>; focus?: string }): void;
+    start(s: { paragraphs: ReadonlyArray<{ key: string; text: string; heading?: number; page?: number }>; focus?: string; hint?: string }): void;
     stop(): void;
     read(): Map<string, string>;
 }
@@ -181,9 +181,9 @@ export function reportPlugin(o: ReportPluginOpts): ReaderPlugin {
                 },
             ];
         },
-        // 「编辑正文」：工具条上一个按钮（窄屏由包收进设置抽屉）
+        // 「编辑正文」：工具条最右的主按钮（2026-12 改版：有底色、窄屏也留在工具条上）
         toolbar: {
-            slot: 'actions',
+            slot: 'primary',
             order: 50,
             render: (api) => <EditButton api={api} store={store} />,
         },
@@ -209,7 +209,10 @@ function ReportLayer({ api, store, fetchImpl }: { api: ReaderApi; store: ReturnT
             {snap.bar && ctx && <CharFixEntry target={snap.bar} ctx={ctx} fetchImpl={fetchImpl} onClose={() => store.patch({ bar: null })} />}
             {snap.spanFix && <SpanFixDialog t={t} ctx={snap.spanFix.ctx} span={snap.spanFix.span} fetchImpl={fetchImpl} onClose={() => store.patch({ spanFix: null })} />}
             {snap.edit?.mode === 'panel' && <TextEditPanel t={t} ctx={snap.edit.ctx} paras={snap.edit.paras} startPara={snap.edit.start} fetchImpl={fetchImpl} onClose={() => store.patch({ edit: null })} />}
-            {snap.edit?.mode === 'inline' && <InlineEditBar api={api} store={store} fetchImpl={fetchImpl} />}
+            {snap.edit?.mode === 'inline' && snap.review && (
+                <TextEditReview t={t} ctx={snap.edit.ctx} items={snap.review} fetchImpl={fetchImpl}
+                    onBack={() => store.patch({ review: null })} onDone={() => { inlineEditOf(api)?.stop(); store.patch({ edit: null, review: null }); }} />
+            )}
         </>,
         document.body,
     );
@@ -217,41 +220,59 @@ function ReportLayer({ api, store, fetchImpl }: { api: ReaderApi; store: ReturnT
 
 function EditButton({ api, store }: { api: ReaderApi; store: ReturnType<typeof createStore> }) {
     const t = useSiteT();
+    const snap = useSyncExternalStore(store.subscribe, store.get, store.get);
     const ctx = ctxOf(api);
+    // 原地编辑中：主按钮的位置换成「编辑中 · 已改 N 段 ｜ 取消 ｜ 检查改动」，就在工具条上，不盖正文
+    if (snap.edit?.mode === 'inline' && inlineEditOf(api)) return <InlineEditBar api={api} store={store} />;
     if (!ctx || !api.cells.length) return null; // 本章没有逐字文本（整理本、Markdown）：不出
     const ok = canFixChar(ctx);
     const inline = inlineEditOf(api);
     return (
         <button
             type="button"
-            className="bim-rd-t"
+            className="bim-rd-primary"
             data-testid="text-edit-open"
             disabled={!ok}
-            title={ok ? undefined : t('charfix.edit.noVersion')}
+            title={ok ? t('charfix.edit.buttonTitle') : t('charfix.edit.noVersion')}
             aria-pressed={inline?.active || undefined}
             onClick={() => {
-                if (inline?.active) return; // 已在原地编辑
+                if (inline?.active) { document.querySelector<HTMLElement>('[data-edit-key]')?.focus(); return; } // 已在原地编辑：回到正文
                 const paras = parasOf(api);
                 if (!paras?.length) return;
                 const start = visiblePara(api, paras);
                 if (inline) {
-                    inline.start({ paragraphs: paras.map((p, i) => ({ key: String(i), text: paraText(p), heading: p.heading })), focus: String(start) });
+                    inline.start({ paragraphs: paras.map((p, i) => ({ key: String(i), text: paraText(p), heading: p.heading, page: pageOf(p) })), focus: String(start), hint: t('charfix.edit.inlineHint') });
                     store.patch({ bar: null, spanFix: null, review: null, edit: { ctx, paras, start, mode: 'inline' } });
                 } else {
                     store.patch({ bar: null, spanFix: null, edit: { ctx, paras, start, mode: 'panel' } });
                 }
             }}
         >
-            {t('charfix.edit.button')}
+            <PenIcon />
+            <span>{inline?.active ? t('charfix.edit.active') : t('charfix.edit.button')}</span>
         </button>
     );
 }
 
+/** 段首字所在的书影页（格位 `页:列:序` 的页）；量不到不给 */
+function pageOf(p: EditPara): number | undefined {
+    const n = parseInt(p.cells[0]?.anchor.split(':')[0] ?? '', 10);
+    return Number.isFinite(n) && n > 0 ? n : undefined;
+}
+
+function PenIcon() {
+    return (
+        <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M11.2 2.3a1.5 1.5 0 0 1 2.1 0l.4.4a1.5 1.5 0 0 1 0 2.1L6 12.5 2.5 13.5l1-3.5 7.7-7.7Z" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
+        </svg>
+    );
+}
+
 /**
- * 原地编辑时贴底的一条：提示、改了几段、取消（有改动要点两次）、检查改动。
- * 检查改动＝读回改过的段，与原文比出差异，交给 TextEditReview；交完退出编辑。
+ * 原地编辑时工具条最右的一组：「编辑中 · 已改 N 段 ｜ 取消（有改动要点两次）｜ 检查改动」。
+ * 检查改动＝读回改过的段，与原文比出差异，交给 TextEditReview（浮层）；交完退出编辑。
  */
-function InlineEditBar({ api, store, fetchImpl }: { api: ReaderApi; store: ReturnType<typeof createStore>; fetchImpl?: typeof fetch }) {
+function InlineEditBar({ api, store }: { api: ReaderApi; store: ReturnType<typeof createStore> }) {
     const snap = useSyncExternalStore(store.subscribe, store.get, store.get);
     const t = useSiteT();
     const inline = inlineEditOf(api);
@@ -275,19 +296,14 @@ function InlineEditBar({ api, store, fetchImpl }: { api: ReaderApi; store: Retur
         store.patch({ review: diffChapter(edit.paras, edited, uOf) });
     };
     return (
-        <>
-            <div className="og-te-bar" role="toolbar" aria-label={t('charfix.edit.title')} data-testid="text-edit-bar">
-                <span className="og-te-bar-hint">{t('charfix.edit.inline')}</span>
-                {dirty > 0 && <span className="og-te-bar-n">{t('charfix.edit.dirty', { n: dirty })}</span>}
-                <span className="og-te-actions">
-                    <button type="button" className="og-te-btn" onClick={cancel}>{confirmDiscard ? t('charfix.edit.discard') : t('charfix.edit.cancel')}</button>
-                    <button type="button" className="og-fb-submit" onClick={review} disabled={!dirty}>{t('charfix.edit.review')}</button>
-                </span>
-            </div>
-            {snap.review && (
-                <TextEditReview t={t} ctx={edit.ctx} items={snap.review} fetchImpl={fetchImpl}
-                    onBack={() => store.patch({ review: null })} onDone={close} />
-            )}
-        </>
+        <span className="og-te-tb" role="toolbar" aria-label={t('charfix.edit.title')} data-testid="text-edit-bar">
+            <span className="og-te-tb-state" title={t('charfix.edit.inline')}>
+                <span className="og-te-tb-dot" aria-hidden="true" />
+                {t('charfix.edit.active')}
+                {dirty > 0 && <span className="og-te-bar-n">{' · '}{t('charfix.edit.dirty', { n: dirty })}</span>}
+            </span>
+            <button type="button" className="bim-rd-t og-te-tb-cancel" onClick={cancel}>{confirmDiscard ? t('charfix.edit.discard') : t('charfix.edit.cancel')}</button>
+            <button type="button" className="bim-rd-primary" onClick={review} disabled={!dirty}>{t('charfix.edit.review')}</button>
+        </span>
     );
 }

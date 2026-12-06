@@ -11,7 +11,6 @@ import { getTransport } from '@/lib/transport';
 import { seedBookVersion, seedTextFileVersion } from '@/lib/cos-storage';
 import { loadProofIndex, parsePending, proofInvite } from '@/lib/proofing';
 import ProofingNotice from './ProofingNotice';
-import TextSourceMenu from './TextSourceMenu';
 import type { ReadTextRow } from '@/lib/read-texts';
 import { textVersionsOf, type TextVersions } from './TextVersionChip';
 import { loadFacsimile } from '@/lib/facsimile';
@@ -30,6 +29,7 @@ import { cellLinkPlugin } from './plugins/cell-link-plugin';
 import { anchorToU, EMPTY_U_INDEX, type UIndex } from '@/lib/cell-u';
 import { fulltextPlugin } from './plugins/fulltext-plugin';
 import { siteVersionPlugin } from './plugins/site-version-plugin';
+import { createSourceStore, sourcePlugin } from './plugins/source-plugin';
 import type { ReaderPlugin } from 'book-index-ui';
 import { createCompareStore, useComparePlugin } from '@/components/compare/compare-plugin';
 import { useCompareTarget } from '@/components/compare/useCompare';
@@ -92,6 +92,8 @@ export function anchorFromHash(raw: string): string | null {
     if (/^e=[\w-]+(,[\w-]+)*$/.test(h)) return h;
     return /^\d+:\d+:-?\d+[ab]?(~\d+:\d+:-?\d+[ab]?)?$/.test(h) ? h : null;
 }
+
+const NO_ROWS: ReadTextRow[] = [];
 
 const sameSel = (a: ReaderSel, b: ReaderSel) => (a.key ?? '') === (b.key ?? '') && (a.chapter ?? '') === (b.chapter ?? '');
 
@@ -315,24 +317,26 @@ function Reader({ id, initial, bookTitle, edition, sources, seed, lead }: Reader
     const cellLinkPlg = useMemo(() => cellLinkPlugin({ onResolve: (a) => setUrlAnchor(a), onIndex: (idx) => setUIdx(idx) }), []);
     const dataVersion = seed?.dataVersion ?? undefined;
     const downloadPlg = useMemo(() => downloadPlugin({ bookId: id, bookTitle, edition, dataVersion }), [id, bookTitle, edition, dataVersion]);
+    // 工具条「文本 ▾ ｜ 對校 ▾」：来源与对校状态写进 store，插件对象不变
+    const sourceState = {
+        currentId: id,
+        rows: sources ?? NO_ROWS,
+        compareId: compareTarget.target?.id ?? null,
+        compareKey: compareTarget.target?.key ?? null,
+        siblings,
+        onCompare: compareTarget.setTarget,
+    };
+    const sourceStore = useMemo(() => createSourceStore(sourceState), []); // eslint-disable-line react-hooks/exhaustive-deps
+    useEffect(() => { sourceStore.set(sourceState); });
+    const sourcePlg = useMemo(() => sourcePlugin(sourceStore), [sourceStore]);
     const plugins = useMemo<ReaderPlugin[]>(
-        () => [downloadPlg, versionChipPlugin, fontPlugin, reportPlg, cellLinkPlg, fulltextPlugin, siteVersionPlugin, ...(proof.on !== null ? [proofPlg] : []), ...(comparePlugin ? [comparePlugin] : [])],
-        [downloadPlg, reportPlg, cellLinkPlg, proofPlg, comparePlugin, proof.on !== null], // eslint-disable-line react-hooks/exhaustive-deps
+        () => [sourcePlg, downloadPlg, versionChipPlugin, fontPlugin, reportPlg, cellLinkPlg, fulltextPlugin, siteVersionPlugin, ...(proof.on !== null ? [proofPlg] : []), ...(comparePlugin ? [comparePlugin] : [])],
+        [sourcePlg, downloadPlg, reportPlg, cellLinkPlg, proofPlg, comparePlugin, proof.on !== null], // eslint-disable-line react-hooks/exhaustive-deps
     );
 
     return (
         <>
         <ProofingNotice id={id} vol={meta?.proofVol} feedbackVol={meta?.feedbackVol} />
-        {((sources && sources.length > 1) || siblings.length > 0) && (
-            <TextSourceMenu
-                currentId={id}
-                rows={sources ?? []}
-                compareId={compareTarget.target?.id ?? null}
-                compareKey={compareTarget.target?.key ?? null}
-                siblings={siblings}
-                onCompare={(t) => compareTarget.setTarget(t)}
-            />
-        )}
         <div>
             <TextReader
                 id={id}
@@ -350,6 +354,7 @@ function Reader({ id, initial, bookTitle, edition, sources, seed, lead }: Reader
                 textFileBase={TEXT_FILE_BASE}
                 initialChapter={lead}
                 hideSupersededVersions
+                versionSelect={false}
                 resolveFacsimile={loadFacsimile}
                 onEntityNavigate={(target, e) => { e.preventDefault(); onNavigate(target); }}
             />

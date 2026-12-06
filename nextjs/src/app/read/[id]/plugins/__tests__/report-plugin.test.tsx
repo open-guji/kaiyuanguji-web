@@ -217,14 +217,15 @@ describe('report 插件：编辑正文', () => {
         return ed;
     }
 
-    it('阅读器支持原地编辑：在正文里改，贴底条「检查改动」读回改过的段、比出差异、提交；交完退出编辑', async () => {
+    it('阅读器支持原地编辑：在正文里改，工具条上「检查改动」读回改过的段、比出差异、提交；交完退出编辑', async () => {
         const fetchImpl = okFetch();
         const { plugin, api } = setup(edState(), fetchImpl);
         const ed = inlineEdit({ '0': '庫全。總日。' });
         (api as unknown as { edit: unknown }).edit = ed;
         render(<FeedbackProvider>{plugin.toolbar!.render(api)}{plugin.overlay!(api)}</FeedbackProvider>);
         act(() => { fireEvent.click(screen.getByTestId('text-edit-open')); });
-        expect(ed.start).toHaveBeenCalledWith({ paragraphs: [{ key: '0', text: '庫全，總目。', heading: undefined }], focus: '0' });
+        expect(ed.start).toHaveBeenCalledWith(expect.objectContaining({ paragraphs: [{ key: '0', text: '庫全，總目。', heading: undefined, page: 3 }], focus: '0' }));
+        expect(ed.start.mock.calls[0][0].hint).toContain('检查改动');
         expect(screen.queryByTestId('text-edit')).toBeNull(); // 不出横排编辑稿
         const bar = screen.getByTestId('text-edit-bar');
         expect(bar.textContent).toContain('已改 1 段');

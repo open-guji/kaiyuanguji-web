@@ -96,27 +96,34 @@ test.describe('阅读页', () => {
         await requireNewTextData(request, SHIXU, '版本下拉框（詩序）');
         // 詩序：维基文库与 Kanripo 两份全文（overview#235）
         await page.goto(`${TARGET}/read/${SHIXU}`);
-        const select = page.getByRole('combobox', { name: '来源' });
-        await expect(select, '两份全文应出版本下拉框').toBeVisible({ timeout: 30_000 });
-        const keys = await select.locator('option').evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value));
+        // 2026-12 改版：版本选择并进工具条「文本 ▾」选单（data-testid=text-source），本条目各版本是 source-version 项
+        const menu = page.getByTestId('text-source');
+        await expect(menu, '两份全文应出「文本」选单').toBeVisible({ timeout: 30_000 });
+        const versionItems = page.getByTestId('source-version');
+        const openMenu = async () => { if ((await menu.getAttribute('aria-expanded')) !== 'true') await menu.click(); await expect(versionItems.first()).toBeVisible(); };
+        await openMenu();
+        const keys = await versionItems.evaluateAll((os) => os.map((o) => o.getAttribute('data-value') ?? ''));
         expect(keys.length, '詩序应有维基与 Kanripo 两份全文').toBeGreaterThanOrEqual(2);
+        const first = (await page.locator('[data-testid="source-version"][aria-checked="true"]').getAttribute('data-value'))!;
+        await page.keyboard.press('Escape');
 
         // 出处那一行（“来源 …·授权”）在正文标题下，取它随版本变化的整段文字
         const sourceLine = page.locator('.bim-rd-meta').first();
         await expect(sourceLine).toContainText(/来源|來源/, { timeout: 30_000 });
-        const first = await select.inputValue();
         const firstText = await sourceLine.innerText();
 
         const other = keys.find((k) => k !== first)!;
         await page.evaluate(() => { (window as unknown as { __w5: number }).__w5 = 1; });
-        await select.selectOption(other);
+        await openMenu();
+        await page.locator(`[data-testid="source-version"][data-value="${other}"]`).click();
         await expect(page).toHaveURL(new RegExp(`/read/${SHIXU}/${other}(/|$)`));
         await expect(sourceLine, '出处与授权应跟着所选版本变').not.toHaveText(firstText, { timeout: 30_000 });
         const otherText = await sourceLine.innerText();
         expect(otherText, '授权文字缺失').toMatch(/CC|公[有共]|Public|授权|授權|许可|許可|licen/i);
 
         // 切回去，出处回到第一份的
-        await select.selectOption(first);
+        await openMenu();
+        await page.locator(`[data-testid="source-version"][data-value="${first}"]`).click();
         await expect(page).toHaveURL(first === 'default' ? new RegExp(`/read/${SHIXU}(/\\d+)?$`) : new RegExp(`/read/${SHIXU}/${first}(/|$)`));
         await expect(sourceLine).toHaveText(firstText, { timeout: 30_000 });
         expect(await page.evaluate(() => (window as unknown as { __w5?: number }).__w5), '换版本触发了整页刷新').toBe(1);
