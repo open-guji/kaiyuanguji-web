@@ -134,6 +134,14 @@ describe('FulltextSearch', () => {
         expect(mockReplace).toHaveBeenCalledWith(expect.stringContaining('mode=near'), { scroll: false });
     });
 
+    it('近似匹配 2 秒没回：提示较慢、请稍候', async () => {
+        mockParams = new URLSearchParams('q=学而时之&mode=near');
+        const f = route(res(200, { enabled: true }), () => new Promise(() => {}));
+        render(<FulltextSearch fetchImpl={asFetch(f)} />);
+        expect(await screen.findByText('搜索中…')).toBeTruthy();
+        expect(await screen.findByText(/近似匹配要逐段比对/, undefined, { timeout: 3500 })).toBeTruthy();
+    });
+
     it('服务 503：报错并可重试', async () => {
         mockParams = new URLSearchParams('q=学而');
         const f = route(res(200, { enabled: true }), () => res(503, { error: 'busy' }));

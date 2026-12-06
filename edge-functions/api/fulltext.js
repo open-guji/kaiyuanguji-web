@@ -280,16 +280,38 @@ function titleOf(map, id) {
   return { title: v[0], byline: typeof v[1] === 'string' && v[1] ? v[1] : undefined };
 }
 
-/** 给 search 响应补书名；不认识的形状原样返回 */
+/**
+ * 给 search 响应补书名；不认识的形状原样返回。
+ * titles.json 只收站内能打开的书（有 manifest 的）。引擎索引的是 book-text 全部书，其中少数（12-06 约 405 部）站内阅读页 404，
+ * 这些书的组／段在这里去掉，免得点进去打不开；总数相应扣掉本页去掉的部分（跨页的去不掉，所以总数可能略偏多）。
+ * 书名表没读到或是空的时一概不去（宁可多出打不开的链接，也不把结果全吞了）。
+ */
 function withTitles(body, map) {
   if (!map || !body || typeof body !== 'object') return body;
-  for (const g of Array.isArray(body.groups) ? body.groups : []) {
-    const t = g && titleOf(map, g.book_id);
-    if (t) Object.assign(g, t);
+  const strict = Object.keys(map).length > 0;
+  const total = body.total && typeof body.total === 'object' ? body.total : null;
+  if (Array.isArray(body.groups)) {
+    const kept = [];
+    for (const g of body.groups) {
+      const t = g && titleOf(map, g.book_id);
+      if (t) { Object.assign(g, t); kept.push(g); continue; }
+      if (!strict) { kept.push(g); continue; }
+      if (total && typeof g?.hit_count === 'number') {
+        if (typeof total.passages === 'number') total.passages = Math.max(0, total.passages - g.hit_count);
+        if (typeof total.books === 'number') total.books = Math.max(0, total.books - 1);
+      }
+    }
+    body.groups = kept;
   }
-  for (const h of Array.isArray(body.hits) ? body.hits : []) {
-    const t = h && titleOf(map, h.book_id);
-    if (t) h.title = t.title;
+  if (Array.isArray(body.hits)) {
+    const kept = [];
+    for (const h of body.hits) {
+      const t = h && titleOf(map, h.book_id);
+      if (t) { h.title = t.title; kept.push(h); continue; }
+      if (!strict) { kept.push(h); continue; }
+      if (total && typeof total.passages === 'number') total.passages = Math.max(0, total.passages - 1);
+    }
+    body.hits = kept;
   }
   return body;
 }
