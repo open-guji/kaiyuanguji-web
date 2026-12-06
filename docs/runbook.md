@@ -97,8 +97,8 @@ done
 
 | 看什么 | 怎么判断 |
 |---|---|
-| `curl -s https://www.openguji.com/api/search …` 看 `X-Search-Backend` 是否 pg | 503 → L1 挂了，读者会退到 L2（慢但能用）；degradable 里的 Meili 探活已无意义，红灯可忽略 |
-| deploy 的「Degradable deps」步骤／`e2e/degradable/search-l1.spec.ts` | 只 L1 红不拦发布，日志里写了哪个索引、哪项 settings 不对 |
+| `curl -s https://www.openguji.com/api/search …` 看 `X-Search-Backend` 是否 pg | 503 → L1 挂了（search-api 不通或没配 SEARCH_PG_URL），读者会退到 L2（慢但能用）。12-06 起代理只有 PG 一条路，开关文件 switch.json 不再读 |
+| deploy 的「Degradable deps」步骤／`e2e/degradable/search-l1.spec.ts` | 只 L1 红不拦发布；12-06 起它经站点 /api/search 探活（召回、四类索引、史記排序），不再直连 Meili |
 | L2 也没结果 | `curl -s -o /dev/null -w "%{http_code}" "https://data.openguji.com/v/<data 短 commit>/search/meta.json"`——404 说明 search 分片没传上去（sync-to-cos 半途失败）；`<data 短 commit>` 即 `/api/version` 的 `data` |
 | 搜索 401 | 已不适用（Meili 下线，浏览器不再直连） |
 

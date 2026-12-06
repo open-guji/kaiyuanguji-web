@@ -17,19 +17,13 @@
  *   3. 精确   —— 只用于长期稳定的经典条目（史記的作者不会变成别人）
  */
 
-import { API_ORIGIN, DATA_ORIGIN, SITE_ORIGIN } from '../../config/hosts.mjs';
+import { DATA_ORIGIN, SITE_ORIGIN } from '../../config/hosts.mjs';
 
 /** 被测站点，默认线上；本地验证传 TARGET=http://localhost:3000 */
 export const TARGET = process.env.TARGET ?? SITE_ORIGIN;
 
 /** 数据源 COS（经 EdgeOne 反代） */
 export const DATA_BASE = process.env.DATA_BASE ?? DATA_ORIGIN;
-
-/** 搜索 L1（Meilisearch，上海）。公开只读 key，非机密。 */
-export const MEILI_BASE = process.env.MEILI_BASE ?? API_ORIGIN;
-export const MEILI_KEY =
-    process.env.MEILI_KEY ??
-    '1b0b438f7eadd34e1a6b53c76d63bd3614822d3ec9856251c9340a78456c5465';
 
 /**
  * 全局统计的合理区间（档位 2）。
@@ -214,47 +208,6 @@ export const SEARCH_QUERIES = [
     { q: '論語', label: '繁体' },
     { q: '论语', label: '简体' },
 ] as const;
-
-/**
- * L1 各索引**必须具备**的 settings（2026-09-21 事故后新增）。
- *
- * 事故形态：2026-09-07 works 索引被 delete+create 重建，但收尾的
- * settingsUpdate 没跑（full-reindex.mjs 里 works 走的是 :526 那条单独分支，
- * 与其余三类的 :548 不同路）。后果——works 退回 Meili 默认设置：
- * filterableAttributes 为空。
- *
- * 而前端每次搜索都带 `filter=is_draft = false`（见 meili-storage.ts），
- * 于是 works 查询一律 400 报错；searchAll 用的是 allSettled，「一挂三好」
- * 不触发熔断，works 静默返回空数组。用户看到的就是：搜「史记」有书籍、
- * 有丛编、有人物，**唯独作品是空的**。持续 13 天无人发现。
- *
- * 为什么原有探活全都没抓到：
- *   · health-probe.sh 与本文件既有用例，查询都**不带 filter** —— 不带
- *     filter 的查询在设置丢失时照样 200，看着一切正常；
- *   · /health 是绿的，索引文档数 91400 也是满的。
- * 也就是说：**光探「能不能搜」探不出「前端那条真实查询能不能搜」**。
- *
- * 所以这里锚两层：settings 本身（直接因），以及带 filter 的真实查询（症状）。
- * 断言用「必须包含」而非全等，给日后新增字段留余地。
- */
-export const MEILI_INDEX_SETTINGS = {
-    works: {
-        filterable: ['is_draft', 'type', 'dynasty', 'subtype', 'has_collated', 'has_text', 'has_image'],
-        searchable: ['title_search', 'aliases_search', 'author_search', 'pinyin'],
-    },
-    books: {
-        filterable: ['is_draft', 'type', 'dynasty', 'has_text', 'has_image', 'holder'],
-        searchable: ['title_search', 'edition_search', 'author_search', 'pinyin'],
-    },
-    collections: {
-        filterable: ['is_draft', 'type'],
-        searchable: ['title_search', 'pinyin'],
-    },
-    entities: {
-        filterable: ['is_draft', 'type', 'subtype', 'dynasty'],
-        searchable: ['name_search', 'pinyin'],
-    },
-} as const;
 
 /** book-index 页旧的 5 个页签（10-01 起首页态改为元数据首页，页签已去掉；旧地址仍要能打开） */
 export const BOOK_INDEX_TABS = [

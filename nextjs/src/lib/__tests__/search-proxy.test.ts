@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * S1 · 搜索代理 edge-functions/api/search.js
+ * S1 · 搜索代理 edge-functions/api/search.js（上游只有 search-api／Postgres；Meili 2026-11-30 下线，12-06 删回落）
  *
  * 盯的几件事：
  *  1) 白名单：只放行 works/books/collections/entities；其余参数（attributesToRetrieve……）不透传；
@@ -11,10 +11,8 @@
  *  3) key 只在服务端（Authorization 头），响应里不带上游地址
  *  4) 缓存：10 分钟新鲜、24 小时内先给旧的后台刷新（overview#353），见 describe('缓存')
  *  5) 上游挂／超时 → 503 + code，前端据此退回 L2；有旧结果时先给旧的
- *  6) Server-Timing：parse／cache／upstream／meili／total（overview#353）
+ *  6) Server-Timing：parse／cache／upstream／db／total（overview#353）
  */
-import { API_ORIGIN } from '@/lib/hosts';
-
 const g = globalThis as unknown as Record<string, unknown>;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -23,7 +21,7 @@ const realFetch = globalThis.fetch;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let calls: { url: string; init: any; body: any }[] = [];
 
-const ENV = { MEILI_URL: 'https://meili.internal.example', MEILI_SEARCH_KEY: 'secret-search-key-123' };
+const ENV = { SEARCH_PG_URL: 'https://pg.internal.example:7710', SEARCH_PG_KEY: 'secret-search-key-123' };
 
 function ctx(url: string, init?: RequestInit, env: Record<string, string> = ENV) {
   return { request: new Request(url, init), env };
@@ -72,19 +70,16 @@ describe('白名单', () => {
     const res = await fn.onRequestGet(ctx(`https://www.example.com/api/search?q=${encodeURIComponent(q)}&limit=5`));
     expect(res.status).toBe(200);
     expect(calls).toHaveLength(1);
-    expect(calls[0].url).toBe('https://meili.internal.example/multi-search');
+    expect(calls[0].url).toBe('https://pg.internal.example:7710/multi-search');
+    expect(res.headers.get('X-Search-Backend')).toBe('pg');
     const qs = calls[0].body.queries;
     expect(qs.map((x: { indexUid: string }) => x.indexUid)).toEqual(['works', 'books', 'collections', 'entities']);
     for (const x of qs) {
       expect(x.q).toBe(q);
-      expect(x.filter).toBe('is_draft = false');
+      expect(x.filter).toEqual([]);
       expect(x.sort).toBeUndefined();
-      expect(x.attributesToRetrieve).not.toContain('description_search');
+      expect(Object.keys(x).sort()).toEqual(['filter', 'indexUid', 'limit', 'offset', 'q']);
     }
-    // 只有 works/books 请求简介高亮
-    expect(qs[0].attributesToHighlight).toEqual(['description_search']);
-    expect(qs[0].highlightPreTag).toBe('\u0001');
-    expect(qs[2].attributesToHighlight).toBeUndefined();
   });
 
   test('不在白名单的索引 → 400，不打上游', async () => {
@@ -111,8 +106,8 @@ describe('白名单', () => {
     }));
     expect(res.status).toBe(200);
     const sent = calls[0].body.queries[0];
-    expect(sent.filter).toBe('is_draft = false');
-    expect(sent.attributesToRetrieve).not.toContain('*');
+    expect(sent.filter).toEqual([]);
+    expect(sent.attributesToRetrieve).toBeUndefined();
     expect(sent.showRankingScore).toBeUndefined();
     expect(sent.sort).toBeUndefined();
     expect(sent.limit).toBe(3);
@@ -191,22 +186,21 @@ describe('配置与机密', () => {
     expect(calls[0].init.headers.Authorization).toBe('Bearer secret-search-key-123');
     const text = await res.text();
     expect(text).not.toContain('secret-search-key-123');
-    expect(text).not.toContain('meili.internal.example');
+    expect(text).not.toContain('pg.internal.example');
   });
 
-  test('没配 MEILI_*：回落到 NEXT_PUBLIC_MEILI_*（全栈构建环境里有）', async () => {
+  test('没配 SEARCH_PG_URL：503，不打上游（前端退回 L2）', async () => {
     stubUpstream();
-    await fn.onRequestGet(ctx(`https://x/api/search?q=${encodeURIComponent(uq())}`, undefined, {
-      NEXT_PUBLIC_MEILI_URL: 'https://fallback.example/', NEXT_PUBLIC_MEILI_KEY: 'pub-key',
-    }));
-    expect(calls[0].url).toBe('https://fallback.example/multi-search');
-    expect(calls[0].init.headers.Authorization).toBe('Bearer pub-key');
+    const res = await fn.onRequestGet(ctx(`https://x/api/search?q=${encodeURIComponent(uq())}`, undefined, {}));
+    expect(res.status).toBe(503);
+    expect((await body(res)).code).toBe('upstream_unavailable');
+    expect(calls).toHaveLength(0);
   });
 
-  test('什么都没配：用默认地址、不带 Authorization', async () => {
+  test('没配 SEARCH_PG_KEY：不带 Authorization', async () => {
     stubUpstream();
-    await fn.onRequestGet(ctx(`https://x/api/search?q=${encodeURIComponent(uq())}`, undefined, {}));
-    expect(calls[0].url).toBe(`${API_ORIGIN}/multi-search`);
+    await fn.onRequestGet(ctx(`https://x/api/search?q=${encodeURIComponent(uq())}`, undefined, { SEARCH_PG_URL: 'https://pg.internal.example:7710/' }));
+    expect(calls[0].url).toBe('https://pg.internal.example:7710/multi-search');
     expect(calls[0].init.headers.Authorization).toBeUndefined();
   });
 });
@@ -331,7 +325,7 @@ describe('Server-Timing（overview#353）', () => {
     return [name, dur ? Number(dur.slice(4)) : NaN];
   }));
 
-  test('MISS：parse／cache／upstream／meili／total 都有，meili 取各索引 processingTimeMs 的最大值', async () => {
+  test('MISS：parse／cache／upstream／db／total 都有，db 取各索引 processingTimeMs 的最大值', async () => {
     stubUpstream(async (init) => {
       const parsed = JSON.parse(String(init.body));
       return new Response(JSON.stringify({
@@ -340,9 +334,8 @@ describe('Server-Timing（overview#353）', () => {
     });
     const res = await fn.onRequestGet(ctx(`https://x/api/search?q=${encodeURIComponent(uq())}`));
     const m = metrics(res);
-    for (const k of ['parse', 'cache', 'upstream', 'meili', 'total']) expect(Number.isFinite(m[k])).toBe(true);
-    expect(m.meili).toBe(15);
-    expect(res.headers.get('Server-Timing')).toContain('upstream;desc="1"');
+    for (const k of ['parse', 'cache', 'upstream', 'db', 'total']) expect(Number.isFinite(m[k])).toBe(true);
+    expect(m.db).toBe(15);
   });
 
   test('HIT：没有 upstream；503 也带 Server-Timing', async () => {
@@ -368,7 +361,7 @@ describe('上游故障 → 503', () => {
     const data = await body(res);
     expect(data.code).toBe('upstream_unavailable');
     expect(data.error).toContain('简易搜索');
-    expect(JSON.stringify(data)).not.toContain('meili.internal.example');
+    expect(JSON.stringify(data)).not.toContain('pg.internal.example');
   });
 
   test('上游 401/403：code=upstream_auth', async () => {
@@ -413,51 +406,46 @@ describe('filter（overview#291 P1a）', () => {
     fn.onRequestGet(ctx(`https://x/api/search?q=${encodeURIComponent(q)}&index=${index}${filter === null ? '' : `&filter=${encodeURIComponent(filter)}`}`));
   const post = (query: Record<string, unknown>) =>
     fn.onRequestPost(ctx('https://x/api/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ queries: [query] }) }));
-  const sentFilter = () => calls[0].body.queries[0].filter as string;
+  const sentFilter = () => calls[0].body.queries[0].filter;
+  const eq = (field: string, v: string | boolean) => ({ field, op: 'eq', values: [v] });
+  const IN = (field: string, ...values: string[]) => ({ field, op: 'in', values });
 
-  test('不带 filter：只有 is_draft = false（与之前一致）', async () => {
+  test('不带 filter：发空列表（只搜正式条目由 search-api 写死）', async () => {
     stubUpstream();
     expect((await get(uq(), null)).status).toBe(200);
-    expect(sentFilter()).toBe('is_draft = false');
+    expect(sentFilter()).toEqual([]);
     stubUpstream();
     expect((await get(uq(), '')).status).toBe(200);
-    expect(sentFilter()).toBe('is_draft = false');
+    expect(sentFilter()).toEqual([]);
   });
 
-  test('朝代＋部类组合：is_draft = false 在最前，其余按 AST 重新拼', async () => {
+  test('朝代＋部类组合：按 AST 发 clause 列表', async () => {
     stubUpstream();
     const res = await get(uq(), 'dynasty IN ["唐","宋"] AND classification = "史部"');
     expect(res.status).toBe(200);
-    expect(sentFilter()).toBe('is_draft = false AND dynasty IN ["唐", "宋"] AND classification = "史部"');
+    expect(sentFilter()).toEqual([IN('dynasty', '唐', '宋'), eq('classification', '史部')]);
   });
 
   test('布尔字段、存佚多选', async () => {
     stubUpstream();
     expect((await get(uq(), 'has_image = true AND has_text = false AND loss_status IN ["extant","partially_extant","lost"]')).status).toBe(200);
-    expect(sentFilter()).toBe('is_draft = false AND has_image = true AND has_text = false AND loss_status IN ["extant", "partially_extant", "lost"]');
+    expect(sentFilter()).toEqual([eq('has_image', true), eq('has_text', false), IN('loss_status', 'extant', 'partially_extant', 'lost')]);
   });
 
-  test('空串值（未分類）改写成 Meili 的 IS EMPTY：`= ""` 在 Meili 里筛不到空值', async () => {
+  test('空串值（未分類）原样发给 search-api', async () => {
     stubUpstream();
     expect((await get(uq(), 'classification = ""')).status).toBe(200);
-    expect(sentFilter()).toBe('is_draft = false AND classification IS EMPTY');
-    stubUpstream();
-    expect((await get(uq(), 'classification IN [""]')).status).toBe(200);
-    expect(sentFilter()).toBe('is_draft = false AND classification IS EMPTY');
-    // 多选里带空串：其余值 OR IS EMPTY，括号包住，不影响后面的 AND
+    expect(sentFilter()).toEqual([eq('classification', '')]);
     stubUpstream();
     expect((await get(uq(), 'classification IN ["史部","", "經部"] AND dynasty = "唐"')).status).toBe(200);
-    expect(sentFilter()).toBe('is_draft = false AND (classification IN ["史部", "經部"] OR classification IS EMPTY) AND dynasty = "唐"');
-    stubUpstream();
-    expect((await get(uq(), 'classification IN ["史部",""]')).status).toBe(200);
-    expect(sentFilter()).toBe('is_draft = false AND (classification IN ["史部"] OR classification IS EMPTY)');
+    expect(sentFilter()).toEqual([IN('classification', '史部', '', '經部'), eq('dynasty', '唐')]);
   });
 
-  test('规整：关键字大小写、空白不影响，发给上游的是重新拼的串（不含原串）', async () => {
+  test('规整：关键字大小写、空白不影响，发给上游的是解析后的列表（不含原串）', async () => {
     stubUpstream();
     const res = await get(uq(), '  dynasty   in  [ "明" ]\n and   HAS_TEXT=TRUE'.replace('HAS_TEXT', 'has_text'));
     expect(res.status).toBe(200);
-    expect(sentFilter()).toBe('is_draft = false AND dynasty IN ["明"] AND has_text = true');
+    expect(sentFilter()).toEqual([IN('dynasty', '明'), eq('has_text', true)]);
   });
 
   test('POST 里的 filter 同样过校验，其余字段照旧丢弃', async () => {
@@ -465,7 +453,7 @@ describe('filter（overview#291 P1a）', () => {
     const res = await post({ indexUid: 'works', q: uq(), filter: 'classification = "經部"', showRankingScore: true });
     expect(res.status).toBe(200);
     const sent = calls[0].body.queries[0];
-    expect(sent.filter).toBe('is_draft = false AND classification = "經部"');
+    expect(sent.filter).toEqual([eq('classification', '經部')]);
     expect(sent.sort).toBeUndefined();
     expect(sent.showRankingScore).toBeUndefined();
   });
@@ -488,7 +476,7 @@ describe('filter（overview#291 P1a）', () => {
     expect(bad.status).toBe(400);
     const ok = await fn.onRequestGet(ctx(`https://x/api/search?q=${uq()}&indexes=works,books&filter=${encodeURIComponent('dynasty = "唐"')}`));
     expect(ok.status).toBe(200);
-    expect(calls[0].body.queries.map((x: { filter: string }) => x.filter)).toEqual(['is_draft = false AND dynasty = "唐"', 'is_draft = false AND dynasty = "唐"']);
+    expect(calls[0].body.queries.map((x: { filter: unknown }) => x.filter)).toEqual([[eq('dynasty', '唐')], [eq('dynasty', '唐')]]);
   });
 
   test('人物任官：entities 可按 office_ids／office_place_ids 筛，works 不行', async () => {
@@ -496,7 +484,7 @@ describe('filter（overview#291 P1a）', () => {
     const f = 'office_ids = "hixioffice01" AND office_place_ids IN ["hixiplace001"]';
     const ok = await get(uq(), f, 'entities');
     expect(ok.status).toBe(200);
-    expect(calls[0].body.queries[0].filter).toBe('is_draft = false AND office_ids = "hixioffice01" AND office_place_ids IN ["hixiplace001"]');
+    expect(calls[0].body.queries[0].filter).toEqual([eq('office_ids', 'hixioffice01'), IN('office_place_ids', 'hixiplace001')]);
     expect((await get(uq(), 'office_ids = "hixioffice01"', 'works')).status).toBe(400);
   });
 
@@ -585,14 +573,14 @@ describe('sort（搜索页 v4「按年代／按书名」，overview#298）', () 
   const getSort = (sort: string, index = 'works') =>
     fn.onRequestGet(ctx(`https://x/api/search?q=${encodeURIComponent(uq())}&index=${index}&sort=${encodeURIComponent(sort)}`));
 
-  test('四个键翻译成索引里的可排序字段，发给 Meili 的 sort 是数组', async () => {
+  test('四个键翻译成索引里的可排序字段', async () => {
     const want: Record<string, string> = {
       'era:asc': 'era_rank:asc', 'era:desc': 'era_rank:desc', 'title:asc': 'title_sort:asc', 'title:desc': 'title_sort:desc',
     };
     for (const [k, v] of Object.entries(want)) {
       stubUpstream();
       expect((await getSort(k)).status).toBe(200);
-      expect(calls[0].body.queries[0].sort).toEqual([v]);
+      expect(calls[0].body.queries[0].sort).toBe(v);
     }
   });
 
@@ -603,13 +591,13 @@ describe('sort（搜索页 v4「按年代／按书名」，overview#298）', () 
     expect((await getSort('era:asc', 'collections').then((r: Response) => body(r))).code).toBe('bad_request');
   });
 
-  test('不认识的键、数组、Meili 语法一律 400，不打上游；POST 里同样', async () => {
+  test('不认识的键、数组、索引字段名一律 400，不打上游；POST 里同样', async () => {
     stubUpstream();
     for (const bad of ['completeness:desc', 'era_rank:asc', 'era', 'title:sideways', '_geoPoint(1,2):asc']) expect((await getSort(bad)).status).toBe(400);
     expect((await post({ indexUid: 'works', q: uq(), sort: ['era:asc'] })).status).toBe(400);
     expect(calls).toHaveLength(0);
     expect((await post({ indexUid: 'works', q: uq(), sort: 'era:desc' })).status).toBe(200);
-    expect(calls[0].body.queries[0].sort).toEqual(['era_rank:desc']);
+    expect(calls[0].body.queries[0].sort).toBe('era_rank:desc');
   });
 
   test('同一查询不同 sort 不共用缓存', async () => {
@@ -622,45 +610,12 @@ describe('sort（搜索页 v4「按年代／按书名」，overview#298）', () 
     expect(calls).toHaveLength(2);
   });
 
-  test('索引还没重建出可排序字段（Meili 回 400＋invalid_search_sort）：去掉 sort 重发一次，按相关度出结果并标 sortIgnored', async () => {
+  test('上游 400 照常 503，不重发', async () => {
     let n = 0;
-    stubUpstream(async (init) => {
-      const parsed = JSON.parse(String(init.body));
-      n++;
-      if (parsed.queries.some((q: { sort?: string[] }) => q.sort)) return new Response('{"code":"invalid_search_sort","message":"x"}', { status: 400 });
-      return new Response(JSON.stringify({ results: parsed.queries.map((q: { indexUid: string }) => ({ indexUid: q.indexUid, hits: [], estimatedTotalHits: 0 })) }), { status: 200 });
-    });
-    const res = await getSort('title:asc');
-    expect(res.status).toBe(200);
-    expect(n).toBe(2);
-    expect(calls[1].body.queries[0].sort).toBeUndefined();
-    expect((await body(res)).results[0].sortIgnored).toBe(true);
-  });
-
-  test('别的 400（错误码不是排序类、或没有错误码）不降级：照常 503，不重发', async () => {
-    for (const upstream of ['{"code":"invalid_search_filter","message":"x"}', 'not json', '{}']) {
-      let n = 0;
-      stubUpstream(async () => { n++; return new Response(upstream, { status: 400 }); });
-      const res = await getSort('era:asc');
-      expect(res.status).toBe(503);
-      expect(n).toBe(1);
-    }
-  });
-
-  test('降级结果不缓存：同一查询再来一次仍打上游（重建索引后不会 一段时间内还拿到未排序的）；响应 no-store', async () => {
-    let n = 0;
-    stubUpstream(async (init) => {
-      const parsed = JSON.parse(String(init.body));
-      n++;
-      if (parsed.queries.some((q: { sort?: string[] }) => q.sort)) return new Response('{"code":"invalid_search_sort"}', { status: 400 });
-      return new Response(JSON.stringify({ results: parsed.queries.map((q: { indexUid: string }) => ({ indexUid: q.indexUid, hits: [], estimatedTotalHits: 0 })) }), { status: 200 });
-    });
-    const q = uq();
-    const url = `https://x/api/search?q=${encodeURIComponent(q)}&index=works&sort=era:asc`;
-    const r1 = await fn.onRequestGet(ctx(url));
-    expect(r1.headers.get('Cache-Control')).toBe('no-store');
-    await fn.onRequestGet(ctx(url));
-    expect(n).toBe(4); // 每次都是「带 sort 一次 + 去掉 sort 一次」
+    stubUpstream(async () => { n++; return new Response('{}', { status: 400 }); });
+    const res = await getSort('era:asc');
+    expect(res.status).toBe(503);
+    expect(n).toBe(1);
   });
 });
 
