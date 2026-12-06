@@ -150,8 +150,8 @@ describe('FulltextSearch', () => {
         expect(searchCalls(f)).toHaveLength(0);
     });
 
-    it('构建期总闸关：不查开关，直接「即将开放」', () => {
-        delete process.env.NEXT_PUBLIC_FULLTEXT_TAB;
+    it('构建期硬关（=0）：不查开关，直接「即将开放」', () => {
+        process.env.NEXT_PUBLIC_FULLTEXT_TAB = '0';
         mockParams = new URLSearchParams('q=学而');
         const f = jest.fn();
         render(<FulltextSearch fetchImpl={asFetch(f)} />);

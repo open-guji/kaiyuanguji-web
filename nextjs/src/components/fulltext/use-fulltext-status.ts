@@ -4,11 +4,12 @@ import { useEffect, useState } from 'react';
 import { fetchFulltextStatus } from '@/lib/fulltext/fulltext-client';
 
 /**
- * 正文搜索是否开放：构建期总闸 NEXT_PUBLIC_FULLTEXT_TAB=1，且运行时开关（/api/fulltext?op=status，
- * 边缘函数读 COS 开关文件）为开。返回 null＝还在查。同一页面只查一次。
+ * 正文搜索是否开放：只看运行时开关（/api/fulltext?op=status，边缘函数读 COS 开关文件、且配了搜索机地址才开）。
+ * 返回 null＝还在查。同一页面只查一次。
+ * 构建期 NEXT_PUBLIC_FULLTEXT_TAB=0 是兜底的硬关（不查开关、入口一律不出），默认不设＝交给运行时开关。
  */
 export function isFulltextBuildEnabled(): boolean {
-    return process.env.NEXT_PUBLIC_FULLTEXT_TAB === '1';
+    return process.env.NEXT_PUBLIC_FULLTEXT_TAB !== '0';
 }
 
 let cached: Promise<boolean> | null = null;
