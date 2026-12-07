@@ -3,6 +3,7 @@
 import { useEffect, useRef } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { BAIDU_TONGJI_ID, GA_ID, shouldTrack } from '@/lib/analytics';
+import { flush as flushEv, recordPageView } from '@/lib/ev-beacon';
 
 type Queue = unknown[][];
 type W = Window & { _hmt?: Queue; dataLayer?: unknown[]; gtag?: (...args: unknown[]) => void };
@@ -28,6 +29,20 @@ export default function Analytics() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const inited = useRef(false);
+
+  // 自家行为信标（lib/ev-beacon）：每次路由变化记一条，页面隐藏时一次发出
+  useEffect(() => {
+    recordPageView(pathname, navigator);
+  }, [pathname]);
+  useEffect(() => {
+    const onHide = () => { if (document.visibilityState === 'hidden') flushEv(navigator); };
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', onHide);
+    return () => {
+      document.removeEventListener('visibilitychange', onHide);
+      window.removeEventListener('pagehide', onHide);
+    };
+  }, []);
 
   useEffect(() => {
     if (!BAIDU_TONGJI_ID && !GA_ID) return;
