@@ -55,6 +55,7 @@ const MAX_QUERIES = ALLOWED_INDEXES.length;
 const UPSTREAM_TIMEOUT_MS = 2000;
 // 新鲜期内直接给；过了新鲜期、在 STALE 期内先给旧的再后台刷新（见文件头「缓存」）
 const CACHE_FRESH_SECONDS = 600;
+import { observe } from './metrics.js';
 const CACHE_STALE_SECONDS = 24 * 3600;
 const BROWSER_MAX_AGE_SECONDS = 300;
 
@@ -708,10 +709,16 @@ async function withCompression(res) {
   }
 }
 
+// 每日聚合计数（metrics.js）：书目搜索「结果为空」＝每个子查询都没有命中
+const observed = (context) => observe('search', context, handleSearch, {
+  cacheHeader: 'X-Search-Cache',
+  zeroOf: (b) => (b && Array.isArray(b.results) ? b.results.every((r) => !(r && Array.isArray(r.hits) && r.hits.length)) : undefined),
+});
+
 export async function onRequestGet(context) {
-  return withCompression(await handleSearch(context));
+  return withCompression(await observed(context));
 }
 
 export async function onRequestPost(context) {
-  return withCompression(await handleSearch(context));
+  return withCompression(await observed(context));
 }

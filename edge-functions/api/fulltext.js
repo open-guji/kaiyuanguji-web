@@ -56,6 +56,8 @@
 
 import { DATA_ORIGIN } from './hosts.js';
 
+import { observe } from './metrics.js';
+
 const DEFAULT_SWITCH_URL = 'https://book-index-data-1394555822.cos.ap-shanghai.myqcloud.com/fulltext/switch.json';
 
 const MAX_Q_CODEPOINTS = 64; // 与规范 MAX_Q 一致
@@ -574,5 +576,11 @@ async function withCompression(res) {
 }
 
 export async function onRequestGet(context) {
-  return withCompression(await handle(context));
+  const op = new URL(context.request.url).searchParams.get('op');
+  // status 探活不计；搜索与取段都计（metric 分开）。结果为空＝total.passages 为 0
+  const res = op === 'status' ? await handle(context) : await observe(op === 'fetch' ? 'fulltext_fetch' : 'fulltext', context, handle, {
+    cacheHeader: 'X-Fulltext-Cache',
+    zeroOf: op === 'fetch' ? undefined : (b) => (b && b.total && typeof b.total.passages === 'number' ? b.total.passages === 0 : undefined),
+  });
+  return withCompression(res);
 }

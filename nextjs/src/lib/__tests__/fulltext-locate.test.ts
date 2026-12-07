@@ -7,6 +7,9 @@ describe('parseFtParams', () => {
     it('正常：ft=<章>:<起>-<止> ＋ ftq', () => {
         expect(parseFtParams('?ft=001%3A3-8&ftq=%E5%AD%B8%E8%80%8C')).toEqual({ chapter: '001', start: 3, end: 8, q: '學而', ctx: '' });
     });
+    it('复制时 & 变成 &amp; 的链接也认', () => {
+        expect(parseFtParams('?ft=002%3A1055-1060&amp;ftq=%E5%AD%B8%E8%80%8C&amp;ftc=%E7%94%B2')).toEqual({ chapter: '002', start: 1055, end: 1060, q: '學而', ctx: '甲' });
+    });
     it('无 ft：返回 null（阅读页行为不变）', () => {
         expect(parseFtParams('')).toBeNull();
         expect(parseFtParams('?foo=1')).toBeNull();
