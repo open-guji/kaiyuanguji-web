@@ -20,7 +20,8 @@ export const FTQ_MAX = 100;
 export const FTC_MAX = 8;
 
 export function parseFtParams(search: string): FtParams | null {
-    const p = new URLSearchParams(search);
+    // 链接被转成 HTML 再复制出来时 & 会变成 &amp;（如 ?ft=…&amp;ftq=…）：先还原，免得 ftq／ftc 读不到
+    const p = new URLSearchParams(search.replace(/&amp;/g, '&'));
     const ft = p.get('ft');
     if (!ft) return null;
     const m = FT_RE.exec(ft);
