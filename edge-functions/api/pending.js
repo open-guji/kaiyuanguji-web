@@ -2,6 +2,7 @@
 //
 //   GET  公开 —— ?book=<书>&vol=<章> 返回该章当前待审格，由条目现拼（Worker /v1/web/pending-doc：无 rev，落定与 AI 摘要已算好），
 //        边缘短缓存 15 秒。Worker 读不到或这章没有条目给 404；页面不再退回 COS 上发站时的静态整张单（已删）。
+//        Worker 暂时读不到（超时、5xx；已自动重试 1 次）给 503、不缓存，不当作「这章没有待审」（12-07 史記整章一过性显示成空）。
 //        整张单（KV／web_inbox `pending` 行、POST put／hide／unhide／delete）已退役：land 停导整张单，manager `guji pending --kv` 同日删除。
 //        撤下／放回请用 `guji pending withdraw／restore`（改条目，经中心库生效）。
 //
