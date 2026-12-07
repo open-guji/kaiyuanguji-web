@@ -35,9 +35,12 @@ describe('fulltext-client', () => {
         expect(w.groups[0]).toMatchObject({ book_id: 'd59df01bxyz1', title: '某書', hit_count: sample.total.passages });
         const r = await fetchFulltext({ q: 'a', group: 'none' }, withFetch(async () => resp(200, flat)));
         expect(r.ok && r.data.groups[0].hits.length).toBe(2);
-        expect(hitReaderHref(sample.groups[0].hits[0])).toBe('/read/d59df01bxyz1/001?ft=001%3A4-9&ftq=%E5%AD%B8');
+        expect(hitReaderHref(sample.groups[0].hits[0])).toBe('/read/d59df01bxyz1/001?ft=001%3A4-9&ftq=%E5%AD%B8&ftc=%E5%A4%AB%E5%AD%90%E5%98%97%E8%A8%80');
         expect(hitReaderHref({ url: 'javascript:alert(1)', book_id: 'b', chapter: '002' })).toBe('/read/b/002');
         expect(hitReaderHref({ book_id: 'b', chapter: '002' })).toBe('/read/b/002');
+        // 带片段时补 ftc（命中前几个字），阅读页靠它认准同章里是哪一处
+        expect(hitReaderHref({ url: '/read/b/002?ft=002%3A4-6&ftq=%E5%A4%A9', book_id: 'b', chapter: '002', snippet: '…甲乙<mark>天</mark>' }))
+            .toBe('/read/b/002?ft=002%3A4-6&ftq=%E5%A4%A9&ftc=%E7%94%B2%E4%B9%99');
     });
     it('400 / 429(Retry-After) / 503 / 504', async () => {
         expect(await fetchFulltext({ q: 'a' }, withFetch(async () => resp(400)))).toEqual({ ok: false, kind: 'bad_query', status: 400 });
