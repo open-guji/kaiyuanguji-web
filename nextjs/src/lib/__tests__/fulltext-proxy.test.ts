@@ -4,7 +4,7 @@
  * 全文搜索代理 edge-functions/api/fulltext.js（照 search-proxy.test.ts 的路子：经 onRequestGet 走全链路、mock 全局 fetch）。
  *
  * 盯的几件事：
- *  1) 开关：开关文件（COS JSON）isolate 缓存、读失败沿用上次、从没读到当关；FULLTEXT_ENABLED=0 硬关；没配源站当关；
+ *  1) 开关：开关文件（COS JSON）isolate 缓存、读失败沿用上次、从没读到当开（12-07 起）；FULLTEXT_ENABLED=0 硬关；没配源站当关；
  *     关时搜索 503 disabled、no-store、不打上游；op=status 短缓存
  *  2) 白名单与校验：不合法 400 不打上游；只转发白名单参数（上游是 Manticore 服务的 /v1/search、/v1/fetch）；q 截到 65 码点
  *  3) 上游：带 X-FT-Token；4xx/5xx 的 { error:{code,message} } 摊平透传；401/403/404 与网络错 → 503 upstream；超时 → 504 timeout；响应不带源站与令牌
@@ -123,13 +123,13 @@ describe('op=status', () => {
     expect(await body(await get('op=status'))).toMatchObject({ enabled: false, reason: 'not_configured' });
   });
 
-  test('开关文件从没读到过（网络错／非 200／坏 JSON／enabled 非布尔）→ 当关', async () => {
+  test('开关文件从没读到过（网络错／非 200／坏 JSON／enabled 非布尔）→ 当开（不隐藏入口）', async () => {
     for (const [st, b] of [[-1, {}], [404, {}], [200, 'not json'], [200, { enabled: 'yes' }]] as const) {
       switchUrl = newSwitchUrl();
       env.FULLTEXT_SWITCH_URL = switchUrl;
       switchStatus = st;
       switchBody = b;
-      expect(await body(await get('op=status'))).toMatchObject({ enabled: false, reason: 'switch_unavailable' });
+      expect(await body(await get('op=status'))).toEqual({ enabled: true });
     }
   });
 
