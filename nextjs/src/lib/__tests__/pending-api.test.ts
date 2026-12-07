@@ -33,6 +33,21 @@ describe('/api/pending 由条目现拼', () => {
         inbox.docBox.reply = null;
         expect((await fn.onRequestGet(get(`book=${B}&vol=004`))).status).toBe(404);
     });
+    it('Worker 暂时读不到（5xx／超时）：重试 1 次，仍不行 503 不缓存，不当成「这章没有待审」；重试成功就照常给', async () => {
+        const realFetch = g.fetch as typeof fetch;
+        let n = 0;
+        g.fetch = async () => { n++; return new Response('{}', { status: 502 }); };
+        const bad = await fn.onRequestGet(get(`book=${B}&vol=004`));
+        expect(bad.status).toBe(503);
+        expect(bad.headers.get('Cache-Control')).toBe('no-store');
+        expect(n).toBe(2);
+        let m = 0;
+        g.fetch = async () => { m++; return m === 1 ? new Response('{}', { status: 500 }) : new Response(JSON.stringify({ found: true, at: 't', cells: [{ cell: '1:1:2', id: 'pi_000000000002' }] }), { status: 200 }); };
+        const ok = await fn.onRequestGet(get(`book=${B}&vol=004`));
+        expect(ok.status).toBe(200);
+        expect((await j(ok)).cells).toHaveLength(1);
+        g.fetch = realFetch;
+    });
     it('book／vol 无效 400；不再接受 POST', async () => {
         expect((await fn.onRequestGet(get('book=!!&vol=004'))).status).toBe(400);
         expect(fn.onRequestPost).toBeUndefined();

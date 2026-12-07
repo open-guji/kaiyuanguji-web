@@ -629,13 +629,20 @@ export const PENDING_API = '/api/pending';
  */
 export async function loadPendingDoc(book: string, vol: string, fetchImpl: typeof fetch = fetch, api = PENDING_API): Promise<unknown> {
     if (!/^[\w-]+$/.test(book) || !SAFE_FILE.test(vol)) return null;
-    try {
-        const res = await fetchImpl(`${api}?book=${encodeURIComponent(book)}&vol=${encodeURIComponent(vol)}`);
-        if (res.ok) {
-            const doc = await res.json();
-            if (doc && typeof doc === 'object' && Array.isArray((doc as { cells?: unknown }).cells)) return doc;
-        }
-    } catch { /* 读不到：交给调用方 */ }
+    const url = `${api}?book=${encodeURIComponent(book)}&vol=${encodeURIComponent(vol)}`;
+    // 503／网络错是暂时读不到（接口不缓存它）：再取一次；404 是这章确实没有待审，不重试
+    for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+            const res = await fetchImpl(url);
+            if (res.ok) {
+                const doc = await res.json();
+                if (doc && typeof doc === 'object' && Array.isArray((doc as { cells?: unknown }).cells)) return doc;
+                return null;
+            }
+            if (res.status < 500) return null;
+        } catch { /* 网络错：重试一次 */ }
+        if (attempt === 0) await new Promise(r => setTimeout(r, 400));
+    }
     return null;
 }
 
