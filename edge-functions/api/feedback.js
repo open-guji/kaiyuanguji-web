@@ -221,20 +221,28 @@ export async function readInboxAll(context, { kind, prefix = '', book = '', max 
 }
 
 /** 一章待审格直接由条目现拼（Worker GET /v1/web/pending-doc，2026-11-27 去 rev）：`{found, cells[], released[], items, live, at}`，没有 rev。
- *  读不到、超时、这章没有条目都返回 null（调用方给 404）。 */
+ *  只有「Worker 明确说没有这章」（404 或 found:false）才返回 null（调用方给 404）；
+ *  超时、网络错、Worker 5xx／429 是暂时读不到，重试 1 次仍不行就抛错（调用方给 503、不缓存）——
+ *  不能把「暂时读不到」当成「这章没有待审」回给读者：12-07 史記有整章待审一过性显示成空（逐册相加 20/25，实为 26）。 */
 export async function readPendingDocItems(context, book, vol) {
   const { base, token } = inboxBaseToken(context);
-  if (!token) return null;
-  const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), 5000);
-  try {
-    const res = await fetch(`${base}/v1/web/pending-doc?${new URLSearchParams({ book, vol })}`, { headers: { Authorization: `Bearer ${token}` }, signal: ctl.signal });
-    if (!res.ok) return null;
-    const doc = await res.json();
-    return doc && doc.found && Array.isArray(doc.cells) ? doc : null;
-  } catch {
-    return null;
-  } finally { clearTimeout(timer); }
+  if (!token) throw new Error('pending-doc: no inbox token');
+  let lastErr = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (attempt) await new Promise((r) => setTimeout(r, 300));
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 5000);
+    try {
+      const res = await fetch(`${base}/v1/web/pending-doc?${new URLSearchParams({ book, vol })}`, { headers: { Authorization: `Bearer ${token}` }, signal: ctl.signal });
+      if (res.status === 404) return null;
+      if (!res.ok) { lastErr = new Error(`pending-doc: worker HTTP ${res.status}`); continue; }
+      const doc = await res.json();
+      return doc && doc.found && Array.isArray(doc.cells) ? doc : null;
+    } catch (e) {
+      lastErr = e;
+    } finally { clearTimeout(timer); }
+  }
+  throw lastErr || new Error('pending-doc: unavailable');
 }
 
 /** 一本书各章现算后还剩几格待审（Worker GET /v1/web/pending-live-index）：`{book, at, counts:{章:格数}}`；读不到返回 null。 */

@@ -503,11 +503,21 @@ describe('COS 上的待审单（中心库发布）', () => {
         expect(await loadPendingDoc('b1', '001', f1 as unknown as typeof fetch)).toEqual(doc);
         expect(f1).toHaveBeenCalledWith('/api/pending?book=b1&vol=001');
         expect(f1).toHaveBeenCalledTimes(1);
-        for (const bad of [async () => res(404), async () => { throw new Error('net'); }, async () => res(200, { success: false })]) {
+        for (const bad of [async () => res(404), async () => res(200, { success: false })]) {
             const f = jest.fn(bad);
             expect(await loadPendingDoc('b1', '001', f as unknown as typeof fetch)).toBeNull();
-            expect(f).toHaveBeenCalledTimes(1);          // 只问一次接口，没有第二次去 COS
+            expect(f).toHaveBeenCalledTimes(1);          // 确定没有：只问一次接口，没有第二次去 COS
         }
+        // 暂时读不到（网络错、503）：再取一次接口（仍然只问 /api/pending），仍失败给 null；重试取到就用
+        for (const bad of [async () => { throw new Error('net'); }, async () => res(503)]) {
+            const f = jest.fn(bad);
+            expect(await loadPendingDoc('b1', '001', f as unknown as typeof fetch)).toBeNull();
+            expect(f).toHaveBeenCalledTimes(2);
+        }
+        let k = 0;
+        const flaky = jest.fn(async () => (++k === 1 ? res(503) : res(200, doc)));
+        expect(await loadPendingDoc('b1', '001', flaky as unknown as typeof fetch)).toEqual(doc);
+        expect(flaky).toHaveBeenCalledTimes(2);
         const f5 = jest.fn(async () => res(200, doc));
         expect(await loadPendingDoc('b/1', '001', f5 as unknown as typeof fetch)).toBeNull();
         expect(f5).not.toHaveBeenCalled();
