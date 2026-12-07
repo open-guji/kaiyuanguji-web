@@ -381,3 +381,22 @@ describe('补描述（kind=unk_desc，GM4 PUA 流程）', () => {
         expect((await fn.onRequestPost(post({ ...ud, item: itemFor('12:3:7'), choice: 'unrec' }))).status).toBe(400);
     });
 });
+
+describe('POST 形近字簇批量判（kind=cluster_vote）', () => {
+    const cv = { kind: 'cluster_vote', book: '995ejelvk0', family: 'kou', cluster_id: 'a1b2c3d4e5f6', cluster: '类01', choice: '寇', excluded: ['01#12', '01#15'], aid: 'aid_abcdefgh1234' };
+    const clKeys = () => [...store.keys()].filter((k) => k.startsWith('cl:'));
+    it('合法票写 cl:<书>:<族>:<cluster_id>:<簇>:<voter>，同人同簇覆盖，不进 cr 键', async () => {
+        expect((await fn.onRequestPost(post(cv))).status).toBe(200);
+        expect(clKeys()).toHaveLength(1);
+        expect(clKeys()[0]).toMatch(/^cl:995ejelvk0:kou:a1b2c3d4e5f6:~E7~B1~BB01:/);
+        expect(JSON.parse(store.get(clKeys()[0])!)).toMatchObject({ kind: 'cluster_vote', cluster: '类01', choice: '寇', excluded: ['01#12', '01#15'] });
+        await fn.onRequestPost(post({ ...cv, choice: '𡨥', excluded: [] }));
+        expect(clKeys()).toHaveLength(1);
+        expect(JSON.parse(store.get(clKeys()[0])!)).toMatchObject({ choice: '𡨥', excluded: [] });
+    });
+    it('缺 cluster_id／excluded 项不是「册#u」／超过 48 格都拒收', async () => {
+        expect((await fn.onRequestPost(post({ ...cv, cluster_id: undefined }))).status).toBe(400);
+        expect((await fn.onRequestPost(post({ ...cv, excluded: ['12'] }))).status).toBe(400);
+        expect((await fn.onRequestPost(post({ ...cv, excluded: Array.from({ length: 49 }, (_, i) => `01#${i + 1}`) }))).status).toBe(400);
+    });
+});

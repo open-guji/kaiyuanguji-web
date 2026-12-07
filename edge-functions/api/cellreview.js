@@ -207,6 +207,27 @@ export function validateReview(body) {
   return { value: { book, vol: normalizeVol(vol), ...(a ? { a } : {}), ...(uv.value ? { u: uv.value } : {}), ...(unkDesc ? { kind: 'unk_desc' } : {}), ...(releasedWrong ? { kind: 'released_wrong', ...(char ? { chosen_char: char } : {}) } : {}), ...(refReview ? { kind: 'ref_review', ...refF, ...(char ? { chosen_char: char } : {}) } : {}), ...itemF, choice, ...(char ? { char } : {}), ...(alt ? { alt } : {}), ...(unk ? { unk } : {}), note, shown, ...pick, aid: body.aid } };
 }
 
+// 形近字簇批量判（kind=cluster_vote，GM2/GM4 12-06 定稿 family-votes）：一票定一簇（≤48 展示格），choice 必须是该簇 options 之一（由页面带来，manager 落事件时再核）
+const CLUSTER_MAX_CELLS = 48;
+const RE_FAMILY = /^[A-Za-z0-9_.-]{1,40}$/;
+const RE_CLUSTER_ID = /^[0-9a-f]{12}$/;
+const RE_CLUSTER_KEY = /^[A-Za-z0-9_.\u4e00-\u9fff-]{1,24}$/;
+const RE_CELLREF = /^[A-Za-z0-9_.-]{1,16}#\d{1,9}$/; // 册#u
+export function validateClusterVote(body) {
+  if (!body || typeof body !== 'object') return { error: '请求体须为 JSON 对象' };
+  const { book, family, cluster_id: clusterId, cluster, choice } = body;
+  if (typeof book !== 'string' || !RE_BOOK.test(book)) return { error: 'book 无效' };
+  if (typeof family !== 'string' || !RE_FAMILY.test(family)) return { error: 'family 无效' };
+  if (typeof clusterId !== 'string' || !RE_CLUSTER_ID.test(clusterId)) return { error: 'cluster_id 无效' };
+  if (typeof cluster !== 'string' || !RE_CLUSTER_KEY.test(cluster)) return { error: 'cluster（簇名）无效' };
+  if (typeof choice !== 'string' || !choice || [...choice].length > 20 || /[\u0000-\u001f\u007f]/.test(choice)) return { error: 'choice 无效' };
+  if (typeof body.aid !== 'string' || !RE_AID.test(body.aid)) return { error: 'aid 无效' };
+  const excluded = body.excluded === undefined || body.excluded === null ? [] : body.excluded;
+  if (!Array.isArray(excluded) || excluded.length > CLUSTER_MAX_CELLS) return { error: `excluded 最多 ${CLUSTER_MAX_CELLS} 格` };
+  for (const x of excluded) if (typeof x !== 'string' || !RE_CELLREF.test(x)) return { error: 'excluded 每项须是「册#u」' };
+  return { value: { kind: 'cluster_vote', book, family, cluster_id: clusterId, cluster, choice, excluded: [...new Set(excluded)], aid: body.aid } };
+}
+
 /** 按 IP 的固定窗口限速；max／prefix 缺省是精校的口径，charfix 传自己的（互不占名额） */
 export async function checkRateLimit(kv, request, { max = RATE_LIMIT_MAX, prefix = RATE_LIMIT_PREFIX } = {}) {
   if (!kv) return { ok: true };
@@ -269,6 +290,7 @@ async function ipHash(context, ip) {
 
 /** 票的 KV 键：按条目 `cr:i:<书>:<条目>:<投票人>`。没有批号 */
 export function voteKey(v, voter) {
+  if (v.kind === 'cluster_vote') return `cl:${v.book}:${v.family}:${v.cluster_id}:${encodeURIComponent(v.cluster).replace(/%/g, '~')}:${voter}`; // 收件箱键只许 ASCII：簇名（类01）按 UTF-8 百分号编码、% 换成 ~；真值读 value.cluster
   if (v.kind === 'ref_review') return `rf:${v.book}:${normalizeVol(v.vol)}:${v.u}:${voter}`;
   if (v.kind === 'unk_desc') return `ud:${v.book}:${normalizeVol(v.vol)}:${v.u}:${voter}`;
   if (v.kind === 'released_wrong') return `rw:${v.book}:${normalizeVol(v.vol)}:${v.u}:${voter}`;
@@ -280,7 +302,7 @@ export async function onRequestPost(context) {
   try {
     let body;
     try { body = await context.request.json(); } catch { return json(headers, 400, { success: false, error: '请求体不是合法 JSON' }); }
-    const v = validateReview(body);
+    const v = body && body.kind === 'cluster_vote' ? validateClusterVote(body) : validateReview(body);
     if (v.error) return json(headers, v.conflict ? 409 : 400, { success: false, error: v.error, ...(v.conflict ? { conflict: true } : {}) });
     const limited = memRateLimit(context.request);
     if (!limited.ok) {
@@ -298,7 +320,7 @@ export async function onRequestPost(context) {
     const iph = ip ? await ipHash(context, ip) : '';
     const record = { v: 1, ...rest, voter, ...(iph ? { iph } : {}), ts: Date.now() };
     // D1 是真源：写不成回 500，读者端会排队重试（同键同值幂等）
-    await writeInboxStrict(context, rest.kind === 'released_wrong' || rest.kind === 'ref_review' ? rest.kind : 'cellreview', key, record, record.ts);
+    await writeInboxStrict(context, rest.kind === 'released_wrong' || rest.kind === 'ref_review' || rest.kind === 'cluster_vote' ? rest.kind : 'cellreview', key, record, record.ts);
     return json(headers, 200, { success: true });
   } catch (e) {
     console.error('Cellreview POST error:', e);
