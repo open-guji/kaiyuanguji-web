@@ -70,7 +70,7 @@ const TITLES_PATH = '/current/read/titles.json';
 const TITLES_TTL_SECONDS = 1800;
 const TITLES_RETRY_SECONDS = 60;
 
-const UPSTREAM_TIMEOUT_MS = 8000; // 上游 exact／near 复核预算 4 秒，再加读盘与排队；浏览器等 10 秒
+const UPSTREAM_TIMEOUT_MS = 10000; // 上游复核预算 7 秒（上海机 --budget 7；近似冷查询 4–6 秒），再加读盘与排队；浏览器等 13 秒
 const SWITCH_TIMEOUT_MS = 2000;
 const SWITCH_TTL_SECONDS = 30;
 const SWITCH_RETRY_SECONDS = 10;

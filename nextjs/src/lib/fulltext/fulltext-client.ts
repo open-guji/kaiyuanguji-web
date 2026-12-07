@@ -71,7 +71,9 @@ export type FulltextError =
 export type FulltextResult = { ok: true; data: FulltextResponse } | FulltextError;
 
 export const FULLTEXT_ENDPOINT = '/api/fulltext';
-export const FULLTEXT_TIMEOUT_MS = 10000;
+export const FULLTEXT_TIMEOUT_MS = 13000;
+/** 上游回 504（引擎复核超预算，多是冷查询）且还剩这么多时间时，悄悄再试一次：第一次已把索引读进缓存，第二次通常很快 */
+const RETRY_504_MIN_LEFT_MS = 6000;
 /** 与代理一致：查询最多 64 个字 */
 export const FULLTEXT_MAX_Q = 64;
 
@@ -146,7 +148,11 @@ export async function fetchFulltext(
     const timer = setTimeout(() => { timedOut = true; ctrl.abort(); }, opts.timeoutMs ?? FULLTEXT_TIMEOUT_MS);
     opts.signal?.addEventListener('abort', () => ctrl.abort());
     try {
-        const res = await f(buildFulltextUrl(p, opts.base), { signal: ctrl.signal, headers: { Accept: 'application/json' } });
+        const started = Date.now();
+        const total = opts.timeoutMs ?? FULLTEXT_TIMEOUT_MS;
+        const get = () => f(buildFulltextUrl(p, opts.base), { signal: ctrl.signal, headers: { Accept: 'application/json' } });
+        let res = await get();
+        if (res.status === 504 && total - (Date.now() - started) >= RETRY_504_MIN_LEFT_MS) res = await get();
         let body: any = null;
         const readBody = async () => { try { body = await res.json(); } catch { body = null; } return body; };
         if (res.status === 400) {
