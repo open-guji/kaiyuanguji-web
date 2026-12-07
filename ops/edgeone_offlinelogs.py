@@ -28,7 +28,7 @@ def call(name, **params):
     return last[0], {'_error': last[1]}
 
 
-zones = {'data(openguji.com 数据站点)': os.environ.get('EDGEONE_DATA_ZONE_ID'), 'site(kaiyuanguji.com)': os.environ.get('EDGEONE_ZONE_ID')}
+zones = {'data(数据站点)': os.environ.get('EDGEONE_DATA_ZONE_ID'), 'site(主站站点)': os.environ.get('EDGEONE_ZONE_ID')}
 for label, zid in zones.items():
     if not zid:
         continue
