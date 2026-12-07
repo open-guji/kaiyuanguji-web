@@ -29,6 +29,8 @@ const KANRIPO_NAME = 'Kanripo（漢籍リポジトリ）';
 const THANKS: Array<{ id: string; name: SiteMessageKey | { literal: string }; note: SiteMessageKey; href: string }> = [
   { id: 'wikisource', name: 'about.thanks.wikisource', note: 'about.thanks.wikisourceNote', href: 'https://zh.wikisource.org/' },
   { id: 'kanripo', name: { literal: KANRIPO_NAME }, note: 'about.thanks.kanripoNote', href: 'https://www.kanripo.org/' },
+  { id: 'chgis', name: 'about.thanks.chgis', note: 'about.thanks.chgisNote', href: 'https://chgis.fairbank.fas.harvard.edu/' },
+  { id: 'geonames', name: 'about.thanks.geonames', note: 'about.thanks.geonamesNote', href: 'https://www.geonames.org/' },
 ];
 
 const GITHUB_BASE = `https://github.com/${GITHUB_ORG}`;

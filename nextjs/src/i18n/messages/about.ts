@@ -44,6 +44,10 @@ export const about = defineMessages({
         wikisource: '維基文庫',
         wikisourceNote: '部分文本轉錄自此，CC BY-SA 4.0',
         kanripoNote: '部分文本轉錄自此，CC BY-SA',
+        chgis: 'CHGIS 中國歷史地理信息系統',
+        chgisNote: '地名座標取自 CHGIS V6 縣級時間序列點（哈佛大學費正清中心、復旦大學歷史地理研究所），CC0 1.0',
+        geonames: 'GeoNames',
+        geonamesNote: '部分地名座標取自此，CC BY 4.0',
     },
     contact: {
         intro: '發現錯誤、缺了資源、有建議，或者想參與整理、校對、開發，都可以從下面找到我們。',
@@ -104,6 +108,10 @@ export const about = defineMessages({
         wikisource: '维基文库',
         wikisourceNote: '部分文本转录自此，CC BY-SA 4.0',
         kanripoNote: '部分文本转录自此，CC BY-SA',
+        chgis: 'CHGIS 中国历史地理信息系统',
+        chgisNote: '地名坐标取自 CHGIS V6 县级时间序列点（哈佛大学费正清中心、复旦大学历史地理研究所），CC0 1.0',
+        geonames: 'GeoNames',
+        geonamesNote: '部分地名坐标取自此，CC BY 4.0',
     },
     contact: {
         intro: '发现错误、缺了资源、有建议，或者想参与整理、校对、开发，都可以从下面找到我们。',

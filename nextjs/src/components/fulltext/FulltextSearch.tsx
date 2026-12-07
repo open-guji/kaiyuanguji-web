@@ -61,8 +61,8 @@ function HitItem({ hit, t }: { hit: FulltextHit; t: SiteT }) {
                     <span className={s.dot} aria-hidden>·</span>
                     {t('fulltext.paragraph', { n: hit.seq })}
                 </span>
-                {/* eslint-disable-next-line react/no-danger -- 只放行 <mark>，见 safeSnippetHtml */}
-                <span className={s.snippet} dangerouslySetInnerHTML={{ __html: safeSnippetHtml(hit.snippet, s.zi) }} />
+                {/* eslint-disable-next-line react/no-danger -- 只放行 <mark> 与小注、组字 span，见 safeSnippetHtml */}
+                <span className={s.snippet} dangerouslySetInnerHTML={{ __html: safeSnippetHtml(hit.snippet, s.zi, s.note) }} />
             </Link>
         </li>
     );
