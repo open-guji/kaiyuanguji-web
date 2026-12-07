@@ -9,6 +9,7 @@ name: Monitor (private half)
 #   B1-errors      前端错误突增：要 ERROR_VIEW_TOKEN
 #   B2-feedback    反馈量：可选 FEEDBACK_ADMIN_TOKEN（没有就数公开列表）
 #   B3-freshness   三数据仓新鲜度
+#   B4-fulltext-origin 全文搜索机自检：读上海搜索机 /v1/health（FULLTEXT_ORIGIN／FULLTEXT_MONITOR_TOKEN，缺则 skip）
 # 错误汇总、反馈计数只出现在本仓（私有）的日志与 issue 里。
 #
 # 月用量约 24 × 30 = 720 分钟。取代原 health-check.yml（其探活项已并入公开仓的 A2）。
@@ -73,6 +74,9 @@ jobs:
           # 缺这两个 secret 时 B1／B2 自动跳过或降级，并在报告里注明「未配置」
           ERROR_VIEW_TOKEN: ${{ secrets.ERROR_VIEW_TOKEN }}
           FEEDBACK_ADMIN_TOKEN: ${{ secrets.FEEDBACK_ADMIN_TOKEN }}
+          # 全文搜索机自检（B4）：只读监控令牌，只能读搜索机 /v1/health；缺则 B4 skip
+          FULLTEXT_ORIGIN: ${{ secrets.FULLTEXT_ORIGIN }}
+          FULLTEXT_MONITOR_TOKEN: ${{ secrets.FULLTEXT_MONITOR_TOKEN }}
         run: |
           ARGS="--suite private --repo-root . --state .monitor/state.json --out .monitor/last.json"
           if [ "${{ github.event_name }}" = "pull_request" ] || [ "${{ inputs.dry_run }}" = "true" ]; then
