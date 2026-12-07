@@ -38,7 +38,7 @@ describe('搜索页结果形态', () => {
         expect(screen.getByTestId('browser')).toBeInTheDocument();
         expect(captured.props?.filtersEnabled).toBe(true);
         expect(captured.props?.filters).toEqual({
-            dynasty: ['漢', '唐'], classification: ['史部'], hasImage: true, hasText: false, hasCollated: false, loss: '', sort: 'era:desc',
+            dynasty: ['漢', '唐'], classification: ['史部'], hasImage: true, hasText: false, hasSiteText: false, hasCollated: false, loss: '', sort: 'era:desc',
         });
         expect(captured.props?.resultVariant).toBeUndefined();
         expect(captured.props?.renderEntry).toBeUndefined();
@@ -48,7 +48,7 @@ describe('搜索页结果形态', () => {
         render(<BookIndexPage />);
         push.mockClear();
         captured.props?.onFiltersChange({
-            dynasty: ['清'], classification: [], hasImage: false, hasText: true, hasCollated: false, loss: 'lost', sort: 'title:asc',
+            dynasty: ['清'], classification: [], hasImage: false, hasText: true, hasSiteText: false, hasCollated: false, loss: 'lost', sort: 'title:asc',
         });
         const url = new URL(String(push.mock.calls[0][0]), 'http://x');
         expect(url.pathname).toBe('/book-index');
