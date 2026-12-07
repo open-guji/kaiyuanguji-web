@@ -1155,6 +1155,8 @@ jobs:
           # 双跑期 ssr-test 不带（免得与 www 重复计数）；现在它就是 www，照旧带上
           NEXT_PUBLIC_BAIDU_TONGJI_ID: ${{ vars.BAIDU_TONGJI_ID }}
           NEXT_PUBLIC_GA_ID: ${{ vars.GA_ID }}
+          # 读者行为信标地址（日志方案）：Variables 里配 EV_URL（如 https://data.open-guji.com/v1/web/ev）；没配就不发
+          NEXT_PUBLIC_EV_URL: ${{ vars.EV_URL }}
           NEXT_PUBLIC_BASE_PATH: ''
         run: |
           if [ "$NEXT_PUBLIC_DATA_SOURCE" != "cos" ]; then
@@ -1205,6 +1207,7 @@ jobs:
           # 测试站不上报统计
           NEXT_PUBLIC_BAIDU_TONGJI_ID: ''
           NEXT_PUBLIC_GA_ID: ''
+          NEXT_PUBLIC_EV_URL: ''
           NEXT_PUBLIC_BASE_PATH: ''
           # overview#345：测试站云函数地区试验。手动触发的输入优先，其次仓库变量（试验期间每次 push／定时
           # 的测试站部署都沿用）；两者都空就不写 edgeone.json，行为与现在完全一样（平台默认 ap-singapore）。
@@ -1885,6 +1888,8 @@ jobs:
           # 双跑期 ssr-test 不带（免得与 www 重复计数）；现在它就是 www，照旧带上
           NEXT_PUBLIC_BAIDU_TONGJI_ID: ${{ vars.BAIDU_TONGJI_ID }}
           NEXT_PUBLIC_GA_ID: ${{ vars.GA_ID }}
+          # 读者行为信标地址（日志方案）：Variables 里配 EV_URL（如 https://data.open-guji.com/v1/web/ev）；没配就不发
+          NEXT_PUBLIC_EV_URL: ${{ vars.EV_URL }}
           NEXT_PUBLIC_BASE_PATH: ''
         run: |
           if [ "$NEXT_PUBLIC_DATA_SOURCE" != "cos" ]; then
