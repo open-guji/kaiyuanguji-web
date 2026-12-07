@@ -22,7 +22,7 @@
     "@dagrejs/dagre": "^3.0.0",
     "@xyflow/react": "^12.10.2",
     "better-auth": "^1.7.27",
-    "book-index-ui": "^0.66.20",
+    "book-index-ui": "^0.66.22",
     "book-text-util": "^0.1.7",
     "fflate": "^0.8.3",
     "gray-matter": "^4.0.3",
