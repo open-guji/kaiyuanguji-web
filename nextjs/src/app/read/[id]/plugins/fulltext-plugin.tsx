@@ -12,7 +12,7 @@ let highlight: { chapter: string; anchors: string[] } | null = null;
 /** 测试用：清掉上一次的命中 */
 export function resetFulltextHighlight() { highlight = null; }
 
-const HIT: CellDecoration = { tone: 'accent', bg: 'rgba(176, 58, 46, 0.2)' };
+const HIT: CellDecoration = { tone: 'accent', bg: 'rgba(176, 58, 46, 0.28)' };
 
 /**
  * 阅读页的全文搜索定位：地址带 `?ft=<章>:<起>-<止>&ftq=<查询词>[&ftc=<命中前几个字>]` 且章号与当前章一致时，
@@ -61,6 +61,11 @@ function FulltextHint({ api, search }: { api: ReaderApi; search?: string }) {
                 highlight = { chapter: ft.chapter, anchors };
                 a.refresh(ID);
                 a.scrollTo(anchors[0], { block: 'center' });
+                // 阅读器把整段顶到视口上方，命中常落在吸顶工具条下面不显眼：等滚完再把命中字挪到视口中间
+                setTimeout(() => {
+                    const r = apiRef.current.rectOf(anchors[0]);
+                    if (r && typeof window !== 'undefined' && typeof window.scrollBy === 'function') window.scrollBy({ top: r.top - window.innerHeight / 2 });
+                }, 600);
                 setDone(once);
                 return;
             }
