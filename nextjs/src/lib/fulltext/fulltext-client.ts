@@ -7,6 +7,7 @@
  * - 错误不抛给调用方：返回判别联合 `{ ok:false, kind }`，界面按 kind 降级。
  * - 运行时开关：`fetchFulltextStatus()` 查 `/api/fulltext?op=status`；搜索时代理回 503 `{error:'disabled'}` 映射成 kind `disabled`。
  */
+import { snippetContextBefore } from './fulltext-locate';
 
 /** plain＝繁简异体归一（默认）；exact＝只认原字；near＝差一字（多一字、少一字、错一字，四字以上才放宽） */
 export type FulltextMode = 'plain' | 'exact' | 'near';
@@ -119,11 +120,16 @@ export function isFulltextResponse(v: unknown): v is FulltextResponse {
 }
 
 /** 阅读页链接：引擎给的是绝对地址（站点可能不同），只取路径＋查询串，留在本站 */
-export function hitReaderHref(hit: Pick<FulltextHit, 'url' | 'book_id' | 'chapter'>): string {
+export function hitReaderHref(hit: Pick<FulltextHit, 'url' | 'book_id' | 'chapter'> & { snippet?: string }): string {
     if (hit.url) {
         try {
             const u = new URL(hit.url, 'https://x.invalid');
-            if (u.pathname.startsWith('/read/')) return `${u.pathname}${u.search}`;
+            if (u.pathname.startsWith('/read/')) {
+                // 同章多处同样字句时，阅读页靠命中前的几个字认准是哪一处（ftc）
+                const ctx = u.searchParams.has('ft') && hit.snippet ? snippetContextBefore(hit.snippet) : '';
+                if (ctx) u.searchParams.set('ftc', ctx);
+                return `${u.pathname}${u.search}`;
+            }
         } catch { /* 落到下面 */ }
     }
     return `/read/${encodeURIComponent(hit.book_id)}/${encodeURIComponent(hit.chapter)}`;
