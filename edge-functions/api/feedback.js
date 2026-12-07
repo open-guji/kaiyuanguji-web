@@ -127,7 +127,7 @@ export function optUPair(start, end, names = ['u_start', 'u_end']) {
 // ---- 网站收件箱（A20 Worker /v1/web/inbox，中心库 D1；11-22 起是唯一真源，EdgeOne KV 已退役）----
 // 地址默认 https://data.open-guji.com（可用 WEB_INBOX_URL 覆盖）；令牌默认用 FEEDBACK_ADMIN_TOKEN（web 角色，可用 WEB_INBOX_TOKEN 覆盖）。
 // 一次请求只调有限几次（EdgeOne 单次函数对外 fetch 约 64 次后 502）。
-const INBOX_KINDS = ['cellreview', 'charfix', 'thread', 'feedback', 'fixstate', 'kv']; // pending（整张待审单）11-28 退役，不再写
+const INBOX_KINDS = ['cellreview', 'released_wrong', 'ref_review', 'cluster_vote', 'charfix', 'thread', 'feedback', 'fixstate', 'kv']; // released_wrong／ref_review／cluster_vote：Worker 须先认该 kind； pending（整张待审单）11-28 退役，不再写
 const INBOX_KEY_RE = /^[A-Za-z0-9:_.|~-]{1,200}$/;
 function envVar(context, name) {
   if (context && context.env && context.env[name]) return String(context.env[name]);
