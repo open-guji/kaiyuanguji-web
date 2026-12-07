@@ -30,7 +30,7 @@
 //      内容 { "enabled": true|false, "reason": "...", "updatedAt": "<ISO>", "by": "<谁>" }；
 //      由 .github/workflows/fulltext-switch.yml（fulltext/build/switch_cos.mjs）写，改完最多 SWITCH_TTL_SECONDS 秒＋浏览器 30 秒生效。
 //      isolate 内存缓存 SWITCH_TTL_SECONDS 秒；读失败（网络错、非 200、不是合法 JSON、enabled 不是布尔）沿用上次读到的值，
-//      失败后 SWITCH_RETRY_SECONDS 秒再试；本 isolate 从没读到过 → 当关（宁可隐藏，也别挂着坏的）。
+//      失败后 SWITCH_RETRY_SECONDS 秒再试；本 isolate 从没读到过 → 当开（12-07 起；原为当关，冷启动碰上 COS 抖动时读者会偶尔看到「已关闭」）。
 //   关时：status 回 enabled:false（带 reason）；搜索回 503 { error: 'disabled' }、no-store，不打上游、不查缓存。
 //
 // 上游：GET ${FULLTEXT_ORIGIN}/api/fulltext?<校验后的白名单参数>，请求头 X-FT-Token: ${FULLTEXT_TOKEN}，超时 UPSTREAM_TIMEOUT_MS。
@@ -187,7 +187,9 @@ async function currentSwitch(config) {
   if (config.hardOff) return { enabled: false, reason: 'disabled_by_env' };
   if (!config.origin) return { enabled: false, reason: 'not_configured' };
   const s = await readSwitch(config.switchUrl);
-  if (!s) return { enabled: false, reason: 'switch_unavailable' };
+  // 从没读到过开关文件（冷 isolate 碰上 COS 抖动）：当开。当关会让读者偶尔看到「正文搜索已关闭」（12-07 每日抽检抓到一次），
+  // 而上游有令牌与限流，真出事时搜索机自己会回 503；要关就写开关文件，读到了才算数。
+  if (!s) { console.warn('全文搜索开关文件读不到，按开处理'); return { enabled: true }; }
   return s.enabled ? { enabled: true } : { enabled: false, reason: s.reason || 'disabled' };
 }
 
