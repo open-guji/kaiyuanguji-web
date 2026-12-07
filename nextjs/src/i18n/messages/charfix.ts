@@ -133,6 +133,7 @@ export const charfix = defineMessages({
             voted: '已記下您的看法，刷新本頁即可看到計數。',
             pending: '剛剛',
             note: '不必登錄；同一處意見您只算一票，可改。',
+            noteMember: '以「{name}」的身份回覆',
         },
     },
     error: {
@@ -271,6 +272,7 @@ export const charfix = defineMessages({
             voted: '已记下您的看法，刷新本页即可看到计数。',
             pending: '刚刚',
             note: '不必登录；同一处意见您只算一票，可改。',
+            noteMember: '以「{name}」的身份回复',
         },
     },
     error: {

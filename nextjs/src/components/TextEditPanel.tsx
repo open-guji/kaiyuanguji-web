@@ -115,6 +115,8 @@ interface ReviewProps {
     onBack: () => void;
     /** 交完、关掉 */
     onDone: () => void;
+    /** 提交成功当下就调（不等读者点「关闭」）：原地编辑据此立刻结束编辑，免得离开页面时浏览器还问「确认离开」 */
+    onSubmitted?: () => void;
     fetchImpl?: typeof fetch;
 }
 
@@ -122,7 +124,7 @@ interface ReviewProps {
  * 「检查改动」：列出每一处（类别、位置、原→改），读者可写一句说明，确认后一次交给 /api/charfix（kind=edit）。
  * 不直接改正文：交上去的是意见，整理组逐条核了才进整理本。
  */
-export function TextEditReview({ t, ctx, items, onBack, onDone, fetchImpl }: ReviewProps) {
+export function TextEditReview({ t, ctx, items, onBack, onDone, onSubmitted, fetchImpl }: ReviewProps) {
     const [phase, setPhase] = useState<'review' | 'submitting' | 'done'>('review');
     const [note, setNote] = useState('');
     const [error, setError] = useState<string | null>(null);
@@ -138,6 +140,7 @@ export function TextEditReview({ t, ctx, items, onBack, onDone, fetchImpl }: Rev
         const err = await submitTextEdit(ctx, [...items], note.trim(), fetchImpl, t);
         if (err) { setError(err); setPhase('review'); return; }
         setPhase('done');
+        onSubmitted?.();
     };
 
     return (

@@ -2616,47 +2616,78 @@
   background: rgba(255, 255, 255, 0.12);
 }
 
-/* 整册读者意见 /feedback/text（GUJI-597） */
+/* 校对页、反馈页共用页头右侧的「返回阅读」 */
+.og-ph-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 14px 5px 10px;
+  border: 1px solid var(--color-zhu);
+  border-radius: 999px;
+  color: var(--color-zhu);
+  background: var(--color-paper);
+  font-size: 14px;
+  line-height: 1.4;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.og-ph-back:hover {
+  background: var(--color-zhu-tint);
+}
+
+/* 整册读者意见 /feedback/text（GUJI-597）：左目录＋右清单 */
 .og-fx-page {
   max-width: 820px;
-  margin: 0 auto;
-  padding: 24px 16px 48px;
+  padding: 0 0 48px;
 }
-.og-fx-intro,
-.og-fx-count {
+.og-fx-intro {
   color: var(--color-ink-2);
   font-size: 0.9rem;
+  margin: 0 0 6px;
+}
+.og-fx-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
   margin: 8px 0;
+}
+.og-fx-count {
+  color: var(--color-ink-3);
+  font-size: 0.85rem;
+  margin: 0;
 }
 .og-fx-tabs {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin: 12px 0;
+  gap: 6px;
 }
 .og-fx-tabs button {
-  padding: 4px 12px;
+  padding: 2px 11px;
   border-radius: 999px;
-  border: 1px solid var(--color-ink-3);
+  border: 1px solid var(--color-border);
   color: var(--color-ink-2);
+  font-size: 0.85rem;
 }
 .og-fx-tabs button[aria-selected='true'] {
   border-color: var(--color-zhu);
   color: var(--color-zhu);
+  background: var(--color-zhu-tint);
 }
 .og-fx-list {
   list-style: none;
   padding: 0;
+  margin: 0;
 }
 .og-fx-row {
-  padding: 12px 0;
+  padding: 8px 0;
   border-bottom: 1px solid var(--color-border);
 }
 .og-fx-head,
 .og-fx-body {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 12px;
+  gap: 2px 10px;
   align-items: baseline;
 }
 .og-fx-where {
@@ -2665,25 +2696,25 @@
 }
 .og-fx-kind {
   font-weight: 600;
-  padding: 1px 8px;
+  padding: 0 7px;
   border-radius: 4px;
   background: var(--color-zhu-tint);
   color: var(--color-zhu);
-  font-size: 0.85rem;
+  font-size: 0.8rem;
 }
 .og-fx-old {
-  font-size: 1.05rem;
+  font-size: 1.02rem;
 }
 .og-fx-status {
   display: flex;
   flex-wrap: wrap;
   gap: 2px 10px;
-  margin: 6px 0 0;
-  font-size: 0.9rem;
+  margin: 4px 0 0;
+  font-size: 0.85rem;
   color: var(--color-ink-2);
 }
 .og-fx-status b {
-  padding: 1px 8px;
+  padding: 0 8px;
   border-radius: 4px;
   background: var(--color-tint);
 }
@@ -2703,7 +2734,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: 2px 12px;
-  margin-top: 6px;
   color: var(--color-ink-3);
   font-size: 0.8rem;
 }
@@ -2714,50 +2744,60 @@
   font-size: 0.85rem;
 }
 .og-fx-body {
-  margin-top: 4px;
+  margin-top: 2px;
 }
 .og-fx-new {
   font-weight: 600;
-  font-size: 1.05rem;
+  font-size: 1.02rem;
 }
 .og-fx-notes {
-  margin: 6px 0 0;
+  margin: 4px 0 0;
   padding-left: 1em;
   color: var(--color-ink-2);
-  font-size: 0.9rem;
+  font-size: 0.88rem;
 }
 .og-fx-thread {
-  margin-top: 8px;
-  font-size: 0.9rem;
+  margin-top: 4px;
+  font-size: 0.85rem;
+}
+/* 一行：左边「几人提出」等小字，右边表态按钮 */
+.og-fx-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-top: 4px;
 }
 .og-fx-votes,
 .og-fx-formfoot {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
   align-items: center;
 }
 .og-fx-votes button,
 .og-fx-formfoot button[type='button'] {
-  padding: 2px 10px;
+  padding: 0 10px;
   border-radius: 999px;
   border: 1px solid var(--color-border);
   color: var(--color-ink-2);
+  font-size: 0.82rem;
+  line-height: 1.7;
+}
+.og-fx-votes button b {
+  margin-left: 4px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 .og-fx-votes button[aria-pressed='true'] {
   border-color: var(--color-zhu);
   color: var(--color-zhu);
-}
-.og-fx-tally {
-  color: var(--color-ink-3);
-}
-.og-fx-ok {
-  color: var(--color-ink-2);
-  margin: 4px 0;
+  background: var(--color-zhu-tint);
 }
 .og-fx-replies {
   list-style: none;
-  margin: 6px 0 0;
+  margin: 4px 0 0;
   padding-left: 1em;
   border-left: 2px solid var(--color-border);
 }
@@ -2765,6 +2805,22 @@
   display: grid;
   gap: 6px;
   margin-top: 6px;
+}
+/* 左侧册目录 */
+.og-fxt-item {
+  display: block;
+  padding: 5px 8px;
+  border-radius: 4px;
+  color: var(--color-ink);
+  font-size: 14px;
+  text-decoration: none;
+}
+.og-fxt-item:hover {
+  background: var(--color-tint);
+}
+.og-fxt-item[aria-current='page'] {
+  background: var(--color-tint-2);
+  font-weight: 600;
 }
 
 /* ---- 版本对校：差异类别色（只用颜色区分，不加符号；全站不做暗色，一套即可） ---- */

@@ -117,7 +117,26 @@ describe('diffPara', () => {
         const [p] = buildParas(cells, []);
         expect(paraText(p)).toBe('易〔音亦〕傳');
         const items = diffPara(p, '易〔音亦傳〕', 0, () => undefined);
-        expect(items.map((x) => (x.kind === 'span' ? x.sub : x.kind))).toEqual(['note', 'note']);
+        // 括号只挪了一个字的位置：并成一处
+        expect(items.map((x) => (x.kind === 'span' ? x.sub : x.kind))).toEqual(['note']);
+    });
+
+    it('删一对书名号《》：隔着几个字也并成一处（一句话里的标点改动合并）', () => {
+        const cells = [...'子曰學而時習之'].map((c, i) => ({ anchor: `1:1:${i + 1}`, char: c }));
+        const puncts = [{ anchor: '1:1:2', mark: '《', pos: 'before' as const }, { anchor: '1:1:6', mark: '》', pos: 'after' as const }];
+        const [p] = buildParas(cells, puncts);
+        expect(paraText(p)).toBe('子《曰學而時習》之');
+        const items = diffPara(p, '子曰學而時習之', 0, () => undefined);
+        expect(items).toHaveLength(1);
+        expect(items[0]).toMatchObject({ kind: 'span', sub: 'punct', old_text: '子《曰學而時習》之', new_text: '子曰學而時習之' });
+    });
+
+    it('两处标点改动隔着句号：不并', () => {
+        const cells = [...'子曰學而時習之'].map((c, i) => ({ anchor: `1:1:${i + 1}`, char: c }));
+        const puncts = [{ anchor: '1:1:2', mark: '，', pos: 'after' as const }, { anchor: '1:1:4', mark: '。', pos: 'after' as const }, { anchor: '1:1:7', mark: '，', pos: 'after' as const }];
+        const [p] = buildParas(cells, puncts);
+        const items = diffPara(p, '子曰學而時習之。', 0, () => undefined);
+        expect(items.length).toBeGreaterThan(1);
     });
 
     it('段首补字记在首字上；同一个字前后都补，并成一条', () => {
