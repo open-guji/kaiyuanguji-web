@@ -98,6 +98,37 @@ async function body(res: Response) {
   return JSON.parse(await res.text());
 }
 
+describe('op=health', () => {
+  const health = (headers: Record<string, string> = {}) => {
+    const request = new Request('https://www.example.com/api/fulltext?op=health', { headers });
+    (request as unknown as { eo: unknown }).eo = { clientIp: ip };
+    return fn.onRequestGet({ request, env });
+  };
+
+  it('带监控令牌：转成上游 X-FT-Token 读 /v1/health，no-store', async () => {
+    upstreamImpl = async () => ok({ ok: true, index: { searchd: 'up' } });
+    const res = await health({ 'x-monitor-token': 'mon-1' });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Cache-Control')).toBe('no-store');
+    expect(await body(res)).toMatchObject({ ok: true });
+    expect(upstreamCalls[0].url).toBe(`${ORIGIN}/v1/health`);
+    expect(upstreamCalls[0].headers['X-FT-Token']).toBe('mon-1');
+  });
+
+  it('不带令牌：404，不打上游', async () => {
+    const res = await health();
+    expect(res.status).toBe(404);
+    expect(upstreamCalls.length).toBe(0);
+  });
+
+  it('上游拒绝令牌：404，不泄露源站', async () => {
+    upstreamImpl = async () => new Response('nf', { status: 404 });
+    const res = await health({ 'x-monitor-token': 'bad' });
+    expect(res.status).toBe(404);
+    expect(await res.text()).not.toContain('10.9.8.7');
+  });
+});
+
 describe('op=status', () => {
   test('开关开 → enabled:true，短缓存', async () => {
     const res = await get('op=status');
