@@ -377,6 +377,26 @@ describe('书名', () => {
     expect(b.hits.map((h: { id: string }) => h.id)).toEqual(['a']);
     expect(b.hits[0].title).toBe('論語集解');
     expect(b.total.passages).toBe(1);
+    expect(b.total.books).toBe(1);
+  });
+
+  test('平铺：本页的段全去掉时书数也归零（不出现「1 部书、0 段」）', async () => {
+    titlesBody = { d59df01avcw0: ['論語集解'] };
+    upstreamImpl = async () => ok({ ...SAMPLE, total: { passages: 1, books: 1, capped: false }, groups: undefined, hits: [{ id: 'b', book_id: 'zzzzzzzz0000' }] });
+    const b = await body(await search(uq()));
+    expect(b.hits).toEqual([]);
+    expect(b.total).toEqual({ passages: 0, books: 0, capped: false });
+  });
+
+  test('已并入别的条目的旧 id：保留结果、用终点书名，阅读页链接换成终点 id（章号与 ?ft= 保留）', async () => {
+    titlesBody = { d59fxyb2vb40: ['大明度經'], d59f2q2lot8h: ['大明度經', '', 'd59fxyb2vb40'] };
+    upstreamImpl = async () => ok({ ...SAMPLE, total: { passages: 1, books: 1, capped: false },
+      groups: [{ book_id: 'd59f2q2lot8h', hit_count: 1, hits: [{ id: 'x', book_id: 'd59f2q2lot8h', url: 'https://site.example/read/d59f2q2lot8h/003?ft=003%3A1-3&ftq=%E5%BA%A6' }] }] });
+    const b = await body(await search(uq()));
+    expect(b.groups[0]).toMatchObject({ book_id: 'd59f2q2lot8h', title: '大明度經' });
+    expect(b.groups[0].byline).toBeUndefined();
+    expect(b.groups[0].hits[0].url).toBe('https://site.example/read/d59fxyb2vb40/003?ft=003%3A1-3&ftq=%E5%BA%A6');
+    expect(b.total).toEqual({ passages: 1, books: 1, capped: false });
   });
 
   test('titles.json 读不到：照样出结果，只是没有书名', async () => {

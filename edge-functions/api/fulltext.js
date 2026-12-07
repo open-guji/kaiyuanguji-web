@@ -279,7 +279,15 @@ async function loadTitles(url) {
 function titleOf(map, id) {
   const v = map && Object.prototype.hasOwnProperty.call(map, id) ? map[id] : null;
   if (!Array.isArray(v) || typeof v[0] !== 'string') return null;
-  return { title: v[0], byline: typeof v[1] === 'string' && v[1] ? v[1] : undefined };
+  // 第三项：这部书已并入别的条目（merged_into），站内阅读页在那个 id 下
+  const to = typeof v[2] === 'string' && /^[0-9a-z]{6,32}$/.test(v[2]) && v[2] !== id ? v[2] : undefined;
+  return { title: v[0], byline: typeof v[1] === 'string' && v[1] ? v[1] : undefined, to };
+}
+
+/** 阅读页链接里的书 id 换成并入后的 id（保留章号与 ?ft= 定位参数；站内 308 跳转会丢查询串，所以在这里直接换） */
+function retarget(url, from, to) {
+  if (typeof url !== 'string' || !to || !/^[0-9a-z]+$/.test(from)) return url;
+  return url.replace(new RegExp(`/read/${from}(?=[/?#]|$)`), `/read/${to}`);
 }
 
 /**
@@ -296,7 +304,13 @@ function withTitles(body, map) {
     const kept = [];
     for (const g of body.groups) {
       const t = g && titleOf(map, g.book_id);
-      if (t) { Object.assign(g, t); kept.push(g); continue; }
+      if (t) {
+        g.title = t.title;
+        if (t.byline) g.byline = t.byline;
+        if (t.to && Array.isArray(g.hits)) for (const h of g.hits) if (h) h.url = retarget(h.url, g.book_id, t.to);
+        kept.push(g);
+        continue;
+      }
       if (!strict) { kept.push(g); continue; }
       if (total && typeof g?.hit_count === 'number') {
         if (typeof total.passages === 'number') total.passages = Math.max(0, total.passages - g.hit_count);
@@ -307,11 +321,18 @@ function withTitles(body, map) {
   }
   if (Array.isArray(body.hits)) {
     const kept = [];
+    const droppedBooks = new Set();
     for (const h of body.hits) {
       const t = h && titleOf(map, h.book_id);
-      if (t) { h.title = t.title; kept.push(h); continue; }
+      if (t) { h.title = t.title; if (t.to) h.url = retarget(h.url, h.book_id, t.to); kept.push(h); continue; }
       if (!strict) { kept.push(h); continue; }
       if (total && typeof total.passages === 'number') total.passages = Math.max(0, total.passages - 1);
+      if (h && typeof h.book_id === 'string') droppedBooks.add(h.book_id);
+    }
+    // 平铺时书数也要跟着扣（本页去掉了几部书就扣几部），免得出现「1 部书、0 段」这种自相矛盾的总数
+    if (total && typeof total.books === 'number') {
+      total.books = Math.max(0, total.books - droppedBooks.size);
+      if (total.passages === 0) total.books = 0;
     }
     body.hits = kept;
   }

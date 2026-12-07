@@ -309,8 +309,10 @@ test('bundleRead：sections.json 与年代分页；没有策展文件时推荐�
 
         // 全文搜索补书名：可读的 Work 与 Book 都在，值是 [书名, 责任者行?]
         const titles = json(join(f.out, 'read/titles.json'));
-        assert.equal(Object.keys(titles).length, 33);
-        for (const v of Object.values(titles)) assert.ok(Array.isArray(v) && typeof v[0] === 'string' && v.length <= 2);
+        // 33 部可读，另有 1 个已并入可读条目的旧 id（借终点书名，第三项是终点 id）
+        assert.equal(Object.keys(titles).length, 34);
+        for (const v of Object.values(titles)) assert.ok(Array.isArray(v) && typeof v[0] === 'string' && (v.length <= 2 || typeof v[2] === 'string'));
+        assert.equal(Object.values(titles).filter((v) => v.length === 3).length, 1);
     } finally {
         rmSync(f.root, { recursive: true, force: true });
     }
@@ -477,4 +479,12 @@ test('buildTitles：版本名进书名括注，责任者最多两位、带朝代
     assert.deepEqual(Object.keys(t), ['a', 'b']);
     assert.deepEqual(t.a, ['無名']);
     assert.deepEqual(t.b, ['紅樓夢（程甲本）', '〔清〕曹雪芹、高鶚']);
+});
+
+test('buildTitles：已并入别的条目的旧 id 借终点书名、第三项写终点 id（链折叠，终点不可读就不收）', () => {
+    const t = buildTitles([{ id: 'n', title: '大明度經', authors: [{ name: '支謙', dynasty: '吳' }] }],
+        [['o1', 'n'], ['o2', 'o1'], ['o3', 'gone']]);
+    assert.deepEqual(t.o1, ['大明度經', '〔吳〕支謙', 'n']);
+    assert.deepEqual(t.o2, ['大明度經', '〔吳〕支謙', 'n']);
+    assert.equal(t.o3, undefined);
 });
