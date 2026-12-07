@@ -38,8 +38,12 @@ for label, zid in zones.items():
         print('DescribeZones 失败', ep, r['_error'])
     for z in r.get('Zones', []):
         print({k: z.get(k) for k in ('ZoneName', 'Type', 'Area', 'Status', 'PlanType', 'CnameStatus') if k in z})
+    ep, r = call('DescribePlans')
+    print('DescribePlans：', json.dumps([{k: p.get(k) for k in ('PlanType', 'Status', 'ZoneNumber', 'ExpireTime', 'Currency') if k in p} for p in r.get('PlanInfoList', r.get('Plans', []))], ensure_ascii=False)[:800] if '_error' not in r else r['_error'])
+    ep, r = call('DescribeRealtimeLogDeliveryTasks', ZoneId=zid, Limit=10, Offset=0)
+    print('实时日志推送任务：', ('不可用 ' + r['_error']) if '_error' in r else f"{len(r.get('RealtimeLogDeliveryTasks', []))} 个")
     end = datetime.now(timezone.utc).replace(microsecond=0)
-    start = end - timedelta(hours=6)
+    start = end - timedelta(hours=72)
     ep, r = call('DownloadL7Logs', StartTime=start.strftime('%Y-%m-%dT%H:%M:%SZ'), EndTime=end.strftime('%Y-%m-%dT%H:%M:%SZ'),
                  ZoneIds=[zid], Domains=['*'], Limit=20, Offset=0)
     if '_error' in r:
