@@ -126,12 +126,21 @@ function cardPeriod(card, d) {
 }
 
 /** 全文搜索补书名用：{ id: [书名（带版本名）, 责任者行] }，责任者行如「〔清〕曹雪芹」，没有作者只给书名 */
-export function buildTitles(cards) {
+export function buildTitles(cards, merged = []) {
     const out = {};
     for (const c of [...cards].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
         const title = c.edition ? `${c.title}（${c.edition}）` : c.title;
         const byline = (c.authors ?? []).slice(0, 2).map((a) => `${a.dynasty ? `〔${a.dynasty}〕` : ''}${a.name}`).join('、');
         out[c.id] = byline ? [title, byline] : [title];
+    }
+    // 已并入别的条目的旧 id（全文索引的语料快照里还是旧 id）：借终点的书名，第三项写终点 id，代理据此把阅读页链接换过去
+    const to = new Map(merged);
+    const final = (id) => { let x = id; for (let i = 0; i < 8 && to.has(x); i++) x = to.get(x); return x; };
+    for (const [from] of [...merged].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))) {
+        const end = final(from);
+        const t = out[end];
+        if (out[from] || end === from || !t || t.length > 2) continue;
+        out[from] = [t[0], t[1] ?? '', end];
     }
     return out;
 }
@@ -444,7 +453,7 @@ export function bundleRead({ index, rootDirFor, textDirFor, dataDir, taxonomyFil
         const out = [];
         for (const item of Object.values(entries ?? {})) {
             const d = readEntryOrNull(item, rootDirFor, log);
-            if (!d || d.merged_into) { if (d) onMerged(); continue; }
+            if (!d || d.merged_into) { if (d) onMerged(d.id || item.id, str(d.merged_into)); continue; }
             if (!d.id) d.id = item.id;
             const itemDir = join(textDirFor(item), dirname(item.path), d.id);
             if (!readManifest(itemDir)) continue;
@@ -455,8 +464,9 @@ export function bundleRead({ index, rootDirFor, textDirFor, dataDir, taxonomyFil
         }
         return out;
     }
-    const rw = readable(index.works, () => merged++);
-    const rb = readable(index.books, () => {});
+    const mergedPairs = [];
+    const rw = readable(index.works, (from, to) => { merged++; if (from && to) mergedPairs.push([from, to]); });
+    const rb = readable(index.books, (from, to) => { if (from && to) mergedPairs.push([from, to]); });
 
     // text_count 要知道每部 Work 下有几本可读 Book
     const bookCountByWork = new Map();
@@ -499,7 +509,7 @@ export function bundleRead({ index, rootDirFor, textDirFor, dataDir, taxonomyFil
     const { sections, skipped } = buildSections({ works: workList, books, tree: built.tree, curation });
     if (skipped.length) log(`  ⚠ read: 策展文件里 ${skipped.length} 个 id 不可读或不存在，已略过：${skipped.slice(0, 10).join('、')}${skipped.length > 10 ? '…' : ''}`);
 
-    const extra = { 'featured.json': { collated: collatedUnique, books }, 'sections.json': sections, 'titles.json': buildTitles([...workList, ...books]) };
+    const extra = { 'featured.json': { collated: collatedUnique, books }, 'sections.json': sections, 'titles.json': buildTitles([...workList, ...books], mergedPairs) };
     const periodLists = buildPeriodLists([...workList, ...books]);
     for (const [key, list] of periodLists) {
         const pages = Math.max(1, Math.ceil(list.length / READ_PAGE_SIZE));
