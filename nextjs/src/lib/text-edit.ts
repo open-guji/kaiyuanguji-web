@@ -51,6 +51,15 @@ const PARA_SOFT_MAX = 800;
 /** 文本线两处改动之间只隔这么多个没动的字，就并成一处 */
 const TEXT_MERGE_GAP = 2;
 
+/** 标点线两处改动之间只隔这么多个没动的字，就并成一处 */
+const PUNCT_MERGE_GAP = 4;
+/** 一对括号／书名号（一处删去或加上《…》「…」），中间可以隔得远些，但不跨句 */
+const PAIR_MERGE_GAP = 40;
+const OPENERS = '《〈「『（【“‘';
+const CLOSERS = '》〉」』）】”’';
+/** 句末标点：并标点线的改动时不跨过它（一句话里的才并） */
+const SENTENCE_END = /[。！？；…\n]/;
+
 const isNoteCell =(a: string) => /[ab]$/.test(a);
 const pageOf = (a: string) => Number(a.split(':')[0]);
 
@@ -269,7 +278,7 @@ export function diffPara(p: EditPara, edited: string, paraIdx: number, uOf: (a: 
     // 区间（两个相邻的对上的字之间）：先收文本线，再收标点线
     type Iv = { k0: number; k1: number };
     const textIv: Iv[] = [];
-    const punctIv: Array<Iv & { punct: boolean; note: boolean; para: boolean }> = [];
+    const punctIv: Array<Iv & { punct: boolean; note: boolean; para: boolean; marks: string }> = [];
     for (let k = 0; k + 1 < P.length; k++) {
         const [i0, j0] = P[k];
         const [i1, j1] = P[k + 1];
@@ -282,7 +291,34 @@ export function diffPara(p: EditPara, edited: string, paraIdx: number, uOf: (a: 
         const punct = stripMarks(go) !== stripMarks(ge);
         const note = noteMarks(go) !== noteMarks(ge);
         const para = breaks(ge) > breaks(go);
-        if (punct || note || para) punctIv.push({ k0: k, k1: k + 1, punct, note, para });
+        if (punct || note || para) punctIv.push({ k0: k, k1: k + 1, punct, note, para, marks: go + ge });
+    }
+    // 标点线：同一句里挨得近的几处并成一处——删一对《》、改「」会被逐个标点拆成两处，读者的意思是一处。
+    // 并的条件：中间没有句末标点（。！？；换行），且隔的字不多；一开一合的括号可隔到 PAIR_MERGE_GAP 个字
+    const gapBetween = (a: number, b: number) => {
+        // 第 a 对与第 b 对之间（含两端的字）原文与编辑稿的字间标点
+        let o = '', e = '';
+        for (let i = P[a][0] + 1; i <= P[b][0]; i++) o += p.gaps[i] ?? '';
+        for (let j = P[a][1] + 1; j <= P[b][1]; j++) e += ed.gaps[j] ?? '';
+        return o + e;
+    };
+    const pmerged: typeof punctIv = [];
+    for (const iv of punctIv) {
+        const last = pmerged[pmerged.length - 1];
+        if (last) {
+            const between = iv.k0 - last.k1 + 1;
+            const pair = [...last.marks].some((c) => OPENERS.includes(c)) && [...iv.marks].some((c) => CLOSERS.includes(c));
+            const closeEnough = between <= PUNCT_MERGE_GAP || (pair && between <= PAIR_MERGE_GAP);
+            // 句末标点本身被改动的（。改？、加删句号）各算各的，不并
+            const endChanged = SENTENCE_END.test(last.marks) || SENTENCE_END.test(iv.marks);
+            if (closeEnough && !endChanged && !SENTENCE_END.test(gapBetween(last.k1, iv.k0))) {
+                last.k1 = iv.k1;
+                last.punct ||= iv.punct; last.note ||= iv.note; last.para ||= iv.para;
+                last.marks += iv.marks;
+                continue;
+            }
+        }
+        pmerged.push({ ...iv });
     }
 
     // 文本线。挨得很近（中间只隔一两个对上的字）的几处并成一处：「不亦」改「亦不」逐字比是删一个补一个，读者的意思是一处
@@ -325,7 +361,7 @@ export function diffPara(p: EditPara, edited: string, paraIdx: number, uOf: (a: 
     }
 
     // 标点线（及夹注括号、另起一段）：前后各带一个原字，读得出是哪儿
-    for (const iv of punctIv) {
+    for (const iv of pmerged) {
         const [i0, j0] = P[iv.k0];
         const [i1, j1] = P[iv.k1];
         const s = orig[Math.max(0, i0)].anchor;

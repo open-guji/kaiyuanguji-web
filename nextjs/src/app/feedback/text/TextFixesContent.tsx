@@ -2,11 +2,15 @@
 
 import { useSearchParams } from 'next/navigation';
 import ProofHeader, { type ProofBookInfo } from '@/components/proof/ProofHeader';
+import FixToc, { type FixTocEntry } from '@/components/proof/FixToc';
+import { createTextApi } from 'book-index-ui';
+import { chapterTitles, versionKeys, volTitle } from '@/lib/proofing';
+import { useMember } from '@/lib/use-member';
 import { useSource } from '@/components/common/SourceContext';
 import { getTransport } from '@/lib/transport';
 import { readerPath } from '@/lib/reader-route';
 import { cellHref } from '@/lib/cell-u';
-import { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
     EMPTY_THREAD, NAME_MAX, REPLY_MAX, groupFixes, isFixBook, isFixVol, loadFixes, parsePublicFixes, parsePublicThreads, submitThread,
     type FixGroup, type FixKind, type FixThread, type Stance,
@@ -27,12 +31,23 @@ const NAME_KEY = 'kyg-th-name';
 const readName = () => { try { return localStorage.getItem(NAME_KEY) ?? ''; } catch { return ''; } };
 const saveName = (n: string) => { try { localStorage.setItem(NAME_KEY, n); } catch { /* 存不了就算了 */ } };
 
+const STANCE_KEY = (book: string, vol: string, target: string) => `kyg-stance:${book}:${vol}:${target}`;
+const readStance = (k: string): Stance | null => { try { const v = localStorage.getItem(k); return v === 'agree' || v === 'disagree' ? v : null; } catch { return null; } };
+const saveStance = (k: string, s: Stance) => { try { localStorage.setItem(k, s); } catch { /* 存不了就算了 */ } };
+
 /**
- * 一处意见下的讨论：同意／有不同看法（匿名、一人一票可改）与回复（留称呼）。
- * 本页先读 /api/fixes（实时读中心库收件箱），刚提交的表态与回复刷新即可见；本页不重新拉清单，刚发的回复先标「刚刚」显示在本地。
+ * 一处意见下的讨论：同意／有不同看法（一人一票可改，数字就在按钮里，点了当场变）与回复。
+ * 已登录的读者回复不再问称呼（用昵称，没有昵称用会员号）；匿名读者才填称呼。
+ * 本页先读 /api/fixes（实时读中心库收件箱）；刚发的回复先标「刚刚」显示在本地。
  */
-function Thread({ t, th, book, vol, target, fetchImpl }: { t: SiteT; th: FixThread; book: string; vol: string; target: string; fetchImpl?: typeof fetch }) {
+function Thread({ t, th, book, vol, target, fetchImpl, lead }: { t: SiteT; th: FixThread; book: string; vol: string; target: string; fetchImpl?: typeof fetch; lead?: React.ReactNode }) {
+    const { state } = useMember();
+    const memberName = state.status === 'member' ? (state.member.nickname || state.member.code || '') : '';
+    const key = STANCE_KEY(book, vol, target);
     const [stance, setStance] = useState<Stance | null>(null);
+    const [counts, setCounts] = useState({ a: th.agree, d: th.disagree });
+    useEffect(() => { setStance(readStance(key)); }, [key]);
+    useEffect(() => { setCounts({ a: th.agree, d: th.disagree }); }, [th.agree, th.disagree]);
     const [open, setOpen] = useState(false);
     const [name, setName] = useState('');
     const [text, setText] = useState('');
@@ -40,33 +55,48 @@ function Thread({ t, th, book, vol, target, fetchImpl }: { t: SiteT; th: FixThre
     const [error, setError] = useState('');
     const [mine, setMine] = useState<{ name: string; text: string }[]>([]);
     const msgs = { rate: t('charfix.error.rate'), failed: (status: number) => t('charfix.error.failed', { status }), network: t('charfix.error.network') };
+    const who = memberName || name.trim();
 
-    const send = async (s: Stance) => {
+    const vote = async (s: 'agree' | 'disagree') => {
+        if (busy || stance === s) return;
+        const prev = stance, before = counts;
+        // 先把数字改了：点同意 +1，若原来投的是另一边就从那边 -1
+        setStance(s);
+        setCounts((c) => ({ a: c.a + (s === 'agree' ? 1 : 0) - (prev === 'agree' ? 1 : 0), d: c.d + (s === 'disagree' ? 1 : 0) - (prev === 'disagree' ? 1 : 0) }));
+        setBusy(true);
+        setError('');
+        const err = await submitThread({ book, volume: vol, target, stance: s }, msgs, fetchImpl);
+        setBusy(false);
+        if (err) { setStance(prev); setCounts(before); setError(err); return; }
+        saveStance(key, s);
+    };
+    const reply = async () => {
         if (busy) return;
         setBusy(true);
         setError('');
-        const err = await submitThread({ book, volume: vol, target, stance: s, ...(s === 'reply' ? { name: name.trim(), text: text.trim() } : {}) }, msgs, fetchImpl);
+        const err = await submitThread({ book, volume: vol, target, stance: 'reply', name: who, text: text.trim() }, msgs, fetchImpl);
         setBusy(false);
         if (err) return setError(err);
-        if (s === 'reply') {
-            saveName(name.trim());
-            setMine((m) => [...m, { name: name.trim(), text: text.trim() }]);
-            setText('');
-            setOpen(false);
-        } else setStance(s);
+        if (!memberName) saveName(name.trim());
+        setMine((m) => [...m, { name: who, text: text.trim() }]);
+        setText('');
+        setOpen(false);
     };
-    const canReply = !!name.trim() && [...name.trim()].length <= NAME_MAX && !!text.trim();
+    const canReply = !!who && [...who].length <= NAME_MAX && !!text.trim();
 
     return (
         <div className="og-fx-thread">
-            <div className="og-fx-votes">
-                <span className="og-fx-tally">{t('charfix.list.thread.tally', { a: th.agree, d: th.disagree })}</span>
+            <div className="og-fx-foot">
+              {lead}
+              <div className="og-fx-votes">
                 {(['agree', 'disagree'] as const).map((s) => (
-                    <button key={s} type="button" aria-pressed={stance === s} disabled={busy} onClick={() => send(s)}>{t(`charfix.list.thread.${s}`)}</button>
+                    <button key={s} type="button" aria-pressed={stance === s} disabled={busy} onClick={() => vote(s)}>
+                        {t(`charfix.list.thread.${s}`)}<b>{s === 'agree' ? counts.a : counts.d}</b>
+                    </button>
                 ))}
-                <button type="button" onClick={() => { setOpen((o) => !o); if (!name) setName(readName()); }}>{t('charfix.list.thread.reply')}</button>
+                <button type="button" onClick={() => { setOpen((o) => !o); if (!name && !memberName) setName(readName()); }}>{t('charfix.list.thread.reply')}</button>
+              </div>
             </div>
-            {stance && <p className="og-fx-ok" role="status">{t('charfix.list.thread.voted')}</p>}
             {(th.replies.length > 0 || mine.length > 0) && (
                 <ul className="og-fx-replies">
                     {th.replies.map((r, i) => <li key={i} className={r.team ? 'og-fx-team' : undefined}><b>{r.name}</b>{r.team && <span className="og-fx-teamtag">{t('charfix.list.team')}</span>} <span className="og-fx-date">{day(r.ts)}</span> {r.text}</li>)}
@@ -74,11 +104,11 @@ function Thread({ t, th, book, vol, target, fetchImpl }: { t: SiteT; th: FixThre
                 </ul>
             )}
             {open && (
-                <form className="og-fx-form" onSubmit={(e) => { e.preventDefault(); if (canReply) send('reply'); }} noValidate>
-                    <input aria-label={t('charfix.list.thread.nameLabel')} className="og-fb-field" value={name} maxLength={NAME_MAX} onChange={(e) => setName(e.target.value)} placeholder={t('charfix.list.thread.namePlaceholder')} />
+                <form className="og-fx-form" onSubmit={(e) => { e.preventDefault(); if (canReply) reply(); }} noValidate>
+                    {!memberName && <input aria-label={t('charfix.list.thread.nameLabel')} className="og-fb-field" value={name} maxLength={NAME_MAX} onChange={(e) => setName(e.target.value)} placeholder={t('charfix.list.thread.namePlaceholder')} />}
                     <textarea aria-label={t('charfix.list.thread.textLabel')} className="og-fb-field og-fb-text" rows={3} value={text} maxLength={REPLY_MAX} onChange={(e) => setText(e.target.value)} placeholder={t('charfix.list.thread.textPlaceholder')} />
                     <div className="og-fx-formfoot">
-                        <span className="og-fx-date">{t('charfix.list.thread.note')}</span>
+                        <span className="og-fx-date">{memberName ? t('charfix.list.thread.noteMember', { name: memberName }) : t('charfix.list.thread.note')}</span>
                         <button type="button" onClick={() => setOpen(false)}>{t('charfix.list.thread.cancel')}</button>
                         <button type="submit" className="og-fb-submit" disabled={!canReply || busy}>{busy ? t('charfix.list.thread.submitting') : t('charfix.list.thread.submit')}</button>
                     </div>
@@ -122,12 +152,13 @@ function GroupRow({ t, g, book, vol, th, fetchImpl }: { t: SiteT; g: FixGroup; b
                     {g.items.filter((x) => x.note).map((x, i) => <li key={i}>{x.note}</li>)}
                 </ul>
             )}
-            <div className="og-fx-meta">
-                <span>{t('charfix.list.people', { n: g.people })}</span>
-                {versions.length > 0 && <span>{t('charfix.list.version', { tv: versions.join('、') })}</span>}
-                {g.latest > 0 && <span>{day(g.latest)}</span>}
-            </div>
-            <Thread t={t} th={th} book={book} vol={vol} target={g.target} fetchImpl={fetchImpl} />
+            <Thread t={t} th={th} book={book} vol={vol} target={g.target} fetchImpl={fetchImpl} lead={(
+                <div className="og-fx-meta">
+                    <span>{t('charfix.list.people', { n: g.people })}</span>
+                    {versions.length > 0 && <span>{t('charfix.list.version', { tv: versions.join('、') })}</span>}
+                    {g.latest > 0 && <span>{day(g.latest)}</span>}
+                </div>
+            )} />
         </li>
     );
 }
@@ -142,6 +173,7 @@ export default function TextFixesContent({ fetchImpl }: { fetchImpl?: typeof fet
     const [kind, setKind] = useState<FixKind | ''>('');
     const { source } = useSource();
     const [info, setInfo] = useState<ProofBookInfo | null>(null);
+    const [toc, setToc] = useState<FixTocEntry[]>([]);
 
     useEffect(() => {
         if (!isFixBook(book)) return;
@@ -151,6 +183,20 @@ export default function TextFixesContent({ fetchImpl }: { fetchImpl?: typeof fet
         Promise.resolve(getTransport(source).getEntry(book)).then((e) => {
             if (live && e?.title) setInfo({ title: e.title });
         }).catch(() => { /* 取不到书名就只显示状态标 */ });
+        return () => { live = false; };
+    }, [book, source]);
+
+    // 左侧册目录：取这本书第一个文本版本的章目录；取不到就不显示目录
+    useEffect(() => {
+        if (!isFixBook(book)) return;
+        let live = true;
+        (async () => {
+            const api = createTextApi(getTransport(source));
+            const key = versionKeys(await api.getManifest(book))[0];
+            if (!key) return;
+            const titles = chapterTitles(await api.getIndex(book, key));
+            if (live) setToc([...titles].map(([vol, title]) => ({ vol, title: volTitle(vol, title) })));
+        })().catch(() => { /* 没有目录就没有 */ });
         return () => { live = false; };
     }, [book, source]);
 
@@ -171,30 +217,37 @@ export default function TextFixesContent({ fetchImpl }: { fetchImpl?: typeof fet
         <>
             <ProofHeader back={ok ? readerPath(book, { chapter: /^\d{3}$/.test(vol) ? vol : undefined }) : '/'} info={info}
                 sub={ok ? t('charfix.list.volume', { vol }) : undefined} badge={t('charfix.list.badge')} />
-            <div className="og-fx-page">
-                {!ok ? <p role="alert">{t('charfix.list.badParams')}</p> : (
-                    <>
-                        <p className="og-fx-intro">{t('charfix.list.intro')}</p>
-                        {raw === undefined && <p>{t('charfix.list.loading')}</p>}
-                        {raw === null && <p role="alert">{t('charfix.list.failed')}</p>}
-                        {raw && groups.length === 0 && <p>{t('charfix.list.empty')}</p>}
-                        {groups.length > 0 && (
+            <div className="mx-auto max-w-[1400px] px-4 py-4">
+                <div className="xl:flex xl:items-start xl:gap-5">
+                    {ok && <FixToc book={book} vol={vol} toc={toc} />}
+                    <div className="og-fx-page min-w-0 flex-1">
+                        {!ok ? <p role="alert">{t('charfix.list.badParams')}</p> : (
                             <>
-                                <p className="og-fx-count">{t('charfix.list.count', { n: groups.length, m: total })}</p>
-                                <div className="og-fx-tabs" role="tablist">
-                                    {(['', ...KINDS] as const).map((k) => (
-                                        <button key={k || 'all'} type="button" role="tab" aria-selected={kind === k} onClick={() => setKind(k)}>
-                                            {k ? t(`charfix.list.kinds.${k}`) : t('charfix.list.all')}
-                                        </button>
-                                    ))}
-                                </div>
-                                <ol className="og-fx-list">
-                                    {shown.map((g) => <GroupRow key={g.key} t={t} g={g} book={book} vol={vol} th={threads.get(g.target) ?? EMPTY_THREAD} fetchImpl={fetchImpl} />)}
-                                </ol>
+                                <p className="og-fx-intro">{t('charfix.list.intro')}</p>
+                                {raw === undefined && <p>{t('charfix.list.loading')}</p>}
+                                {raw === null && <p role="alert">{t('charfix.list.failed')}</p>}
+                                {raw && groups.length === 0 && <p>{t('charfix.list.empty')}</p>}
+                                {groups.length > 0 && (
+                                    <>
+                                        <div className="og-fx-bar">
+                                            <div className="og-fx-tabs" role="tablist">
+                                                {(['', ...KINDS] as const).map((k) => (
+                                                    <button key={k || 'all'} type="button" role="tab" aria-selected={kind === k} onClick={() => setKind(k)}>
+                                                        {k ? t(`charfix.list.kinds.${k}`) : t('charfix.list.all')}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                            <p className="og-fx-count">{t('charfix.list.count', { n: groups.length, m: total })}</p>
+                                        </div>
+                                        <ol className="og-fx-list">
+                                            {shown.map((g) => <GroupRow key={g.key} t={t} g={g} book={book} vol={vol} th={threads.get(g.target) ?? EMPTY_THREAD} fetchImpl={fetchImpl} />)}
+                                        </ol>
+                                    </>
+                                )}
                             </>
                         )}
-                    </>
-                )}
+                    </div>
+                </div>
             </div>
         </>
     );

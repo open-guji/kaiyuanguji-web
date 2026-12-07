@@ -12,7 +12,13 @@ jest.mock('next/navigation', () => ({
 }));
 jest.mock('@/components/common/SourceContext', () => ({ useSource: () => ({ source: 'cos' }) }));
 const getEntry = jest.fn();
-jest.mock('@/lib/transport', () => ({ getTransport: () => ({ getEntry: (id: string) => getEntry(id) }) }));
+jest.mock('@/lib/transport', () => ({
+    getTransport: () => ({
+        getEntry: (id: string) => getEntry(id),
+        getTextManifest: async () => ({ versions: [{ key: 'original' }] }),
+        getTextIndex: async () => ({ chapters: [{ file: '001.json', title: '經部總敘' }, { file: '002.json', title: '易類' }] }),
+    }),
+}));
 
 const LIST = {
     book: '96mid1ogzk',
@@ -89,6 +95,14 @@ describe('TextFixesContent', () => {
         expect(screen.getAllByTestId('fix-group')).toHaveLength(3);
     });
 
+    it('左侧册目录：列出本书各册，当前册高亮，点选走本页链接', async () => {
+        await act(async () => { render(<TextFixesContent fetchImpl={routed(LIST) as unknown as typeof fetch} />); });
+        const items = screen.getAllByTestId('fix-toc-item');
+        expect(items.map((a) => a.textContent)).toEqual(['001 經部總敘', '002 易類']);
+        expect(items[1]).toHaveAttribute('aria-current', 'page');
+        expect(items[0]).toHaveAttribute('href', '/feedback/text?book=96mid1ogzk&vol=001');
+    });
+
     it('GUJI-737：读者说「是图形」的改字显示「应是图形（说明）」，不显示 □', async () => {
         const list = { book: '96mid1ogzk', volumes: { '002': [
             { kind: 'char', at: '5:2:1', old: '〇', new: '□', fig: 1, alt: '圈中一点', who: 'aaaaaa' },
@@ -108,17 +122,17 @@ describe('TextFixesContent', () => {
         const fetchImpl = jest.fn((url: string, init?: RequestInit) => (init?.method === 'POST' ? postFetch(url, init) : listFetch(url)));
         await act(async () => { render(<TextFixesContent fetchImpl={fetchImpl as unknown as typeof fetch} />); });
         const row = within(screen.getAllByTestId('fix-group')[0]);
-        expect(row.getByText('同意 3 · 有不同看法 1')).toBeInTheDocument();
+        expect(row.getByRole('button', { name: '同意 3' })).toBeInTheDocument();
+        expect(row.getByRole('button', { name: '有不同看法 1' })).toBeInTheDocument();
         expect(row.getByText('原书确有「書」')).toBeInTheDocument();
         // 别处没有讨论：计数为 0
-        expect(within(screen.getAllByTestId('fix-group')[2]).getByText('同意 0 · 有不同看法 0')).toBeInTheDocument();
+        expect(within(screen.getAllByTestId('fix-group')[2]).getByRole('button', { name: '同意 0' })).toBeInTheDocument();
 
-        await act(async () => { fireEvent.click(row.getByRole('button', { name: '同意' })); });
+        await act(async () => { fireEvent.click(row.getByRole('button', { name: '同意 3' })); });
         expect(postFetch.mock.calls[0][0]).toBe('/api/thread');
         expect(JSON.parse(postFetch.mock.calls[0][1].body)).toMatchObject({ book_id: '96mid1ogzk', volume: '002', target: 'span~3:1:5~3:1:6~missing', stance: 'agree' });
-        expect(row.getByRole('status')).toHaveTextContent('已记下您的看法，刷新本页即可看到计数。');
-        expect(row.getByRole('status').textContent).not.toMatch(/次日|汇总/);
-        expect(row.getByRole('button', { name: '同意' })).toHaveAttribute('aria-pressed', 'true');
+        // 数字就在按钮里，点了当场 +1，不用刷新
+        expect(row.getByRole('button', { name: '同意 4' })).toHaveAttribute('aria-pressed', 'true');
 
         fireEvent.click(row.getByRole('button', { name: '回复' }));
         const submit = row.getByRole('button', { name: '发表' });
@@ -132,7 +146,7 @@ describe('TextFixesContent', () => {
         expect(row.queryByText('待汇总')).not.toBeInTheDocument();
         // 专名一处的 target
         const entRow = within(screen.getAllByTestId('fix-group')[1]);
-        await act(async () => { fireEvent.click(entRow.getByRole('button', { name: '有不同看法' })); });
+        await act(async () => { fireEvent.click(entRow.getByRole('button', { name: '有不同看法 0' })); });
         expect(JSON.parse(postFetch.mock.calls[2][1].body).target).toBe('entity~4:4:5~4:4:6~');
     });
 

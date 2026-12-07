@@ -48,6 +48,8 @@ interface Snap {
     edit: { ctx: CharFixCtx; paras: EditPara[]; start: number; mode: 'inline' | 'panel' } | null;
     /** 原地编辑「检查改动」比出的改动；null＝还在改 */
     review: EditItem[] | null;
+    /** 已提交成功、编辑已结束，只剩「已收到」页等读者关闭 */
+    submitted?: boolean;
 }
 
 /** 阅读器原地编辑接口（book-index-ui 的 ReaderApi.edit，2026-12 加；旧版没有） */
@@ -201,7 +203,7 @@ function ReportLayer({ api, store, fetchImpl }: { api: ReaderApi; store: ReturnT
     const snap = useSyncExternalStore(store.subscribe, store.get, store.get);
     const t = useSiteT();
     // 换章：点字浮条不跨章保留
-    useEffect(() => { store.patch({ bar: null, edit: null, review: null }); }, [api.ctx.chapterKey, store]);
+    useEffect(() => { store.patch({ bar: null, edit: null, review: null, submitted: false }); }, [api.ctx.chapterKey, store]);
     const ctx = ctxOf(api);
     if (typeof document === 'undefined') return null;
     return createPortal(
@@ -211,7 +213,9 @@ function ReportLayer({ api, store, fetchImpl }: { api: ReaderApi; store: ReturnT
             {snap.edit?.mode === 'panel' && <TextEditPanel t={t} ctx={snap.edit.ctx} paras={snap.edit.paras} startPara={snap.edit.start} fetchImpl={fetchImpl} onClose={() => store.patch({ edit: null })} />}
             {snap.edit?.mode === 'inline' && snap.review && (
                 <TextEditReview t={t} ctx={snap.edit.ctx} items={snap.review} fetchImpl={fetchImpl}
-                    onBack={() => store.patch({ review: null })} onDone={() => { inlineEditOf(api)?.stop(); store.patch({ edit: null, review: null }); }} />
+                    onBack={() => store.patch({ review: null })}
+                    onSubmitted={() => { inlineEditOf(api)?.stop(); store.patch({ submitted: true }); }}
+                    onDone={() => { inlineEditOf(api)?.stop(); store.patch({ edit: null, review: null, submitted: false }); }} />
             )}
         </>,
         document.body,
@@ -223,7 +227,7 @@ function EditButton({ api, store }: { api: ReaderApi; store: ReturnType<typeof c
     const snap = useSyncExternalStore(store.subscribe, store.get, store.get);
     const ctx = ctxOf(api);
     // 原地编辑中：主按钮的位置换成「编辑中 · 已改 N 段 ｜ 取消 ｜ 检查改动」，就在工具条上，不盖正文
-    if (snap.edit?.mode === 'inline' && inlineEditOf(api)) return <InlineEditBar api={api} store={store} />;
+    if (snap.edit?.mode === 'inline' && inlineEditOf(api) && !snap.submitted) return <InlineEditBar api={api} store={store} />;
     if (!ctx || !api.cells.length) return null; // 本章没有逐字文本（整理本、Markdown）：不出
     const ok = canFixChar(ctx);
     const inline = inlineEditOf(api);
@@ -242,7 +246,7 @@ function EditButton({ api, store }: { api: ReaderApi; store: ReturnType<typeof c
                 const start = visiblePara(api, paras);
                 if (inline) {
                     inline.start({ paragraphs: paras.map((p, i) => ({ key: String(i), text: paraText(p), heading: p.heading, page: pageOf(p) })), focus: String(start), hint: t('charfix.edit.inlineHint') });
-                    store.patch({ bar: null, spanFix: null, review: null, edit: { ctx, paras, start, mode: 'inline' } });
+                    store.patch({ bar: null, spanFix: null, review: null, submitted: false, edit: { ctx, paras, start, mode: 'inline' } });
                 } else {
                     store.patch({ bar: null, spanFix: null, edit: { ctx, paras, start, mode: 'panel' } });
                 }
@@ -282,7 +286,7 @@ function InlineEditBar({ api, store }: { api: ReaderApi; store: ReturnType<typeo
     useEffect(() => { setConfirmDiscard(false); }, [dirty]);
     // 阅读器那边退出了（换章、换版本）：这边也收起
     const active = !!inline?.active;
-    useEffect(() => { if (!active) store.patch({ edit: null, review: null }); }, [active, store]);
+    useEffect(() => { if (!active && !store.get().submitted) store.patch({ edit: null, review: null }); }, [active, store]);
     if (!edit || !inline) return null;
     const close = () => { inline.stop(); store.patch({ edit: null, review: null }); };
     const cancel = () => {
