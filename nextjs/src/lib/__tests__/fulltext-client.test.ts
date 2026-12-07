@@ -51,6 +51,15 @@ describe('fulltext-client', () => {
         expect(await fetchFulltext({ q: 'a' }, withFetch(async () => resp(503)))).toEqual({ ok: false, kind: 'unavailable', status: 503 });
         expect(await fetchFulltext({ q: 'a' }, withFetch(async () => resp(504)))).toEqual({ ok: false, kind: 'timeout', status: 504 });
     });
+    it('上游 504（冷查询超预算）：还有时间就悄悄再试一次，第二次成功即返回结果；只重试一次', async () => {
+        let n = 0;
+        const ok = await fetchFulltext({ q: 'a' }, withFetch(async () => (++n === 1 ? resp(504) : resp(200, sample))));
+        expect(n).toBe(2);
+        expect(ok.ok).toBe(true);
+        let m = 0;
+        await fetchFulltext({ q: 'a' }, withFetch(async () => { m++; return resp(504); }));
+        expect(m).toBe(2);
+    });
     it('客户端超时 → timeout；网络错误 → offline', async () => {
         const hang = (_u: string, init: RequestInit) => new Promise((_res, rej) => {
             init.signal!.addEventListener('abort', () => rej(new DOMException('aborted', 'AbortError')));
