@@ -10,6 +10,7 @@
 //
 // 接口（只读，GET）：
 //   GET /api/fulltext?op=status
+//   GET /api/fulltext?op=health   （后台状态页用；头 X-Monitor-Token 转成上游令牌读 /v1/health，不缓存）
 //       → 200 { enabled: bool, reason?: string }，Cache-Control: public, max-age=30。前端先查它，enabled 为真才显示入口。
 //   GET /api/fulltext?q=學而時習之&mode=plain&group=book&limit=10&per_book=3&books=<id,id>&cursor=<上页 next_cursor>
 //       → 上游 /v1/search 的响应（规范 4.2），每个 group 补 title、byline（查不到书名就不补），平铺时每条 hit 补 title。
@@ -516,6 +517,24 @@ async function handleStatus(config) {
   return json(200, s, { 'Cache-Control': `public, max-age=${STATUS_MAX_AGE_SECONDS}` });
 }
 
+/** op=health：给后台状态页读搜索机自检。调用方带 X-Monitor-Token，原样转成上游 X-FT-Token（引擎自己验）；不暴露源站地址，不缓存。 */
+async function handleHealth(context, config) {
+  const mt = (context.request.headers.get('x-monitor-token') || '').trim();
+  if (!config.origin || !mt) return json(404, { error: 'not_found' }, NO_STORE);
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), UPSTREAM_TIMEOUT_MS);
+  try {
+    const res = await fetch(`${config.origin}/v1/health`, { signal: ctrl.signal, headers: { Accept: 'application/json', 'X-FT-Token': mt } });
+    const text = await res.text();
+    if (res.status !== 200) return json(res.status === 404 || res.status === 401 || res.status === 403 ? 404 : 503, { error: 'upstream' }, NO_STORE);
+    return new Response(text, { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8', ...NO_STORE } });
+  } catch {
+    return json(ctrl.signal.aborted ? 504 : 503, { error: ctrl.signal.aborted ? 'timeout' : 'upstream' }, NO_STORE);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function handle(context) {
   const { request } = context;
   const url = new URL(request.url);
@@ -523,6 +542,7 @@ async function handle(context) {
   const config = getConfig(context);
   const op = sp.get('op');
   if (op === 'status') return handleStatus(config);
+  if (op === 'health') return handleHealth(context, config);
   if (op !== null && op !== 'fetch') return json(400, { error: 'bad_query', message: 'op 只能是 status 或 fetch' }, NO_STORE);
 
   const timing = serverTiming();
@@ -601,7 +621,7 @@ async function withCompression(res) {
 export async function onRequestGet(context) {
   const op = new URL(context.request.url).searchParams.get('op');
   // status 探活不计；搜索与取段都计（metric 分开）。结果为空＝total.passages 为 0
-  const res = op === 'status' ? await handle(context) : await observe(op === 'fetch' ? 'fulltext_fetch' : 'fulltext', context, handle, {
+  const res = op === 'status' || op === 'health' ? await handle(context) : await observe(op === 'fetch' ? 'fulltext_fetch' : 'fulltext', context, handle, {
     cacheHeader: 'X-Fulltext-Cache',
     zeroOf: op === 'fetch' ? undefined : (b) => (b && b.total && typeof b.total.passages === 'number' ? b.total.passages === 0 : undefined),
   });

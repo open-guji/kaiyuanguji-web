@@ -65,6 +65,7 @@ export const DATA_BASE = process.env.DATA_BASE ?? DATA_ORIGIN;
  *   越过 800k；books 44.0 万、entities 17.5 万，均属新书正常增长，非打包异常。works 上限 → 1.5M。
  * 10-18 叢書批次晋升后 collections 实测 613（book-index 92c4736），上限 500 → 2000。
  */
+// 12-07：数据已涨到 works≈91.6 万、books≈42.9 万、collections≈6.9 千、entities≈17.9 万，上限放宽（C1 契约冒烟 10-18 起一直因旧上限红）
 export const COUNT_RANGES = {
     works: { min: 60_000, max: 1_500_000 },
     books: { min: 12_000, max: 800_000 },
