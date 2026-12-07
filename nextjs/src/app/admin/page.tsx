@@ -48,8 +48,10 @@ export default function AdminOverviewPage() {
       </div>
       <div className="bg-white rounded border p-4 text-sm text-gray-600">
         <p>
-          探活结果目前只在 GitHub 上看：
-          <a className="underline" href="https://github.com/open-guji/kaiyuanguji-web/actions/workflows/health-check.yml" target="_blank" rel="noreferrer">health-check 运行记录</a>。
+          线上监控结果目前只在 GitHub 上看：
+          <a className="underline" href="https://github.com/open-guji/open-guji-monitor/issues?q=is%3Aopen+label%3Amonitor" target="_blank" rel="noreferrer">探测告警（公开仓，含全文搜索）</a>、
+          <a className="underline" href="https://github.com/open-guji/kaiyuanguji-web/issues?q=is%3Aopen+label%3Amonitor" target="_blank" rel="noreferrer">部署停更／数据监测告警</a>、
+          <a className="underline" href="https://github.com/open-guji/open-guji-monitor/actions/workflows/monitor.yml" target="_blank" rel="noreferrer">探测运行记录</a>。
         </p>
       </div>
     </div>
