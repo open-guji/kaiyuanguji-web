@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""单页扫描书（全唐文、北行日錄…，源图＝页图）的国内单版整页：页图 → 1-bit 无损 WebP（≤3840 宽）→ COS `iiif/<书>/<册>/srcbw/p<seq>/full/3840,/0/default.webp`。
+"""单页扫描书（全唐文、北行日錄…，源图＝页图）的国内单版整页：页图 → 1-bit 无损 WebP（≤1600 宽）→ COS `iiif/<书>/<册>/srcbw/p<seq>/full/1600,/0/default.webp`。
 
 与四庫總目的 wyg_src_tier.py --bw 同一规格（见 pagemeta.cos_tier_key／bim_cos_page）。页图本身已是黑白（cv 管线 RGB PNG 只有 0／255）就直接用，
-否则灰度后 Otsu 二值。页图比 3840 宽才缩，缩小时先灰度 LANCZOS 再按阈值二值（偏深一点，细笔画不丢）。
+否则灰度后 Otsu 二值。页图比 1600 宽才缩，缩小时先灰度 LANCZOS 再按阈值二值（偏深一点，细笔画不丢）。
 用法：
   python3 ops/iiif/pages_bw_tier.py --book 995ejelvk0 --vols 005 --out /tmp/bw --cache /tmp/cache [--upload] [--force]
 """
@@ -59,7 +59,7 @@ def main(argv=None):
     ap.add_argument('--vols', required=True)
     ap.add_argument('--out', required=True)
     ap.add_argument('--cache', required=True)
-    ap.add_argument('--width', type=int, help='整页图宽（缺省取书配置 src_w，再缺省 3840；上限 3840）')
+    ap.add_argument('--width', type=int, help='整页图宽（缺省取书配置 src_w，再缺省 1600；上限 1600）')
     ap.add_argument('--upload', action='store_true')
     ap.add_argument('--force', action='store_true')
     a = ap.parse_args(argv)
