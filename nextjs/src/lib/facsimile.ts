@@ -36,7 +36,32 @@ interface IiifCanvas {
     'bim:cos'?: unknown;
     /** 页面范围（书影页面范围统一规范）：源图、页图→源图矩阵 H（9 个数，行优先）、版框内容区；见 pageExtentOf */
     'bim:page'?: unknown;
-    items?: { items?: { body?: { items?: { id: string; width?: number; height?: number }[] } }[] }[];
+    /** 合扫页拆成的半叶号（史記等）；主图改指 COS 黑白整页后，页序也从这里取 */
+    'bim:leaf'?: unknown;
+    items?: { items?: { body?: { items?: IiifBodyItem[] } }[] }[];
+}
+
+/** 主图：Image（id）或 SpecificResource（source.id ＋ 区域选择，合扫页的 COS 整页） */
+interface IiifBodyItem { id?: string; source?: { id?: string } | string; width?: number; height?: number }
+
+function bodyUrlOf(b: IiifBodyItem | undefined): string | undefined {
+    if (!b) return undefined;
+    if (typeof b.id === 'string') return b.id;
+    return typeof b.source === 'string' ? b.source : b.source?.id;
+}
+
+/** canvas 的页序段（leaf 号＋拆页字母）：先看主图地址的 `/<四位>[a-z]/full/`（旧本站档），
+ * 主图改指 COS 黑白整页（`/srcbw/…`）后看 `bim:leaf`，再退 canvas id 尾段 */
+export function leafOf(c: { id: string; 'bim:leaf'?: unknown }, bodyUrl: string | undefined): [string, string] | null {
+    const m = /\/(\d{4})([a-z]?)\/full\//.exec(bodyUrl ?? '');
+    if (m && !/\/srcbw\//.test(bodyUrl ?? '')) return [m[1], m[2]];
+    const lf = c['bim:leaf'] as { leaf?: unknown; part?: unknown } | undefined;
+    if (lf && typeof lf.leaf === 'number' && Number.isInteger(lf.leaf) && lf.leaf >= 0) {
+        const part = typeof lf.part === 'string' && /^[a-z]?$/.test(lf.part) ? lf.part : '';
+        return [leafSegment(lf.leaf), part];
+    }
+    const t = /\/(\d{4})([a-z]?)$/.exec(c.id);
+    return t ? [t[1], t[2]] : null;
 }
 
 /** 页序（leaf 号）→ 页序段，如 3 → '0003' */
@@ -104,34 +129,36 @@ export function canvasesToImages(canvases: IiifCanvas[], opts: { commons?: boole
     const out: ReaderPageImage[] = [];
     let ext: ReturnType<typeof pageExtentOf>;
     for (const c of canvases) {
-        const first = c.items?.[0]?.items?.[0]?.body?.items?.[0];
-        const m = /\/(\d{4})([a-z]?)\/full\//.exec(first?.id ?? '');
-        if (!first || !m) continue;
-        const leaf = parseInt(m[1], 10);
+        const firstUrl = bodyUrlOf(c.items?.[0]?.items?.[0]?.body?.items?.[0]);
+        const m = firstUrl ? leafOf(c, firstUrl) : null;
+        if (!firstUrl || !m) continue;
+        // 主图已是 COS 黑白整页（旧本站档删了）：没有「原图宽」一档可换，退回就用它本身
+        const fallback = /\/srcbw\//.test(firstUrl) ? firstUrl : hiresUrlOf(firstUrl, c.width);
+        const leaf = parseInt(m[0], 10);
         // 海外读者：有 Commons 摆正矩阵的页改读 Commons 3840 档（半页约 1615 像素宽），地址带摆正参数，出错退回本站图
         const cm = opts.commons && validCommons(c['bim:commons']) ? c['bim:commons'] : null;
         // Commons 连不上（或没有 Commons 矩阵的页）：有 bim:cos 的读 COS 单版整页，走同一条摆正路径
         const cosRaw = validCos(c['bim:cos']) ? c['bim:cos'] : null;
-        const cosUrl = cosRaw ? commonsImageUrl(cosRaw, c.width, c.height, hiresUrlOf(first.id, c.width)) : null;
+        const cosUrl = cosRaw ? commonsImageUrl(cosRaw, c.width, c.height, fallback) : null;
         // Commons 这一页取不到（冷门页 429、超时）先退 COS 整页（同样摆正），没有 COS 整页再退本站图
-        const commonsUrl = cm ? commonsImageUrl(cm, c.width, c.height, cosUrl ?? hiresUrlOf(first.id, c.width)) : null;
+        const commonsUrl = cm ? commonsImageUrl(cm, c.width, c.height, cosUrl ?? fallback) : null;
         const cos = !cm ? cosRaw : null;
         const whole = cm ?? cos;
         const warpedUrl = commonsUrl ?? (cos ? cosUrl : null);
         const rawExt = pageExtentOf(c['bim:page']);
         ext = whole ? extentWithWholePage(rawExt, whole, c.width, c.height) : rawExt;
         out.push({
-            url: warpedUrl ?? first.id,
-            hiresUrl: warpedUrl ?? hiresUrlOf(first.id, c.width),
+            url: warpedUrl ?? firstUrl,
+            hiresUrl: warpedUrl ?? fallback,
             ...(commonsUrl ? { alt: commonsAlt(cm) } : {}),
             width: c.width,
             height: c.height,
             ...(ext ? ({ extent: ext } as object) : {}),
             // 页序以 canvas id 尾段为准（统一规范：canvas seq ＝ cord page 四位补零）；老 manifest（半叶编号）尾段与图片 URL 一致，行为不变
-            seq: /\/(\d{4})$/.test(c.id) ? c.id.slice(-4) : m[1] + m[2],
+            seq: /\/(\d{4})$/.test(c.id) ? c.id.slice(-4) : m[0] + m[1],
             // 拆页（合扫页拆成 a–d）的页号与 leaf 号不对应，不给 pageNo，对读按 seq 对位
-            ...(m[2] ? {} : { pageNo: leaf }),
-            label: m[2] ? `第 ${leaf}${m[2]} 頁` : `第 ${leaf} 頁`,
+            ...(m[1] ? {} : { pageNo: leaf }),
+            label: m[1] ? `第 ${leaf}${m[1]} 頁` : `第 ${leaf} 頁`,
         });
     }
     return out;
