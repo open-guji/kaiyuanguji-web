@@ -1,0 +1,15 @@
+# data.openguji.com：网站的数据与书影源，不是给人看的页面。
+# 2026-12-08：只放搜索引擎（渲染页面时可能要取数据），其余一律不抓，省 COS 读与回源流量。
+# 页面请到 https://www.openguji.com/ ，那里另有 robots.txt 与 sitemap。
+User-agent: Googlebot
+User-agent: Bingbot
+User-agent: Baiduspider
+User-agent: Sogou web spider
+User-agent: 360Spider
+User-agent: YisouSpider
+User-agent: PetalBot
+User-agent: Bytespider
+Allow: /
+
+User-agent: *
+Disallow: /
