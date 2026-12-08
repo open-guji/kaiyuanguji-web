@@ -13,7 +13,8 @@ import { setImageSourceResolver } from 'book-index-ui';
 
 export const COMMONS_PREF_KEY = 'og_facsimile_src';
 const MAINLAND_TZ = new Set(['Asia/Shanghai', 'Asia/Chongqing', 'Asia/Chungking', 'Asia/Harbin', 'Asia/Urumqi', 'Asia/Kashgar', 'PRC']);
-const TIMEOUT_MS = 12000;
+// 12 秒在慢网或一页几十格同时解码时会误超时，退到并不存在的本站图（COS 页的 fb 是 404）；放宽到 40 秒，并在 fb 失败后再试原图
+const TIMEOUT_MS = 40000;
 
 export interface CanvasCommons {
     url: string;
@@ -223,7 +224,7 @@ export function commonsResolver(url: string): Promise<HTMLImageElement | null> |
         resolverCache.set(url, hit);   // 最近使用排到最后
         return hit;
     }
-    const fallback = () => (spec.fb ? plainImage(spec.fb) : Promise.resolve(null));
+    const fallback = async () => (spec.fb ? await plainImage(spec.fb) : null) ?? plainImage(spec.src);   // fb 取不到（COS 页没有本站图）再用原图，不摆正但框按比例仍对得上
     const work = (async () => {
         const obj = await warpToObjectUrl(spec);
         if (!obj) return null;
@@ -252,7 +253,11 @@ export function displayImageUrl(url: string): Promise<string> {
     if (!p) {
         const work = warpToObjectUrl(spec).catch(() => null);
         const timeout = new Promise<null>(r => setTimeout(() => r(null), TIMEOUT_MS));
-        p = Promise.race([work, timeout]).then(r => r ?? spec.fb ?? spec.src);
+        p = Promise.race([work, timeout]).then(async r => {
+            if (r) return r;
+            if (spec.fb && await plainImage(spec.fb)) return spec.fb;   // 本站图在才用；COS 页没有，用原图
+            return spec.src;
+        });
         displayCache.set(url, p);
     }
     return p;
