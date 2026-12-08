@@ -118,9 +118,9 @@ def canvas_commons(table, page):
 # 四庫總目（文淵閣本）按版框透视摆正，走上面的 canvas_commons；别的书页图是源件某页的原样或裁剪，
 # 页面范围旁车（guji-pagemeta/1）给出「页图 → 源页」的 H，或页表 ops 只有 crop，就能直接算出「缩略图 → 页图」矩阵。
 # Commons 的 DjVu／PDF 页缩略图（pageN-<宽>px-<文件名>.jpg）按该页原尺寸等比缩放，宽度可放大，所以矩阵就是 inv(k·H)。
+# 档位一律 3840（Commons 页缩略图的最高档）。
 
 PAGE_NO_RE = re.compile(r'_(\d{1,5})\.(?:tiff?|jpe?g|jp2|png|pbm|pgm|ppm)$', re.I)
-SMALL_SRC_W = 2880   # 源页宽不到这个数取 1920 档（放大到 3840 只是白费流量），否则 3840 档
 
 
 def commons_file_url(source):
@@ -194,7 +194,7 @@ def canvas_commons_generic(table, page, entry=None, attribution=None):
     if not file_url or not n or not p2s:
         return None
     H, sw, sh = p2s
-    tw = 1920 if sw < SMALL_SRC_W else THUMB_W
+    tw = THUMB_W   # 一律取 Commons 最高档 3840（4096 起报 400）：不走我们的流量，越清楚越好（用户 12-08）
     k = tw / sw
     inv = _inv3([[k * v for v in H[0]], [k * v for v in H[1]], list(H[2])])
     if inv is None or abs(inv[2][2]) < 1e-12:
