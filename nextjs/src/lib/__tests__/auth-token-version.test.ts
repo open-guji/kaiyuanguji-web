@@ -53,7 +53,7 @@ function makeKv() {
 const EP: Record<string, any> = {};
 const API = '../../../../edge-functions/api';
 beforeAll(async () => {
-    for (const n of ['invite', 'invites', 'join', 'me', 'members', 'revoke']) EP[n] = await import(`${API}/auth/${n}.js`);
+    for (const n of ['invite', 'join', 'me', 'revoke']) EP[n] = await import(`${API}/auth/${n}.js`);
     EP.feedback = await import(`${API}/feedback.js`);
     EP.trackError = await import(`${API}/track-error.js`);
 });
@@ -94,16 +94,14 @@ async function probeAll(session: string) {
     fb.m.set('fb_1_a', JSON.stringify({ id: 'fb_1_a', status: 'pending', reply: '' }));
     return {
         me: (await EP.me.onRequestGet(req('/api/auth/me', { headers: c }))).status,
-        members: (await EP.members.onRequestGet(req('/api/auth/members', { headers: c }))).status,
-        invites: (await EP.invites.onRequestGet(req('/api/auth/invites', { headers: c }))).status,
         invite: (await EP.invite.onRequestPost(req('/api/auth/invite', { method: 'POST', headers: H(c), body: JSON.stringify({ role: 'reader' }) }))).status,
         revoke: (await EP.revoke.onRequestPost(req('/api/auth/revoke', { method: 'POST', headers: H(c), body: JSON.stringify({ email: 'z@x.com', role: 'reader' }) }))).status,
         trackError: (await EP.trackError.onRequestGet(req('/api/track-error?limit=5', { headers: c }))).status,
         feedbackUpdate: (await EP.feedback.onRequestPost(req('/api/feedback', { method: 'POST', headers: H(c), body: JSON.stringify({ action: 'update', id: 'fb_1_a', status: 'resolved' }) }))).status,
     };
 }
-const ALL_OK = { me: 200, members: 200, invites: 200, invite: 200, revoke: 200, trackError: 200, feedbackUpdate: 200 };
-const ALL_401 = { me: 401, members: 401, invites: 401, invite: 401, revoke: 401, trackError: 401, feedbackUpdate: 401 };
+const ALL_OK = { me: 200, invite: 200, revoke: 200, trackError: 200, feedbackUpdate: 200 };
+const ALL_401 = { me: 401, invite: 401, revoke: 401, trackError: 401, feedbackUpdate: 401 };
 const originalFetch = global.fetch;
 afterEach(() => { global.fetch = originalFetch; });
 
@@ -156,8 +154,6 @@ describe('H1：开放邀请抢注邮箱，日后绑定邀请不让旧 cookie 继
         expect(del.status).toBe(200);
         expect(member('rv@x.com')).toMatchObject({ _deleted: true, tokenVersion: 2 });
         expect((await EP.me.onRequestGet(req('/api/auth/me', { headers: { cookie: `session=${s1}` } }))).status).toBe(401);
-        // 墓碑不出现在成员列表
-        expect((await body(await EP.members.onRequestGet(req('/api/auth/members', { headers: bearer })))).members).toHaveLength(0);
 
         const s2 = await joinWith(await newInvite({ role: 'reviewer', email: 'rv@x.com' }));
         expect(decode(s2).tv).toBe(3);
@@ -180,11 +176,6 @@ describe('H1：开放邀请抢注邮箱，日后绑定邀请不让旧 cookie 继
 });
 
 describe('M1：不再认 ?token= 查询串，只认 Authorization: Bearer', () => {
-    it.each(['members', 'invites'])('/api/auth/%s', async (n) => {
-        expect((await EP[n].onRequestGet(req(`/api/auth/${n}?token=${ADMIN_TOKEN}`))).status).toBe(401);
-        expect((await EP[n].onRequestGet(req(`/api/auth/${n}`, { headers: bearer }))).status).toBe(200);
-    });
-
     it('/api/auth/invite 与 /api/auth/revoke', async () => {
         const inv = (path: string, headers = H()) => EP.invite.onRequestPost(req(path, { method: 'POST', headers, body: JSON.stringify({ role: 'reader' }) }));
         expect((await inv(`/api/auth/invite?token=${ADMIN_TOKEN}`)).status).toBe(401);

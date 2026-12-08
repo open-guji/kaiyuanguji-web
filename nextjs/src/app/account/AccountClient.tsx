@@ -102,7 +102,7 @@ export default function AccountClient() {
         <dd>{joined}</dd>
       </dl>
       <div className="og-account-actions">
-        {m.role === 'admin' && <Link href="/admin" className="og-account-link">{t('nav.account.admin')}</Link>}
+        {m.role === 'admin' && <a href="https://open-guji.com/admin" className="og-account-link">{t('nav.account.admin')}</a>}
         <button type="button" className="og-login-btn" onClick={async () => { await logout(); router.push('/'); }}>
           {t('nav.account.logout')}
         </button>
