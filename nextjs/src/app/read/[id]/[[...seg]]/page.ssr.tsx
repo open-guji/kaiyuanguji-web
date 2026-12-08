@@ -108,7 +108,9 @@ async function loadUncached(id: string, seg: string[] | undefined): Promise<Load
     // 有 seed 时主版本的 index 来自 seed，不预取（省一个请求）；seed 取不到、或地址指定了 seed 不带的别的版本时才补发，保住 #371 的并发读法
     if (seedP) void seedP.then((s) => { if (!s || (sel.key && s.primary.key !== sel.key)) prefetchIndex(); });
     else prefetchIndex();
-    fetchers.text.prefetch(`items/${id}/${guessKey}/${guessChapter}.txt`, SEED_TEXT_MAX);
+    // URL 里的章号 /1、/02 等短写不一定是文件名（实际是 001、002……），照猜只会白发一个 404（12-08 数据区 404 前几名：default/02.txt）；
+    // 只在没写章（猜 001）或写满 3 位以上、非纯数字时预取，短写的等 index 校验后按真实 file 取。
+    if (!sel.chapter || !/^[0-9]{1,2}$/.test(sel.chapter)) fetchers.text.prefetch(`items/${id}/${guessKey}/${guessChapter}.txt`, SEED_TEXT_MAX);
     const [hit, checked] = await Promise.all([
         // 只要书名与跳转信息：先走 current/（与 checkReader 共用 latest.json，冷实例上少 3 跳，overview#322 B1）
         timed(timing, 'item', getItemServer(id, { prefer: 'current' })),
