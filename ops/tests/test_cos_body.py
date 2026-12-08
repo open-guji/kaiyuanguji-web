@@ -1,0 +1,56 @@
+"""cos_body：主图改指 COS 黑白整页。"""
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'iiif'))
+import cos_body as B  # noqa: E402
+import pagemeta as pm  # noqa: E402
+
+PUB = lambda k: 'https://d/' + k  # noqa: E731
+OLD = 'https://d/iiif/bk/05/{}/full/1200,/0/default.webp'
+
+
+def canvas(seq, w, h, cos, leaf=None):
+    c = {'id': f'https://d/iiif/bk/canvas/05/{seq}', 'width': w, 'height': h, 'bim:cos': cos,
+         'items': [{'items': [{'motivation': 'painting', 'body': {'type': 'Choice', 'items': [
+             {'id': OLD.format(seq), 'type': 'Image', 'service': [{'id': 'x', 'type': 'ImageService3'}]}]}}]}]}
+    if leaf:
+        c['bim:leaf'] = leaf
+    return c
+
+
+class Rebody(unittest.TestCase):
+    def test_single_page_image(self):
+        cos = pm.bim_cos_page('0002', 4296, 6065, PUB, 'bk', '05')
+        man = {'items': [canvas('0002', 4296, 6065, cos), {'id': 'x', 'width': 1, 'height': 1}]}
+        new, st = B.rebody(man)
+        item = new['items'][0]['items'][0]['items'][0]['body']['items'][0]
+        self.assertEqual(st['image'], 1)
+        self.assertEqual((item['type'], item['id'], item['width']), ('Image', cos['url'], cos['width']))
+        self.assertNotIn('service', item)
+        self.assertEqual(new['items'][0]['bim:leaf'], {'leaf': 2, 'part': ''})
+        again, st2 = B.rebody(new)
+        self.assertEqual((again, st2['already']), (new, 1))
+
+    def test_spread_region(self):
+        # 整页图 4 个半叶：本页是右上那一叶（页图 1000×1500 ＝ 源图 x 2000–3000，y 0–1500）
+        e = {'src': {'id': 'WYG-0001.djvu#5', 'w': 4000, 'h': 3000}, 'H': [[1, 0, 2000], [0, 1, 0], [0, 0, 1]]}
+        cos = pm.bim_cos(e, PUB, 'bk', '05')      # 1600 宽：缩放 0.4
+        new, st = B.rebody({'items': [canvas('0007', 1000, 1500, cos, leaf={'leaf': 3, 'part': 'b'})]})
+        item = new['items'][0]['items'][0]['items'][0]['body']['items'][0]
+        self.assertEqual(st['region'], 1)
+        self.assertEqual(item['type'], 'SpecificResource')
+        self.assertEqual(item['source']['id'], cos['url'])
+        self.assertEqual(item['selector']['value'], 'xywh=800,0,400,600')
+        self.assertEqual(new['items'][0]['bim:leaf'], {'leaf': 3, 'part': 'b'})   # 已有不动
+
+    def test_no_cos_untouched(self):
+        c = canvas('0002', 100, 100, None)
+        del c['bim:cos']
+        new, st = B.rebody({'items': [c]})
+        self.assertEqual(new['items'][0], c)
+
+
+if __name__ == '__main__':
+    unittest.main()

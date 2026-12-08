@@ -58,3 +58,23 @@ describe('canvasesToImages：Commons 页退 COS 整页', () => {
         expect(img.url).toBe(commonsImageUrl(COS, 4296, 6065, 'https://data.openguji.com/iiif/995ejelvk0/001/0001/full/4296,/0/default.webp'));
     });
 });
+
+describe('canvasesToImages：主图改指 COS 黑白整页（旧本站档已删）', () => {
+    const COS16 = { ...COS, url: COS.url.replace('3840,', '1600,'), width: 1600, height: 2259, matrix: [2.685, 0, 0, 0, 2.685, 0, 0, 0, 1] };
+    it('单页书：Image 主图，页序退 canvas id 尾段，回退用主图本身', () => {
+        const c = { id: 'https://data.openguji.com/iiif/995ejelvk0/canvas/001/0002', width: 4296, height: 6065, 'bim:cos': COS16,
+            items: [{ items: [{ body: { items: [{ id: COS16.url, width: 1600, height: 2259 }] } }] }] };
+        const [img] = canvasesToImages([c as any], { commons: false });
+        expect(img.seq).toBe('0002');
+        expect((img as any).pageNo).toBe(2);
+        expect(img.url).toBe(commonsImageUrl(COS16, 4296, 6065, COS16.url));
+    });
+    it('合扫页：SpecificResource 主图，页序与拆页字母取 bim:leaf', () => {
+        const c = { id: 'https://data.openguji.com/iiif/988g3f0wsu/canvas/19/0001', width: 1700, height: 2500, 'bim:cos': COS16, 'bim:leaf': { leaf: 39, part: 'a' },
+            items: [{ items: [{ body: { items: [{ type: 'SpecificResource', source: { id: COS16.url }, selector: { type: 'FragmentSelector', value: 'xywh=0,0,800,1100' } }] } }] }] };
+        const [img] = canvasesToImages([c as any], { commons: false });
+        expect(img.label).toBe('第 39a 頁');
+        expect((img as any).pageNo).toBeUndefined();
+        expect(img.seq).toBe('0001');
+    });
+});
