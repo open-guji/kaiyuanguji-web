@@ -400,6 +400,8 @@ export async function runDq(opts = {}) {
     report.pointerWaitNeeded = lagging() ? 'timeout' : undefined;
     for (const [label, p] of [['h1/manifest-root.json', entryP], ['h1/text-manifest-root.json', textP]]) {
         report.pointers[label] = p.ptr ? { root: p.ptr.root, generatedAt: p.ptr.generatedAt, dataCommit: fmtCommit(p.ptr.dataCommit) } : null;
+        // 2026-12-08 起 h1 文本停写、h1/text* 已删（生产没有读者）：文本指针 404 是正常状态，不算打包问题，下面第 4 段自然跳过
+        if (!p.ptr && label === 'h1/text-manifest-root.json' && p.status === 404) { report.textDisabled = true; continue; }
         if (!p.ptr) { add('packaging', 'pointer-unreadable', `${label} 取不到或缺 root（HTTP ${p.status}）`); continue; }
         if (!p.root) { add('packaging', 'root-unreadable', `${label} 指向的 ${p.ptr.root} 取不到（HTTP ${p.rootStatus}）`); continue; }
         if (!sameDataCommit(latest, p.ptr.dataCommit)) {
