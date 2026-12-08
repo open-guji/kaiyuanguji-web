@@ -13,16 +13,29 @@ const imageCache = new Map<string, Promise<HTMLImageElement | null>>();
 export function loadPageImage(url: string): Promise<HTMLImageElement | null> {
     let p = imageCache.get(url);
     if (!p) {
-        p = commonsResolver(url) ?? new Promise(resolve => {
-            const img = new Image();
-            img.onload = () => resolve(img);
-            img.onerror = () => resolve(null);
-            img.src = url;
-        });
+        // 本站图：原宽档（放大档）多数书已删，取不到就退阅读档（1200 宽，按比例截，框照样对得上）
+        const read = readingTierOf(url);
+        p = commonsResolver(url) ?? plain(url).then(img => img ?? (read ? plain(read) : null));
         imageCache.set(url, p);
         p.then(img => { if (!img) imageCache.delete(url); });
     }
     return p;
+}
+
+function plain(url: string): Promise<HTMLImageElement | null> {
+    return new Promise(resolve => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => resolve(null);
+        img.src = url;
+    });
+}
+
+/** 本站 IIIF 原宽档地址 → 同页阅读档（`/full/<宽>,/` 换成 1200）；已是阅读档或不是这种地址返回 null */
+export function readingTierOf(url: string): string | null {
+    const m = /\/full\/(\d+),\//.exec(url);
+    if (!m || m[1] === '1200' || url.includes('#bimwarp=')) return null;
+    return url.replace(/\/full\/\d+,\//, '/full/1200,/');
 }
 
 /** 只负责把整页图的一块画出来，不读回像素。裁图带四周方便认字，红框标出这一格实际识别的范围（用户 2026-10-20） */

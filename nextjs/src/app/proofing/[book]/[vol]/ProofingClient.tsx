@@ -14,7 +14,7 @@ import { useSource } from '@/components/common/SourceContext';
 import { getJson } from '@/lib/text-file';
 import { loadFacsimile } from '@/lib/facsimile';
 import { displayImageUrl } from '@/lib/commons-warp';
-import CellCrop, { loadPageImage } from '@/components/proof/CellCrop';
+import CellCrop, { readingTierOf } from '@/components/proof/CellCrop';
 import { canShow, cpLabel, puaShown, shownZi } from '@/lib/zi-display';
 import {
     isPlaceholder, isSegDefect, reasonGroupKey, reasonGroupLabel, loadPendingDoc, contextAround, getAid, loadProofing, pageColOf, positionIndex, preselect, readDone, resolvePage, alignFacsToCord,
@@ -752,7 +752,7 @@ function PagePanel({ page, pageNo, canvasW, canvasH, boxes, selected, onSelect, 
                 ) : (
                     <div style={{ position: 'relative', margin: '0 auto', width: zoom === 1 ? `min(100%, calc(${fitHeight} * ${W / H}))` : `${zoom * 100}%` }}>
                         {src && failed !== src
-                            ? <img src={src} alt={`第 ${pageNo} 页书影`} onLoad={() => setLoaded(src)} onError={() => setFailed(src)} style={{ display: 'block', width: '100%', height: 'auto' }} />
+                            ? <img src={src} alt={`第 ${pageNo} 页书影`} onLoad={() => setLoaded(src)} onError={() => { const r = readingTierOf(src); if (r && rawSrc) setResolved({ raw: rawSrc, url: r }); else setFailed(src); }} style={{ display: 'block', width: '100%', height: 'auto' }} />
                             : <div style={{ paddingTop: `${(H / W) * 100}%`, color: '#999', fontSize: 13 }}>书影加载失败</div>}
                         {boxes.map(b => {
                             const on = b.a === selected;
