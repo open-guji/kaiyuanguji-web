@@ -583,7 +583,7 @@ esac
     def test_concurrency_publish_data_not_cancelling(self):
         c = self.wf['concurrency']
         # 每条流程一个组（不互相顶掉排队的 run）；写正式前缀的 package 共用一把写锁
-        self.assertEqual(c['group'], "publish-data-${{ inputs.flow || 'text' }}")
+        self.assertEqual(c['group'], "publish-data-${{ inputs.flow || 'text' }}${{ inputs.target == 'staging' && '-staging' || '' }}")
         self.assertFalse(c['cancel-in-progress'])
         pc = self.wf['jobs']['package']['concurrency']
         self.assertIn("'publish-data-writer'", pc['group'])

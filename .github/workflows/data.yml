@@ -30,6 +30,7 @@ run-name: ${{ format('Data publish ({0}{1})', inputs.flow || 'text', inputs.targ
 #   钉住的一边就是线上正在用的那一版，打包产物里它那部分不变，增量同步只传真正变了的对象。
 #   钉住的 commit 来自线上指针（只有本流程在发布闸下写），所以发布闸把它当作和 main 同等可信。
 # 并发：每条流程一个 workflow 级组（publish-data-text／-index／-both），互相不会把对方排队的 run 顶掉；
+#   staging 演练单独一组（-staging）：2026-12-08 一次演练跑了 4 小时，占着 publish-data-text，把正式的每小时定时 run 一直挡在排队里。
 #   真正写正式前缀的 package 任务共用一把锁 publish-data-writer，任何时刻只有一个写者。不取消在跑的。
 
 on:
@@ -87,7 +88,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: publish-data-${{ inputs.flow || 'text' }}
+  group: publish-data-${{ inputs.flow || 'text' }}${{ inputs.target == 'staging' && '-staging' || '' }}
   cancel-in-progress: false
 
 env:
