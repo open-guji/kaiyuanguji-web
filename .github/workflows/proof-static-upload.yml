@@ -1,0 +1,82 @@
+name: proof-static-upload
+
+# 把仓里 ops/proof-static/** 原样发到 COS [前缀/]proof/<相对路径>（参校复核集 ref_review、形近字簇页 family 等），发完按目录前缀清 CDN 并读回比对。
+# 用途：出数据的会话（GM2／GM4）够不着 COS，把文件提交到 ops/proof-static/ 后手动触发本工作流。target=staging 写 staging/proof/ 演练。
+# COS 密钥只在上传步骤的 step 级 env；日志只有路径和字节数。
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'production = proof/；staging = 演练，写 staging/proof/'
+        type: choice
+        options: [production, staging]
+        default: staging
+      dry_run:
+        description: '只列文件，不传'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: proof-static-upload
+  cancel-in-progress: false
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Install COS SDK
+        working-directory: nextjs
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Upload ops/proof-static → COS proof/
+        id: up
+        working-directory: nextjs
+        env:
+          COS_SECRET_ID: ${{ secrets.COS_SECRET_ID }}
+          COS_SECRET_KEY: ${{ secrets.COS_SECRET_KEY }}
+          COS_BUCKET: ${{ secrets.COS_BUCKET }}
+          COS_REGION: ap-shanghai
+          COS_PATH_PREFIX: ${{ inputs.target == 'staging' && 'staging' || '' }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
+          PURGE_URLS_OUT: ${{ runner.temp }}/proof-static-purge.txt
+        run: node scripts/proof-static-upload.mjs
+      - name: Purge uploaded files on the CDN
+        if: ${{ !cancelled() && steps.up.outcome == 'success' && !inputs.dry_run }}
+        env:
+          TENCENT_SECRET_ID: ${{ secrets.TENCENT_SECRET_ID }}
+          TENCENT_SECRET_KEY: ${{ secrets.TENCENT_SECRET_KEY }}
+          EDGEONE_DATA_ZONE_ID: ${{ secrets.EDGEONE_DATA_ZONE_ID }}
+          LIST: ${{ runner.temp }}/proof-static-purge.txt
+        run: |
+          if [ ! -s "$LIST" ]; then echo '· 没有新传的文件，不清'; exit 0; fi
+          python3 -m pip install --user tencentcloud-sdk-python-teo -q
+          python3 ops/purge-urls.py --prefix $(cat "$LIST")
+      - name: Read back after purge
+        if: ${{ !cancelled() && steps.up.outcome == 'success' && !inputs.dry_run }}
+        working-directory: nextjs
+        env:
+          COS_PATH_PREFIX: ${{ inputs.target == 'staging' && 'staging' || '' }}
+          DRY_RUN: '1'
+        run: |
+          # 清缓存后无参数再核一遍：用 dry 列出的路径逐个取回，只报状态码
+          node -e "
+          import('./scripts/proof-static-upload.mjs').then(async m=>{
+            const {planFiles}=m; const {DATA_ORIGIN}=await import('../config/hosts.mjs');
+            const pre=process.env.COS_PATH_PREFIX?process.env.COS_PATH_PREFIX+'/':'';
+            let bad=0;
+            for(const f of planFiles(new URL('../ops/proof-static',import.meta.url).pathname)){
+              const u=DATA_ORIGIN+'/'+(pre+'proof/'+f.rel).split('/').map(encodeURIComponent).join('/');
+              const r=await fetch(u); console.log(r.status,f.rel); if(!r.ok) bad++;
+            }
+            process.exit(bad?1:0);
+          })"

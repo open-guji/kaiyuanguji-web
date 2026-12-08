@@ -165,6 +165,20 @@ jobs:
           echo "should_run=true" >> "$GITHUB_OUTPUT"
           echo "· book-text 有更新（或无法确认），发布文本"
 
+      # 增量更新 P2（只报告，不影响是否发布）：这次 book-text 相对线上改了哪些书、能不能走增量快路径。
+      # 先攒一周分布再决定快路径的阈值；脚本取不到比对时输出 full，永远不让 check 失败。
+      - name: Changed items since live (report-only, incremental P2)
+        if: ${{ github.event_name == 'schedule' && steps.compare.outputs.should_run == 'true' && steps.compare.outputs.head_text != '' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LIVE_TEXT: ${{ steps.compare.outputs.live_text }}
+          HEAD_TEXT: ${{ steps.compare.outputs.head_text }}
+        run: |
+          git clone -q --depth 1 --filter=blob:none --sparse "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$RUNNER_TEMP/ops-src"
+          git -C "$RUNNER_TEMP/ops-src" sparse-checkout set ops
+          node "$RUNNER_TEMP/ops-src/ops/text-changed-items.mjs" --base "$LIVE_TEXT" --head "$HEAD_TEXT" --summary "$GITHUB_STEP_SUMMARY" | cut -c1-600
+
       # 落后告警（只在定时跑里）：定时会被 GitHub 延迟甚至偶尔丢掉，上传也可能连着失败；
       # book-text main 的 HEAD 与线上对不上、且那个提交已经过了 6 小时（文本每小时自动发），就开一张（或续一条）data-alert issue。
       # 数据流程已拆出（2026-10-08 起写死，不再看仓库变量），deploy.yml 不写数据，这里是唯一写者。取不到提交时间就不告警（宁可漏一晚，不误报）。
@@ -501,33 +515,6 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
-      # h1 条目与 current/ 逐字节抽样比对（只报告）：这里先在本地把 h1 条目打出来再比（不含 h1 文本，见文件头）
-      - name: h1 entry vs current parity sampling (report-only, overview#470)
-        continue-on-error: true
-        timeout-minutes: 15
-        working-directory: nextjs
-        env:
-          SAMPLE_SIZE: '200'
-          SAMPLE_SEED: ${{ github.run_id }}
-        run: |
-          set +e
-          node scripts/bundle-hashed.mjs > "$RUNNER_TEMP/bundle-hashed.log" 2>&1; B=$?
-          if [ "$B" -ne 0 ]; then
-            tail -20 "$RUNNER_TEMP/bundle-hashed.log"
-            echo "::warning title=h1 条目打包失败::bundle-hashed.mjs 退出码 $B（只报告，不拦）"
-            exit 0
-          fi
-          node scripts/verify-hashed-parity.mjs > "$RUNNER_TEMP/parity-entry.log" 2>&1; E1=$?
-          {
-            echo "## h1 条目与 current/ 逐字节比对（抽样，只报告）"
-            echo
-            if [ "$E1" -eq 0 ]; then icon="✅"; else icon="🟡"; fi
-            echo "- $icon 退出码 $E1：$(grep -E '逐字一致' "$RUNNER_TEMP/parity-entry.log" | head -1)"
-          } >> "$GITHUB_STEP_SUMMARY"
-          cat "$RUNNER_TEMP/parity-entry.log"
-          [ "$E1" -eq 0 ] || echo "::warning title=h1 与 current/ 抽样不一致::条目比对退出码 $E1（只报告，不拦）"
-          exit 0
-
       # =====================================================================================================
       # 上传（overview#470 P1，设计 §2）。下面每一步都只在「发布闸」放行时才跑；COS 密钥只在 step 级 env 里。
       # 命令与 deploy.yml 的同名步骤一致（decide／state 缓存／动态并发／写前标记／同步标记），改一边要改另一边的话在注释里写明。
@@ -834,6 +821,38 @@ jobs:
           COS_PATH_PREFIX: ${{ steps.gate.outputs.prefix }}
           SITEMAP_META: '{"productionCommitId":"${{ steps.clone.outputs.index_sha }}","textCommitId":"${{ steps.clone.outputs.text_sha }}"}'
         run: node scripts/upload-sitemaps.mjs
+
+      # h1 条目与 current/ 逐字节抽样比对（只报告）。放在上传之后（2026-12-08 提速）：它只报告、不拦，原来排在同步前要多占约 5.5 分钟，
+      # 数据晚上线。同步那一步已经把 h1 条目打在 $KYG_DATA_ROOT/data-h1 里，直接用；同步被跳过／没放行（只检查）时才在这里自己打一遍（不含 h1 文本，见文件头）。
+      - name: h1 entry vs current parity sampling (report-only, overview#470)
+        continue-on-error: true
+        timeout-minutes: 15
+        working-directory: nextjs
+        env:
+          SAMPLE_SIZE: '200'
+          SAMPLE_SEED: ${{ github.run_id }}
+        run: |
+          set +e
+          if [ -f "$KYG_DATA_ROOT/data-h1/manifest-root.json" ]; then
+            echo "· 复用同步步骤已打好的 h1 条目：$KYG_DATA_ROOT/data-h1"; B=0
+          else
+            node scripts/bundle-hashed.mjs > "$RUNNER_TEMP/bundle-hashed.log" 2>&1; B=$?
+          fi
+          if [ "$B" -ne 0 ]; then
+            tail -20 "$RUNNER_TEMP/bundle-hashed.log"
+            echo "::warning title=h1 条目打包失败::bundle-hashed.mjs 退出码 $B（只报告，不拦）"
+            exit 0
+          fi
+          node scripts/verify-hashed-parity.mjs > "$RUNNER_TEMP/parity-entry.log" 2>&1; E1=$?
+          {
+            echo "## h1 条目与 current/ 逐字节比对（抽样，只报告）"
+            echo
+            if [ "$E1" -eq 0 ]; then icon="✅"; else icon="🟡"; fi
+            echo "- $icon 退出码 $E1：$(grep -E '逐字一致' "$RUNNER_TEMP/parity-entry.log" | head -1)"
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/parity-entry.log"
+          [ "$E1" -eq 0 ] || echo "::warning title=h1 与 current/ 抽样不一致::条目比对退出码 $E1（只报告，不拦）"
+          exit 0
 
   # ---------------------------------------------------------------------------------------------------------
   # 刷新（设计 §5）：数据真的换了（current/ 同步成功）才跑。三类事，都不拦（失效没生效最坏是条目页按 s-maxage 一小时自然过期）：
