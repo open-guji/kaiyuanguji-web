@@ -154,6 +154,7 @@ def main(argv=None):
     for v, why in failed:
         print(f'  ✗ {v}：{why}')
     if a.report:
+        os.makedirs(os.path.dirname(os.path.abspath(a.report)), exist_ok=True)   # 一册都没改时输出目录还没建
         with open(a.report, 'w', encoding='utf-8') as f:
             json.dump(report, f, ensure_ascii=False, indent=1)
     summary = os.environ.get('GITHUB_STEP_SUMMARY')
