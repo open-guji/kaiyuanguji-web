@@ -705,6 +705,15 @@ esac
         idx = [self.names.index(n) for n in order]
         self.assertEqual(idx, sorted(idx))
 
+    def test_parity_sampling_runs_after_upload_and_reuses_h1_bundle(self):
+        # 2026-12-08 提速：只报告的抽样比对不占数据上线前的关键路径；同步那步已经打好 data-h1，这里复用，没有才自己打
+        n = self.names
+        parity = 'h1 entry vs current parity sampling (report-only, overview#470)'
+        self.assertGreater(n.index(parity), n.index('Upload item sitemaps'))
+        run = self._step(parity)['run']
+        self.assertIn('data-h1/manifest-root.json', run)
+        self.assertIn('bundle-hashed.mjs', run)
+
     def test_report_only_steps_do_not_block(self):
         for n in ('Data package check (report-only, overview#470)',
                   'h1 entry vs current parity sampling (report-only, overview#470)'):

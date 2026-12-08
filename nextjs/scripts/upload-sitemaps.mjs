@@ -43,7 +43,7 @@ function cosBackend() {
             let Marker = '';
             for (;;) {
                 const d = await call(cos.getBucket, { Prefix, Marker, MaxKeys: 1000 });
-                for (const c of d.Contents || []) keys.push({ key: c.Key, lastModified: Date.parse(c.LastModified) });
+                for (const c of d.Contents || []) keys.push({ key: c.Key, lastModified: Date.parse(c.LastModified), size: Number(c.Size) });
                 if (d.IsTruncated !== 'true' && d.IsTruncated !== true) return keys;
                 Marker = d.NextMarker || keys[keys.length - 1].key;
             }
@@ -72,7 +72,7 @@ async function main() {
     });
     console.log(dryRun
         ? `✓ dry-run：检查通过，将传 ${r.planned} 个对象`
-        : `✓ sitemap 已上传：${r.uploaded} 个对象，${(r.bytes / 1048576).toFixed(1)} MB，清理旧分片 ${r.pruned} 个`);
+        : `✓ sitemap 已上传：${r.uploaded} 个对象（跳过未变分片 ${r.skipped} 个），共 ${(r.bytes / 1048576).toFixed(1)} MB，清理旧分片 ${r.pruned} 个`);
 }
 
 /** --check-meta：线上这版 sitemap 是不是用当前这两个数据 commit 完整发布过（_meta.json 在、索引在、commit 一致）。写 present=true|false，永远 exit 0 */

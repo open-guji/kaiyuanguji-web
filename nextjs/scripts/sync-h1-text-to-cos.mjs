@@ -50,7 +50,7 @@ import { fileURLToPath } from 'url';
 import { resolveDataDirs } from './lib/data-dirs.mjs';
 import { planOrphans, serializeOrphansTable, parseOrphansTable } from './lib/h1-orphans.mjs';
 import {
-    walk, md5WithCache, loadHashCache, saveHashCache,
+    walk, md5AllWithCache, loadHashCache, saveHashCache,
     loadStateFile, loadStateMeta, saveStateFile, defaultContentTypeFor,
     planBatches, logPlan, logOrphansPlan,
     requireCosSdk, createCosOps, runUploadBatch, runQueue,
@@ -196,13 +196,7 @@ async function planOnly() {
     console.log(`  state 来源: ${stateSource}（已知 ${stateMap.size} 个 key）`);
 
     const hashCache = loadHashCache(HASH_CACHE_FILE);
-    let cacheHits = 0;
-    const localMd5 = new Map();
-    for (const f of files) {
-        const { md5, hit } = md5WithCache(f, hashCache);
-        localMd5.set(f.relative, md5);
-        if (hit) cacheHits++;
-    }
+    const { localMd5, cacheHits } = await md5AllWithCache(files, hashCache);
     if (!DRY_RUN) saveHashCache(HASH_CACHE_FILE, hashCache);
     console.log(`  本地 md5：${files.length} 个文件（cache 命中 ${cacheHits}/${files.length}）`);
 

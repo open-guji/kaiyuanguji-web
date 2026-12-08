@@ -15,6 +15,7 @@
  *   · 最后清掉前缀下已经不在这一版里的旧分片（只动名字合规的 .xml；清理失败只警告）。
  */
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { SITE_ORIGIN } from '../../../config/hosts.mjs';
 
@@ -129,8 +130,20 @@ export async function publishSitemaps({ dir, prefix = '', backend, site = STORED
     if (dryRun) return { uploaded: 0, bytes, pruned: 0, warnings: [], planned: total };
 
     const putMeta = { contentType: CONTENT_TYPE, cacheControl: CACHE_CONTROL };
+    // 每片的内容摘要（写进发布标记）：下次发布时内容没变、线上对象还在且字节数一致的分片直接跳过。
+    // 文本流程只推进 book-text、book-index 钉在线上版本时，条目集合不变，往往 36 片全部可跳过（原来每次传 136 MB、约 28 分钟）
+    const hashes = Object.fromEntries(plan.shards.map((s) => [s.name, createHash('sha256').update(texts[s.name]).digest('hex')]));
+    const prev = await readPrevPublished(backend, prefix);
+    const toUpload = plan.shards.filter((s) => {
+        const key = sitemapKey(prefix, s.name);
+        return !(prev.hashes[s.name] === hashes[s.name] && prev.sizes.get(key) === Buffer.byteLength(texts[s.name]));
+    });
+    const skipped = plan.shards.length - toUpload.length;
+    if (skipped) log(`· ${skipped}/${plan.shards.length} 个分片内容与线上上一版相同（摘要与字节数都对得上），跳过不传`);
+    // 要覆盖任何分片之前先删发布标记：中途失败时线上分片已是半新半旧，旧标记里的摘要不再可信，下次必须全量重传
+    if (toUpload.length && prev.hadMeta) await backend.del([metaKey(prefix)]);
     // 分片并发传，全部成功后才传索引
-    const queue = [...plan.shards];
+    const queue = [...toUpload];
     const workers = Array.from({ length: Math.min(concurrency, queue.length) }, async () => {
         for (let s = queue.shift(); s; s = queue.shift()) {
             await withRetry(() => backend.put(sitemapKey(prefix, s.name), Buffer.from(texts[s.name], 'utf-8'), putMeta), `传 ${s.name}`, log, retryDelayMs);
@@ -147,7 +160,7 @@ export async function publishSitemaps({ dir, prefix = '', backend, site = STORED
 
     // 发布标记：最后写（上面所有对象都传完、索引回读核对过），写不了就让这次发布失败——标记缺失会导致下一次重传，不会悄悄丢
     if (meta) {
-        const body = Buffer.from(JSON.stringify({ ...meta, uploadedAt: new Date(now).toISOString(), shards: plan.shards.length }, null, 2) + '\n', 'utf-8');
+        const body = Buffer.from(JSON.stringify({ ...meta, uploadedAt: new Date(now).toISOString(), shards: plan.shards.length, hashes }, null, 2) + '\n', 'utf-8');
         await withRetry(() => backend.put(metaKey(prefix), body, { contentType: 'application/json; charset=utf-8', cacheControl: 'no-store' }), '写发布标记', log, retryDelayMs);
     }
 
@@ -169,7 +182,25 @@ export async function publishSitemaps({ dir, prefix = '', backend, site = STORED
         warnings.push(`清理旧分片失败（下次再试）：${e && e.message}`);
         log(`::warning::${warnings[warnings.length - 1]}`);
     }
-    return { uploaded: total + (meta ? 1 : 0), bytes, pruned, warnings };
+    return { uploaded: toUpload.length + 1 + (meta ? 1 : 0), skipped, bytes, pruned, warnings };
+}
+
+/** 读线上上一版的发布标记（分片摘要）和 sitemaps/ 目录下各对象的字节数；读不到一律当没有（全量传） */
+async function readPrevPublished(backend, prefix) {
+    const out = { hashes: {}, sizes: new Map(), hadMeta: false };
+    try {
+        const raw = await backend.get(metaKey(prefix));
+        if (!raw) return out;
+        out.hadMeta = true;
+        const h = JSON.parse(raw.toString('utf-8')).hashes;
+        if (!h || typeof h !== 'object') return out;
+        const dirPrefix = sitemapKey(prefix, 'x').slice(0, -'x.xml'.length);
+        for (const o of await backend.list(dirPrefix)) if (Number.isFinite(o.size)) out.sizes.set(o.key, o.size);
+        out.hashes = h;
+    } catch {
+        out.hashes = {};
+    }
+    return out;
 }
 
 async function withRetry(fn, what, log, delayMs, tries = 3) {
