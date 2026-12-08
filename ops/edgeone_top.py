@@ -37,7 +37,7 @@ for label, zid in (('数据区（www／data／api）', os.environ.get('EDGEONE_D
                 print(f"  {it.get('Key')!s:70.70}  {it.get('Value')}")
 
 
-# 12-08 COS 减读写／反爬：按完整 UA、按客户端 IP 排前 30；再分别看 404、以及数据域名之外（www 页面）的 URL。
+# 12-08 COS 减读写／反爬：按完整 UA、按客户端 IP 排前 30；再看 404 的 URL（数据区只有 data 域名，www 页面在 Pages，不在这里）。
 # 过滤器失败只打印原因，不影响上面的输出。
 def top(zid, metric, title, filters=None, limit=30):
     params = dict(StartTime=fmt(start), EndTime=fmt(end), MetricName=metric, Limit=limit, ZoneIds=[zid])
@@ -58,6 +58,3 @@ if zid:
     top(zid, 'l7Flow_request_ua', '完整 UA')
     top(zid, 'l7Flow_request_sip', '客户端 IP')
     top(zid, 'l7Flow_request_url', '404 的 URL', [{'Key': 'statusCode', 'Operator': 'equals', 'Value': ['404']}])
-    top(zid, 'l7Flow_request_url', 'www 页面 URL', [{'Key': 'domain', 'Operator': 'equals', 'Value': ['www.openguji.com']}])
-    top(zid, 'l7Flow_request_ua', 'www 页面的 UA', [{'Key': 'domain', 'Operator': 'equals', 'Value': ['www.openguji.com']}])
-    top(zid, 'l7Flow_request_ua', 'data 域名的 UA', [{'Key': 'domain', 'Operator': 'equals', 'Value': ['data.openguji.com']}])
