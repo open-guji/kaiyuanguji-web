@@ -25,8 +25,8 @@ class Attach(unittest.TestCase):
         man = {'metadata': [{'label': {'zh': ['頁表']}, 'value': {'zh': ['r001']}}], 'items': [canvas('0001', 100, 200), canvas('0002', 100, 200)]}
         new, st = m.attach(man, t, None)
         self.assertEqual(st['commons'], 2)
-        self.assertIn('/page2-1920px-', new['items'][0]['bim:commons']['url'])
-        self.assertIn('/page3-1920px-', new['items'][1]['bim:commons']['url'])
+        self.assertIn('/page2-3840px-', new['items'][0]['bim:commons']['url'])
+        self.assertIn('/page3-3840px-', new['items'][1]['bim:commons']['url'])
         self.assertEqual(m.manifest_rev(man), 1)
 
     def test_bim_leaf_and_size_mismatch(self):
@@ -36,6 +36,15 @@ class Attach(unittest.TestCase):
         new, st = m.attach(man, t, None)
         self.assertEqual((st['commons'], st['size_mismatch']), (1, 1))
         self.assertNotIn('bim:commons', new['items'][1])
+
+    def test_cos_uses_table_seq(self):
+        # bim:cos 的整页图路径按页表 seq（p0002），不按 canvas 页号（0001）；与 pages_iiif.py --cos-tier 一致
+        t = table([{'seq': '0002', 'page': 1, 'w': 100, 'h': 200, 'src': 's1:A_0002.tif', 'ops': []}])
+        man = {'items': [canvas('0001', 100, 200)]}
+        pub = lambda k: f'https://data.test/{k}'  # noqa: E731
+        new, st = m.attach(man, t, None, cos=(None, 'b', '001', 3840, pub))
+        self.assertEqual(st['cos'], 1)
+        self.assertEqual(new['items'][0]['bim:cos']['url'], 'https://data.test/iiif/b/001/srcbw/p0002/full/3840,/0/default.webp')
 
     def test_idempotent_and_not_commons(self):
         t = {'rev': 1, 'sources': [{**SRC, 'kind': 'file'}], 'pages': [{'seq': '0001', 'page': 1, 'w': 1, 'h': 1, 'src': 's1', 'ops': []}]}

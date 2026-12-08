@@ -56,13 +56,27 @@ def canvas_page_map(table, canvases):
     return out
 
 
-def attach(man, table, sidecar, attribution=None):
-    """给 manifest 的每个 canvas 写 bim:commons（算得出且宽高对得上的页）。返回 (新 manifest, 统计)。"""
+def cos_of(p, entry, ledger, book_id, vol_dir, cos_w, public_url):
+    """页表一页 → bim:cos，与 pages_iiif.py --cos-tier 同一规矩：manager 的账优先，其次旁车（合扫页），否则单页整页图。"""
+    led = pagemeta.bim_cos_from_ledger(ledger, p['seq'], public_url)
+    if led:
+        return led
+    if entry is not None and not pagemeta._identity(entry['H']):
+        return pagemeta.bim_cos(entry, public_url, book_id, vol_dir, cos_w)
+    return pagemeta.bim_cos_page(p['seq'], p['w'], p['h'], public_url, book_id, vol_dir, cos_w)
+
+
+def attach(man, table, sidecar, attribution=None, cos=None):
+    """给 manifest 的每个 canvas 写 bim:commons（算得出且宽高对得上的页）。
+    cos＝(ledger, book_id, vol_dir, 宽, public_url) 时同时写 bim:cos（整页黑白图要先传好）。返回 (新 manifest, 统计)。"""
     entries = (sidecar or {}).get('pages', {})
-    stats = {'canvases': len(man.get('items', [])), 'commons': 0, 'no_page': 0, 'size_mismatch': 0, 'not_commons': 0}
+    stats = {'canvases': len(man.get('items', [])), 'commons': 0, 'no_page': 0, 'size_mismatch': 0, 'not_commons': 0, 'cos': 0}
     items = []
     for c, p in canvas_page_map(table, man.get('items', [])):
         nc = {k: v for k, v in c.items() if k != 'bim:commons'}
+        if cos and p is not None and (int(p['w']), int(p['h'])) == (int(c['width']), int(c['height'])):
+            nc['bim:cos'] = cos_of(p, entries.get(p['seq']), *cos)
+            stats['cos'] += 1
         if p is None:
             stats['no_page'] += 1
         elif (int(p['w']), int(p['h'])) != (int(c['width']), int(c['height'])):
@@ -93,6 +107,7 @@ def main(argv=None):
     ap.add_argument('--book', required=True)
     ap.add_argument('--vols', required=True, help='册号，逗号分隔；all＝pages-books.json（及 book-text 自做书）里列的全部')
     ap.add_argument('--out', required=True)
+    ap.add_argument('--cos', action='store_true', help='同时写 bim:cos（国内黑白整页图；必须先跑 bw_tier 传好，上传前逐册抽查图在）')
     ap.add_argument('--upload', action='store_true')
     ap.add_argument('--report')
     a = ap.parse_args(argv)
@@ -131,7 +146,19 @@ def main(argv=None):
             if table is None:
                 raise RuntimeError(f'页表 r{rev} 取不到')
             sidecar = pagemeta.load_pagemeta(table, S.PAGES_BASE, S.vol_dir(v), S.http_get)
-            new, st = attach(man, table, sidecar, attribution_of(man))
+            cos = None
+            if a.cos:
+                ledger = pagemeta.load_cos_ledger(table, S.PAGES_BASE, S.vol_dir(v), S.http_get)
+                cos = (ledger, a.book, S.vol_dir(v), pagemeta.cos_width(meta), S.public_url)
+            new, st = attach(man, table, sidecar, attribution_of(man), cos)
+            if cos:
+                # 黑白整页图必须已在：抽首、中、尾三页取一下，缺就整册不改
+                urls = [c['bim:cos']['url'] for c in new['items'] if 'bim:cos' in c]
+                for u in {urls[0], urls[len(urls) // 2], urls[-1]} if urls else ():
+                    try:
+                        S.http_get(u, timeout=60, tries=2, headers={'Range': 'bytes=0-0'})
+                    except Exception as e:  # noqa: BLE001
+                        raise RuntimeError(f'黑白整页图还没传：{u}（{e}）') from None
         except Exception as e:  # noqa: BLE001
             failed.append((v, str(e)))
             print(f'  ✗ 第 {v} 册：{e}', flush=True)
@@ -163,7 +190,7 @@ def main(argv=None):
             f.write(f'### {meta["title"]}：补 bim:commons\n\n| 册 | 页表 | canvas | 挂 Commons | 宽高不符 | 对不上页 | 非 Commons |\n|---|---|---|---|---|---|---|\n')
             for v, st in report['volumes'].items():
                 if 'canvases' in st:
-                    f.write(f'| {v} | r{st["rev"]:03d} | {st["canvases"]} | {st["commons"]} | {st["size_mismatch"]} | {st["no_page"]} | {st["not_commons"]} |\n')
+                    f.write(f'| {v} | r{st["rev"]:03d} | {st["canvases"]} | {st["commons"]} | {st["cos"]} | {st["size_mismatch"]} | {st["no_page"]} | {st["not_commons"]} |\n')
     if a.upload and changed:
         cos = S.Cos()
         for v in changed:

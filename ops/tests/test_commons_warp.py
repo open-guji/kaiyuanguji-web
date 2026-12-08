@@ -95,9 +95,10 @@ class Generic(unittest.TestCase):
         self.assertAlmostEqual(y, 0, delta=1e-6)
         self.assertIn('/page6-3840px-', c['url'])
 
-    def test_small_source_uses_1920(self):
+    def test_small_source_still_3840(self):
         c = cw.canvas_commons_generic({'sources': [QTW_SRC]}, {**QTW_PAGE, 'w': 1900, 'h': 2900})
-        self.assertIn('-1920px-', c['url'])
+        self.assertIn('-3840px-', c['url'])
+        self.assertEqual(c['height'], round(2900 * 3840 / 1900))
 
     def test_skips(self):
         t = {'sources': [QTW_SRC]}
