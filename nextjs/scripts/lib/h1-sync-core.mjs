@@ -25,6 +25,7 @@ import { dirname, join } from 'path';
 import { tmpdir } from 'os';
 import { createRequire } from 'module';
 import { createHash } from 'crypto';
+import { md5Files } from './md5-pool.mjs';
 import { planOrphans, serializeOrphansTable, parseOrphansTable } from './h1-orphans.mjs';
 import {
     planLiveCommits, planShardRetention, planRootsFileRetention,
@@ -58,6 +59,34 @@ export function md5WithCache(file, cache) {
     const md5 = md5OfFile(file.full);
     cache.set(file.relative, { size: file.size, mtimeMs: file.mtimeMs, md5 });
     return { md5, hit: false };
+}
+
+/**
+ * 一批文件的 md5（带 mtime 缓存），未命中的交给多线程池算（lib/md5-pool.mjs）。结果与逐个 md5WithCache 相同。
+ * 返回 { localMd5: Map(relative → md5), cacheHits }；cache 里写回未命中的项。
+ */
+export async function md5AllWithCache(files, cache, { workers } = {}) {
+    const localMd5 = new Map();
+    const misses = [];
+    let cacheHits = 0;
+    for (const f of files) {
+        const entry = cache.get(f.relative);
+        if (entry && entry.size === f.size && entry.mtimeMs === f.mtimeMs) {
+            localMd5.set(f.relative, entry.md5);
+            cacheHits++;
+        } else {
+            misses.push(f);
+        }
+    }
+    const sums = await md5Files(misses.map((f) => f.full), workers === undefined ? undefined : { workers });
+    misses.forEach((f, i) => {
+        localMd5.set(f.relative, sums[i]);
+        cache.set(f.relative, { size: f.size, mtimeMs: f.mtimeMs, md5: sums[i] });
+    });
+    // 保持与逐个计算时相同的插入顺序（按 files 顺序），下游遍历 Map 的顺序不变
+    const ordered = new Map();
+    for (const f of files) ordered.set(f.relative, localMd5.get(f.relative));
+    return { localMd5: ordered, cacheHits };
 }
 
 export function loadHashCache(path) {
