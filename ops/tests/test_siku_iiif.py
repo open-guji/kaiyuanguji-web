@@ -175,7 +175,7 @@ class SikuIiif(unittest.TestCase):
     def test_cos_width(self):
         from importlib import import_module
         pm = import_module('pagemeta')
-        self.assertEqual(pm.cos_width({}), 3840)
+        self.assertEqual(pm.cos_width({}), 1600)
         self.assertEqual(pm.cos_width({'src_w': 1600}), 1600)
         self.assertEqual(pm.cos_width({'src_w': 1600}, 1200), 1200)
         with self.assertRaises(ValueError):

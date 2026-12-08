@@ -5,10 +5,11 @@
     python3 ops/cos_old_tiers.py --books 96mid1ogzk,995ejelvk0 --out /tmp/old-tiers
 
 按 iiif/<书>/ 下的对象分类（相对书目录）：
-  保留：collection.json、<册>/manifest.json、<册>/srcbw/**（新单版整页）
+  保留：collection.json、<册>/manifest.json、<册>/srcbw/**/full/1600,/…（单版整页，用户 12-08 定一律 1600 宽）
   旧档（建议删）：
     image:<宽>   <册>/[<版本段>/]<页序>/full/<宽>,/0/default.webp 以及 info.json（旧 300／1200／原宽各档，含换图源的版本段如 wyg、qiefen2）
     src2400      <册>/src/**（文淵閣 2400 宽源图档，已被 srcbw 取代）
+    srcbw:<宽>   <册>/srcbw/**/full/<宽>,/…，宽不是 1600 的旧规格单版整页（如 3840）
   其他：认不出的一律列出，不建议删。
 输出每书各类对象数与 GB，并把「建议删」的键写进 <out>/<书>.txt（一行一个键）。
 """
@@ -20,6 +21,7 @@ import cos_prefix_delete  # noqa: E402
 from concurrent.futures import ThreadPoolExecutor  # noqa: E402
 
 TIER = re.compile(r'^(?P<vol>[^/]+)/(?:(?P<seg>[A-Za-z][A-Za-z0-9]*)/)?(?P<seq>\d{4}[a-z]?)/full/(?P<w>\d+|max),/0/default\.(?:webp|jpg)$')
+SRCBW_W = 1600   # 与 iiif/pagemeta.COS_TIER_W 一致
 INFO = re.compile(r'^(?P<vol>[^/]+)/(?:(?P<seg>[A-Za-z][A-Za-z0-9]*)/)?(?P<seq>\d{4}[a-z]?)/info\.json$')
 
 
@@ -29,6 +31,9 @@ def classify(rel):
         return 'keep:manifest', False
     parts = rel.split('/')
     if len(parts) > 1 and parts[1] == 'srcbw':
+        m = re.search(r'/full/(\d+),/', rel)
+        if m and m.group(1) != str(SRCBW_W):
+            return f'srcbw:{m.group(1)}', True
         return 'keep:srcbw', False
     if len(parts) > 1 and parts[1] == 'src':
         return 'src2400', True

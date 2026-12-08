@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""按旁车（页面范围）出国内单版整页图：每个不同的源图（src.id）一张 ≤3840 宽 1-bit 无损 WebP，
-传到 iiif/<书>/<册>/srcbw/<src_slug>/full/<宽>,/0/default.webp（宽＝书配置 src_w／--width，缺省 3840；路径与 pagemeta.bim_cos 一致）。
+"""按旁车（页面范围）出国内单版整页图：每个不同的源图（src.id）一张 ≤1600 宽 1-bit 无损 WebP，
+传到 iiif/<书>/<册>/srcbw/<src_slug>/full/<宽>,/0/default.webp（宽＝书配置 src_w／--width，缺省 1600；路径与 pagemeta.bim_cos 一致）。
 
 用于合扫页的书：史記（988g3f0wsu，文淵閣本 DjVu，src `s1:0243_0007.tif`＝DjVu 第 7 页）、
 脉经（99k3i35yww，Commons PDF 内嵌 JP2 对开整页，src `s1:vol01_0004.jp2`＝PDF 第 4 页）。四庫總目仍用 wyg_src_tier.py --bw。
@@ -81,7 +81,7 @@ def main(argv=None):
     ap.add_argument('--vols', required=True)
     ap.add_argument('--out', required=True)
     ap.add_argument('--cache', required=True)
-    ap.add_argument('--width', type=int, help='整页图宽（缺省取书配置 src_w，再缺省 3840；上限 3840）')
+    ap.add_argument('--width', type=int, help='整页图宽（缺省取书配置 src_w，再缺省 1600；上限 1600）')
     ap.add_argument('--upload', action='store_true')
     ap.add_argument('--force', action='store_true')
     a = ap.parse_args(argv)

@@ -669,7 +669,7 @@ def upload_tree(root, workers=16, force=False):
     manifest 和 Collection 小而且会变，每次都传。force=True 不看 ETag，全部重传。
     返回里的 uploaded 是真正写过的 key，供 verify_online 只核对这些。"""
     files = list(walk_files(root))
-    # 内容闸：srcbw 下只收 1-bit 无损 WebP、宽 ≤3840；一个不合格就整批拒传（什么都不写）。其它新书不再传旧的 1200／300／原宽档。
+    # 内容闸：srcbw 下只收 1-bit 无损 WebP、宽 ≤1600；一个不合格就整批拒传（什么都不写）。其它新书不再传旧的 1200／300／原宽档。
     bad = []
     for full, key in files:
         if '/srcbw/' in key:
@@ -678,7 +678,7 @@ def upload_tree(root, workers=16, force=False):
             if why:
                 bad.append(f'{key}：{why}')
     if bad:
-        raise SystemExit(f'❌ srcbw 内容闸拒传 {len(bad)} 个文件（规格：1-bit 无损 WebP、宽≤3840）：\n  ' + '\n  '.join(bad[:20]))
+        raise SystemExit(f'❌ srcbw 内容闸拒传 {len(bad)} 个文件（规格：1-bit 无损 WebP、宽≤1600）：\n  ' + '\n  '.join(bad[:20]))
     cos = Cos()
     coll = [f for f in files if f[1] == collection_key()]
     mans = [f for f in files if f[1].endswith('/manifest.json') and f not in coll]

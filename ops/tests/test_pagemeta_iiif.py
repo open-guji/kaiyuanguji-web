@@ -35,16 +35,16 @@ class CosTier(unittest.TestCase):
         return {'src': {'id': 'WYG-SKQS-0001.djvu#244', 'w': w, 'h': h}, 'H': H, 'content': [0, 0, 10, 10]}
 
     def test_single_page_identity_when_not_scaled(self):
-        e = self.entry(I3, 3000, 4000)
-        self.assertEqual(pm.cos_size(e), (1.0, 3000, 4000))
+        e = self.entry(I3, 1200, 1600)
+        self.assertEqual(pm.cos_size(e), (1.0, 1200, 1600))
         self.assertEqual(pm.cos_matrix(e), [1, 0, 0, 0, 1, 0, 0, 0, 1])
 
     def test_single_page_scaled_diag(self):
-        e = self.entry(I3, 7680, 10000)
+        e = self.entry(I3, 6400, 10000)
         m = pm.cos_matrix(e)
-        self.assertAlmostEqual(m[0], 2.0)
-        self.assertAlmostEqual(m[4], 2.0)
-        self.assertEqual(pm.cos_size(e)[1:], (3840, 5000))
+        self.assertAlmostEqual(m[0], 4.0)
+        self.assertAlmostEqual(m[4], 4.0)
+        self.assertEqual(pm.cos_size(e)[1:], (1600, 2500))
 
     def test_matrix_maps_cos_to_page(self):
         e = self.entry(PERSP)
@@ -56,11 +56,11 @@ class CosTier(unittest.TestCase):
         x, y = pm._apply([m[0:3], m[3:6], m[6:9]], sx * s, sy * s)
         self.assertAlmostEqual(x, px, places=3)
         self.assertAlmostEqual(y, py, places=3)
-        self.assertEqual((w, h), (3840, 5420))
+        self.assertEqual((w, h), (1600, 2258))
 
     def test_bim_cos_shape_and_path(self):
         c = pm.bim_cos(self.entry(PERSP), lambda k: 'https://d/' + k, 'bk', '05')
-        self.assertEqual(c['url'], 'https://d/iiif/bk/05/srcbw/WYG-SKQS-0001-244/full/3840,/0/default.webp')
+        self.assertEqual(c['url'], 'https://d/iiif/bk/05/srcbw/WYG-SKQS-0001-244/full/1600,/0/default.webp')
         self.assertEqual((c['kind'], c['format'], len(c['matrix'])), ('bilevel', 'webp-lossless', 9))
 
 
@@ -92,6 +92,8 @@ class PageMeta(unittest.TestCase):
         self.assertEqual(c['url'], 'https://d/' + page['key'])
         self.assertEqual((c['width'], c['kind']), (1600, 'bilevel'))
         self.assertIsNone(pm.bim_cos_from_ledger(got, '0002', lambda k: k))
+        old = {'pages': {'0001': {**page, 'key': page['key'].replace('1600', '3840'), 'width': 3840}}}
+        self.assertIsNone(pm.bim_cos_from_ledger(old, '0001', lambda k: k))   # 旧 3840 账不认
         self.assertIsNone(pm.load_cos_ledger(TABLE, 'https://pb', '05', fake_get({})))
         bad = {'table_sha256': 'x', 'pages': {'0001': page}}
         self.assertIsNone(pm.load_cos_ledger(TABLE, 'https://pb', '05', fake_get({u(1): bad})))
@@ -170,9 +172,9 @@ class TestBanxinViews(unittest.TestCase):
 
 class CosTierPages(unittest.TestCase):
     def test_bim_cos_page_identity(self):
-        c = pm.bim_cos_page('0002', 2000, 3000, lambda k: 'https://d/' + k, 'bk', '005')
-        self.assertEqual(c['url'], 'https://d/iiif/bk/005/srcbw/p0002/full/3840,/0/default.webp')
-        self.assertEqual((c['width'], c['height']), (2000, 3000))
+        c = pm.bim_cos_page('0002', 1200, 1800, lambda k: 'https://d/' + k, 'bk', '005')
+        self.assertEqual(c['url'], 'https://d/iiif/bk/005/srcbw/p0002/full/1600,/0/default.webp')
+        self.assertEqual((c['width'], c['height']), (1200, 1800))
         self.assertEqual(c['matrix'], [1, 0, 0, 0, 1, 0, 0, 0, 1])
 
     def test_page_to_bw_two_colors_and_width(self):
@@ -181,5 +183,5 @@ class CosTierPages(unittest.TestCase):
         im = Image.new('L', (8000, 100), 235)
         im.paste(40, (10, 10, 5000, 60))
         out = bw.page_to_bw(im)
-        self.assertEqual(out.width, 3840)
+        self.assertEqual(out.width, 1600)
         self.assertEqual({v for _, v in out.getcolors()}, {0, 255})
