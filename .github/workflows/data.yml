@@ -165,6 +165,20 @@ jobs:
           echo "should_run=true" >> "$GITHUB_OUTPUT"
           echo "· book-text 有更新（或无法确认），发布文本"
 
+      # 增量更新 P2（只报告，不影响是否发布）：这次 book-text 相对线上改了哪些书、能不能走增量快路径。
+      # 先攒一周分布再决定快路径的阈值；脚本取不到比对时输出 full，永远不让 check 失败。
+      - name: Changed items since live (report-only, incremental P2)
+        if: ${{ github.event_name == 'schedule' && steps.compare.outputs.should_run == 'true' && steps.compare.outputs.head_text != '' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LIVE_TEXT: ${{ steps.compare.outputs.live_text }}
+          HEAD_TEXT: ${{ steps.compare.outputs.head_text }}
+        run: |
+          git clone -q --depth 1 --filter=blob:none --sparse "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$RUNNER_TEMP/ops-src"
+          git -C "$RUNNER_TEMP/ops-src" sparse-checkout set ops
+          node "$RUNNER_TEMP/ops-src/ops/text-changed-items.mjs" --base "$LIVE_TEXT" --head "$HEAD_TEXT" --summary "$GITHUB_STEP_SUMMARY" | cut -c1-600
+
       # 落后告警（只在定时跑里）：定时会被 GitHub 延迟甚至偶尔丢掉，上传也可能连着失败；
       # book-text main 的 HEAD 与线上对不上、且那个提交已经过了 6 小时（文本每小时自动发），就开一张（或续一条）data-alert issue。
       # 数据流程已拆出（2026-10-08 起写死，不再看仓库变量），deploy.yml 不写数据，这里是唯一写者。取不到提交时间就不告警（宁可漏一晚，不误报）。
