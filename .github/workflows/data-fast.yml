@@ -1,0 +1,248 @@
+name: Data fast path (incremental text publish)
+run-name: ${{ format('Data fast path ({0})', inputs.target == 'staging' && 'staging' || 'production') }}
+# 增量快路径（2026-12-08，sheldon 定；方案见项目文件 data-yml-speedup/增量更新方案）：
+#   book-text 近 40 个提交几乎都只改某一本书的几个章文件，data.yml 却每次全量重建（约 100 分钟）。
+#   本工作流只处理「线上 textCommitId → book-text HEAD 之间只改了章节文本」的情形：只重做变动的几本书、只传这几本书、
+#   更新 vers 分片、换 latest.json 的 cacheKey（并把搜索分片服务端 copy 到新键）。预期十几分钟。
+#   · 不是这种情形（新书／删书、manifest 变、index/texts 变、改名、变动超过 300 本、取不到比对）一律什么都不做，交给 data.yml 全量：
+#     data.yml 每小时看到 book-text HEAD ≠ 线上 textCommitId 就会跑。
+#   · 快路径推进 latest.json 的 textCommitId 之后，data.yml 的轻检查会认为「已是最新」而跳过；entry 聚合、搜索、专名反查（mentions）、
+#     h1 条目与 h1 文本由每天 UTC 21:43 那次完整跑兜底（allowed lag：sheldon 12-08 定专名反查等可滞后到当晚）。
+#   · 与 data.yml 共用写锁 publish-data-writer：任何时刻只有一个写者。拿到锁后线上 textCommitId 若已不是算集合时的基线，退出 3 什么都不做。
+#   · data.yml 在跑或在排队时本工作流让路（不抢先发布，免得与全量交错）。
+#   · COS／腾讯云密钥只在 step 级 env，不进 job 级 env；带密钥的步骤跑的是本仓 main 上的代码（不跑数据仓里的任何脚本）。
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'production = 正式前缀；staging = 演练（读写 staging/ 前缀，基线取 staging 的 latest.json）'
+        type: choice
+        options: [production, staging]
+        default: production
+      head_text:
+        description: 'book-text 取哪个 commit（完整 40 位）；空＝main 的 HEAD。演练时用来选一个离基线不远的提交'
+        type: string
+        default: ''
+      dry_run:
+        description: '只读线上、打印计划，不写任何东西（含 COS 上传、指针）'
+        type: boolean
+        default: false
+  # 定时（每 20 分钟，错开 data.yml 的 :17）在 staging 演练通过之前不开；打开时取消下面两行注释：
+  # schedule:
+  #   - cron: '7,27,47 * * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: data-fast-${{ inputs.target == 'staging' && 'staging' || 'production' }}
+  cancel-in-progress: false
+
+jobs:
+  fast:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    # 写正式前缀的锁与 data.yml 的 package 同名：同一时刻只有一个写者。演练用 data.yml 演练同一把锁
+    concurrency:
+      group: ${{ inputs.target == 'staging' && 'deploy-edgeone-build-staging' || 'publish-data-writer' }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read
+    env:
+      TARGET: ${{ inputs.target || 'production' }}
+    outputs:
+      published: ${{ steps.sync.outputs.published }}
+      prefix: ${{ steps.plan.outputs.prefix }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Plan (what changed since live)
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          IN_HEAD: ${{ inputs.head_text }}
+        run: |
+          set -u
+          PREFIX=''; [ "$TARGET" = staging ] && PREFIX=staging
+          echo "prefix=$PREFIX" >> "$GITHUB_OUTPUT"
+          echo "go=false" >> "$GITHUB_OUTPUT"
+          # 全量在跑或排队：让路
+          BUSY=$(gh run list --workflow data.yml --limit 20 --json databaseId,status \
+                   --jq '[.[] | select(.status == "in_progress" or .status == "queued" or .status == "waiting" or .status == "pending")] | length' 2>/dev/null || echo 0)
+          if [ "${BUSY:-0}" -gt 0 ] && [ "$TARGET" != staging ]; then echo "· data.yml 有 $BUSY 个 run 在跑或排队：让路"; exit 0; fi
+          DATA_ORIGIN=$(node -e "import('./config/hosts.mjs').then(m=>console.log(m.DATA_ORIGIN))")
+          P="${PREFIX:+$PREFIX/}"
+          BASE=$(curl -sf --max-time 30 "$DATA_ORIGIN/${P}latest.json?cb=$(date +%s)" | python3 -c "import json,sys; print(json.load(sys.stdin).get('textCommitId',''))" 2>/dev/null || true)
+          printf '%s' "$BASE" | grep -Eq '^[0-9a-f]{40}$' || { echo "· 取不到线上 textCommitId，不走快路径"; exit 0; }
+          HEAD="${IN_HEAD:-$(git ls-remote https://github.com/open-guji/book-text.git refs/heads/main | cut -f1)}"
+          printf '%s' "$HEAD" | grep -Eq '^[0-9a-f]{40}$' || { echo "· 取不到 book-text HEAD"; exit 0; }
+          echo "· 线上 ${BASE:0:12} → book-text ${HEAD:0:12}"
+          [ "$BASE" != "$HEAD" ] || { echo "· 没变"; exit 0; }
+          node ops/text-changed-items.mjs --base "$BASE" --head "$HEAD" --summary "$GITHUB_STEP_SUMMARY" > "$RUNNER_TEMP/changed.json"
+          MODE=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['mode'])" "$RUNNER_TEMP/changed.json")
+          echo "· 判定：$MODE"
+          if [ "$MODE" != fast ]; then exit 0; fi
+          python3 -c "
+          import json,sys
+          d=json.load(open(sys.argv[1]))
+          json.dump([{'id':i,'dir':d['dirs'][i]} for i in d['ids']], open(sys.argv[2],'w'))
+          " "$RUNNER_TEMP/changed.json" "$RUNNER_TEMP/fast-list.json"
+          echo "go=true" >> "$GITHUB_OUTPUT"
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
+          echo "head=$HEAD" >> "$GITHUB_OUTPUT"
+
+      - name: Set data output root (outside nextjs/)
+        if: ${{ steps.plan.outputs.go == 'true' }}
+        run: echo "KYG_DATA_ROOT=$RUNNER_TEMP/kyg-data" >> "$GITHUB_ENV"
+
+      - name: Setup Node.js
+        if: ${{ steps.plan.outputs.go == 'true' }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install dependencies
+        if: ${{ steps.plan.outputs.go == 'true' }}
+        working-directory: nextjs
+        run: npm ci
+
+      - name: Restore git cache — book-text
+        id: gc_text
+        if: ${{ steps.plan.outputs.go == 'true' }}
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          path: book-text/.git
+          key: git-cache-v1-book-text-${{ steps.plan.outputs.head }}
+          restore-keys: |
+            git-cache-v1-book-text-
+
+      - name: Clone book-text
+        id: clone
+        if: ${{ steps.plan.outputs.go == 'true' }}
+        run: |
+          source ops/clone-cached.sh
+          clone_cached book-text book-text "${{ steps.plan.outputs.head }}"
+          echo "text_sha=$(git -C book-text rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore chapter-font cache
+        if: ${{ steps.plan.outputs.go == 'true' }}
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/zi-font-cache
+          key: zi-font-cache-v1-${{ hashFiles('ops/setup-chapter-fonts.sh', 'nextjs/scripts/chapter-fonts.py') }}-
+          restore-keys: |
+            zi-font-cache-v1-${{ hashFiles('ops/setup-chapter-fonts.sh', 'nextjs/scripts/chapter-fonts.py') }}-
+
+      - name: Setup chapter-font tools
+        if: ${{ steps.plan.outputs.go == 'true' }}
+        run: bash ops/setup-chapter-fonts.sh
+
+      - name: Bundle changed items only
+        id: bundle
+        if: ${{ steps.plan.outputs.go == 'true' }}
+        working-directory: nextjs
+        env:
+          BOOK_TEXT_DIR: ${{ github.workspace }}/book-text
+        run: |
+          s=$SECONDS
+          node scripts/bundle-items-fast.mjs "$RUNNER_TEMP/fast-list.json" | tee "$RUNNER_TEMP/bundle.out"
+          tail -n 1 "$RUNNER_TEMP/bundle.out" > "$RUNNER_TEMP/bundle-result.json"
+          echo "✔ 重做变动的书用时 $((SECONDS - s)) 秒"
+
+      - name: Sync changed items to Tencent COS
+        id: sync
+        if: ${{ steps.plan.outputs.go == 'true' }}
+        working-directory: nextjs
+        env:
+          COS_SECRET_ID: ${{ secrets.COS_SECRET_ID }}
+          COS_SECRET_KEY: ${{ secrets.COS_SECRET_KEY }}
+          COS_BUCKET: ${{ secrets.COS_BUCKET }}
+          COS_REGION: ap-shanghai
+          COS_PATH_PREFIX: ${{ steps.plan.outputs.prefix }}
+          BASE_TEXT_COMMIT: ${{ steps.plan.outputs.base }}
+          NEW_TEXT_COMMIT: ${{ steps.clone.outputs.text_sha }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
+          ITEM_CHANGES_OUT: ${{ runner.temp }}/item-artifact/item-changes.json
+        run: |
+          mkdir -p "$RUNNER_TEMP/item-artifact"
+          s=$SECONDS
+          set +e
+          node scripts/sync-items-fast-to-cos.mjs "$RUNNER_TEMP/fast-list.json" "$RUNNER_TEMP/bundle-result.json"
+          rc=$?
+          set -e
+          echo "✔ 同步用时 $((SECONDS - s)) 秒（exit $rc）"
+          if [ "$rc" -eq 3 ]; then
+            echo "· 前置核对没过，什么都没动；交给 data.yml 全量" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "published=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          [ "$rc" -eq 0 ] || exit "$rc"
+          if [ "${DRY_RUN:-}" = 1 ]; then echo "published=false" >> "$GITHUB_OUTPUT"; else echo "published=true" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Upload item changes
+        if: ${{ steps.sync.outputs.published == 'true' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: item-changes
+          path: ${{ runner.temp }}/item-artifact
+          retention-days: 3
+
+  # 刷新：清数据指针的 CDN 缓存、按改动集失效条目页（与 data.yml 的 refresh 同一套脚本）。都不拦。
+  refresh:
+    needs: fast
+    if: ${{ !cancelled() && needs.fast.outputs.published == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Purge data pointers on the CDN
+        continue-on-error: true
+        env:
+          PREFIX: ${{ needs.fast.outputs.prefix }}
+          TENCENT_SECRET_ID: ${{ secrets.TENCENT_SECRET_ID }}
+          TENCENT_SECRET_KEY: ${{ secrets.TENCENT_SECRET_KEY }}
+          EDGEONE_DATA_ZONE_ID: ${{ secrets.EDGEONE_DATA_ZONE_ID }}
+        run: |
+          python3 -m pip install --user tencentcloud-sdk-python-teo -q
+          DATA_ORIGIN=$(node -e "import('./config/hosts.mjs').then(m=>console.log(m.DATA_ORIGIN))")
+          P="$DATA_ORIGIN/${PREFIX:+$PREFIX/}"
+          python3 ops/purge-urls.py "${P}latest.json"
+      - name: Download item changes
+        id: changes
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: item-changes
+          path: ${{ runner.temp }}/item-artifact
+      - name: Revalidate changed item pages
+        if: ${{ steps.changes.outcome == 'success' }}
+        continue-on-error: true
+        working-directory: nextjs
+        env:
+          PREFIX: ${{ needs.fast.outputs.prefix }}
+          EDGEONE_API_TOKEN: ${{ secrets.EDGEONE_API_TOKEN }}
+          ITEM_CHANGES_OUT: ${{ runner.temp }}/item-artifact/item-changes.json
+        run: |
+          S=$(printf 'kyg-item-revalidate' | openssl dgst -sha256 -hmac "$EDGEONE_API_TOKEN" | awk '{print $NF}')
+          echo "::add-mask::$S"
+          export KYG_REVALIDATE_SECRET="$S"
+          SITE=$(node -e "import('../config/hosts.mjs').then(m=>console.log(m.SITE_ORIGIN))")
+          STAGING=$(node -e "import('../config/hosts.mjs').then(m=>console.log(m.STAGING_ORIGIN))")
+          if [ -z "$PREFIX" ]; then SITES="$SITE $STAGING"; else SITES="$STAGING"; fi
+          for site in $SITES; do
+            echo "::group::条目页失效 · $site"
+            ITEM_SITE="$site" node scripts/item-revalidate.mjs || echo "::warning::$site 的条目页失效没通过（不拦，按 s-maxage 自然过期）"
+            echo "::endgroup::"
+          done

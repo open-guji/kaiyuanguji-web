@@ -27,7 +27,7 @@ export function parseItemPath(path) {
     const parts = path.split('/');
     if (!DATA_TOPS.has(parts[0])) return null;
     for (let i = 1; i < parts.length - 1; i++) {
-        if (parts[i].length >= 6) return { top: parts[0], id: parts[i], rest: parts.slice(i + 1).join('/') };
+        if (parts[i].length >= 6) return { top: parts[0], id: parts[i], dir: parts.slice(0, i + 1).join('/'), rest: parts.slice(i + 1).join('/') };
         if (parts[i].length !== 1) return null;
     }
     return null;
@@ -36,6 +36,7 @@ export function parseItemPath(path) {
 /** files: [{ filename, status, previous_filename? }] */
 export function classify(files, { maxIds = MAX_IDS } = {}) {
     const ids = new Set();
+    const dirs = {};
     const reasons = [];
     const why = (r) => { if (!reasons.includes(r)) reasons.push(r); };
     for (const f of files) {
@@ -50,6 +51,7 @@ export function classify(files, { maxIds = MAX_IDS } = {}) {
             const it = parseItemPath(p);
             if (!it) { why(`不认识的路径：${p}`); continue; }
             ids.add(it.id);
+            dirs[it.id] = it.dir;
             const base = it.rest.split('/').pop();
             if (base === 'manifest.json') why(`manifest.json 变：${it.id}`);
             else if ((f.status === 'added' || f.status === 'removed') && base === 'index.json') why(`新增／删除 index.json（书或版本集合变）：${it.id}/${it.rest}`);
@@ -58,9 +60,9 @@ export function classify(files, { maxIds = MAX_IDS } = {}) {
     }
     if (ids.size > maxIds) why(`变动的书 ${ids.size} 本，超过 ${maxIds}`);
     const sorted = [...ids].sort();
-    if (reasons.length) return { mode: 'full', ids: sorted, reasons, files: files.length };
-    if (!sorted.length) return { mode: 'none', ids: [], reasons: ['没有影响数据包的文件变动'], files: files.length };
-    return { mode: 'fast', ids: sorted, reasons: [], files: files.length };
+    if (reasons.length) return { mode: 'full', ids: sorted, dirs, reasons, files: files.length };
+    if (!sorted.length) return { mode: 'none', ids: [], dirs: {}, reasons: ['没有影响数据包的文件变动'], files: files.length };
+    return { mode: 'fast', ids: sorted, dirs, reasons: [], files: files.length };
 }
 
 function compareFiles(repo, base, head) {
@@ -88,7 +90,7 @@ function main() {
         if (!/^[0-9a-f]{40}$/.test(base) || !/^[0-9a-f]{40}$/.test(head)) throw new Error(`base／head 不是完整 commit：'${base.slice(0, 12)}'／'${head.slice(0, 12)}'`);
         res = classify(compareFiles(repo, base, head));
     } catch (e) {
-        res = { mode: 'full', ids: [], reasons: [`取不到比对：${e.message}`], files: 0 };
+        res = { mode: 'full', ids: [], dirs: {}, reasons: [`取不到比对：${e.message}`], files: 0 };
     }
     console.log(JSON.stringify(res));
     const sum = arg('summary');
