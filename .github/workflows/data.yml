@@ -322,7 +322,7 @@ jobs:
       # 发布闸：后面所有会写 COS 的步骤都只看这一步的输出。逻辑从上到下，第一条命中的生效：
       #   ① prod_ref／text_ref 不是 main 且没勾 allow_ref_override → 不放行（任何目标，演练也一样）：
       #      带密钥的上传只跑 main 上的代码；联调分支只做检查
-      #   ② target=staging（手动演练）           → 放行，写 staging/ 前缀，不碰正式前缀，不看开关
+      #   ② target=staging（手动演练）           → 不放行，只做检查（12-08 用户定：staging 不许大规模读写）
       #   ③ only_sitemaps（手动）                 → 放行，只写 sitemaps/ 新目录，不看开关
       #   ④ 其余（正式前缀，prod_ref／text_ref 是 main） → 放行，上传到正式前缀（此时 deploy.yml 不再写数据，本流程是唯一写者）
       #   ⑤ 其它                                  → 只做检查，不上传（deploy.yml 仍是正式前缀的写者；定时跑也走这一条）
@@ -353,7 +353,9 @@ jobs:
           if [ "$refs_main" != true ] && [ "$ALLOW_OVERRIDE" != true ]; then
             why="prod_ref／text_ref 不是 main（${PROD_REF}／${TEXT_REF}）：带密钥的上传只跑 main 上的代码，只做检查（确需用别的 ref 请勾 allow_ref_override）"
           elif [ "$TARGET" = staging ]; then
-            publish=true; why="演练：写 staging/ 前缀，不碰正式前缀"
+            # 2026-12-08 用户定：staging 以后不许大规模读写（一次演练整份写 120 万个对象、11 GB）。测试站早已读正式前缀的数据，
+            # 演练只做检查、不上传；要验上传路径就看正式前缀的定时 run。
+            why="演练：staging 不许大规模读写（12-08 用户定），只做检查、不上传"
           elif [ "$sitemaps_only" = true ]; then
             publish=true; why="only_sitemaps：只往正式前缀的 sitemaps/ 新目录写"
           elif [ "$SPLIT_VAR" = true ]; then
@@ -932,9 +934,11 @@ jobs:
   # 它读的是 bundle-data.mjs 打出来的整个 items/，所以要在这里按 package 用的同一对 commit 重新克隆＋build_derived＋打包
   # （缓存命中约 +3～4 分钟，与 refresh／verify-live 并行）。只在「线上 h1 文本指针记的 book-text commit ≠ 这次的」时才做；
   # 演练勾了 force_sync（只 staging 生效）则一定做。写的前缀与 package 一致（演练＝staging/）。
+  # 2026-12-08 用户定：h1 文本生产没有读者，停写并删掉 COS 上的 h1/text*（约 10 GB）。仓库变量 H1_TEXT_ENABLED=true 才重新开
+  # （开前要等 NEXT_PUBLIC_DATA_LAYOUT=hashed 真要上线；第一次会整份重传约 3.7 GB）。
   h1-text:
     needs: package
-    if: ${{ !cancelled() && needs.package.outputs.data_published == 'true' && needs.package.outputs.sitemaps_only != 'true' }}
+    if: ${{ !cancelled() && vars.H1_TEXT_ENABLED == 'true' && needs.package.outputs.data_published == 'true' && needs.package.outputs.sitemaps_only != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     # 任务级 continue-on-error：红了不让整个 run 变红（它是不拦的附属任务）；失败会写 ::warning:: 和摘要

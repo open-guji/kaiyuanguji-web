@@ -209,17 +209,18 @@ class DataWorkflowCheckOnly(unittest.TestCase):
         self.assertEqual(g(split='true', prod='schema-v2')['publish'], 'false')           # 联调分支不上正式前缀
         self.assertEqual(g(split='true', text='x', override='true')['publish'], 'true')   # 回滚重发
         self.assertEqual(g(prod='x', override='true')['publish'], 'false')                # 没开关也不是 only_sitemaps：不放行
-        o = g(target='staging'); self.assertEqual((o['publish'], o['prefix']), ('true', 'staging'))
+        # 12-08 用户定：staging 不许大规模读写——演练一律只检查、不上传
+        o = g(target='staging'); self.assertEqual((o['publish'], o['prefix']), ('false', 'staging'))
         o = g(target='staging', prod='schema-v2'); self.assertEqual((o['publish'], o['prefix']), ('false', 'staging'))   # 非 main 的 ref 连 staging 也不发布
-        o = g(target='staging', prod='schema-v2', override='true'); self.assertEqual((o['publish'], o['prefix']), ('true', 'staging'))
+        o = g(target='staging', prod='schema-v2', override='true'); self.assertEqual((o['publish'], o['prefix']), ('false', 'staging'))
         o = g(only='true'); self.assertEqual((o['publish'], o['sitemaps_only'], o['prefix']), ('true', 'true', ''))
         self.assertEqual(g(only='true', prod='x')['publish'], 'false')
-        o = g(target='staging', only='true'); self.assertEqual((o['publish'], o['sitemaps_only'], o['prefix']), ('true', 'true', 'staging'))
+        o = g(target='staging', only='true'); self.assertEqual((o['publish'], o['sitemaps_only'], o['prefix']), ('false', 'true', 'staging'))
 
     def test_gate_dev_preview(self):
         g = self._run_gate
-        # flow=text（pinned=prod）＋staging＋book-text 取 dev：不勾 override 也放行，只写 staging/
-        o = g(target='staging', prod='abc123', text='dev', pinned='prod'); self.assertEqual((o['publish'], o['prefix']), ('true', 'staging'))
+        # flow=text（pinned=prod）＋staging＋book-text 取 dev：12-08 起 staging 不上传，dev 预览也只检查
+        o = g(target='staging', prod='abc123', text='dev', pinned='prod'); self.assertEqual((o['publish'], o['prefix']), ('false', 'staging'))
         # 其余组合仍不放行：正式前缀、flow 不是 text、别的分支名
         self.assertEqual(g(target='production', split='true', prod='abc123', text='dev', pinned='prod')['publish'], 'false')
         self.assertEqual(g(target='staging', text='dev', pinned='')['publish'], 'false')
@@ -237,7 +238,7 @@ class DataWorkflowCheckOnly(unittest.TestCase):
                 self.assertEqual(o['prefix'], 'staging', case)
                 if o['publish'] == 'true' and (prod != 'main' or text != 'main'):
                     self.assertEqual(override, 'true', case)
-                self.assertEqual(o['publish'], 'true' if (prod == 'main' and text == 'main') or override == 'true' else 'false', case)
+                self.assertEqual(o['publish'], 'false', case)   # 12-08：staging 一律不上传
                 continue
             self.assertEqual(o['prefix'], '', case)
             if o['publish'] == 'true':
@@ -314,6 +315,7 @@ class DataWorkflowCheckOnly(unittest.TestCase):
         cond = job['if']
         self.assertIn("needs.package.outputs.data_published == 'true'", cond)
         self.assertIn("needs.package.outputs.sitemaps_only != 'true'", cond)
+        self.assertIn("vars.H1_TEXT_ENABLED == 'true'", cond)   # 12-08 起缺省停写
         self.assertTrue(job.get('continue-on-error'))
         # 不进告警：生产没有 h1 文本读者，失败只警告
         alert_needs = self.wf['jobs']['alert-data']['needs']
@@ -691,7 +693,7 @@ esac
         self.assertEqual(g('a' * 40, 'main', 'text'), 'false')     # 钉的是 text，prod 不是 main：不放行
         self.assertEqual(g('a' * 40, 'y', 'prod'), 'false')        # 另一边也不是 main：不放行
         self.assertEqual(g('a' * 40, 'main', 'none'), 'false')
-        self.assertEqual(g('a' * 40, 'main', 'prod', 'staging'), 'true')
+        self.assertEqual(g('a' * 40, 'main', 'prod', 'staging'), 'false')   # 12-08：staging 一律不上传
 
     def test_triggers_schedule_and_manual(self):
         on = self.wf.get('on', self.wf.get(True))

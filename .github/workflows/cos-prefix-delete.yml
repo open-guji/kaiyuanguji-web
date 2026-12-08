@@ -1,21 +1,22 @@
 name: COS 整前缀清理（白名单，默认 dry-run）
 
-# 默认 dry-run：只统计白名单前缀（ops/cos_prefix_delete.py 的 ALLOWED，目前只有 staging/）的对象数与 GB。
-# 真删要勾 delete 且 confirm 填 DELETE-STAGING；删之前必须有用户本人点头，并经 Deploy 确认近期没有演练。
+# 默认 dry-run：只统计白名单前缀（ops/cos_prefix_delete.py 的 ALLOWED：staging/、h1/text）的对象数与 GB。
+# 真删要勾 delete 且 confirm 填对（staging/ 填 DELETE-STAGING，h1/text 填 DELETE-H1-TEXT）；删之前必须有用户本人点头。
+# h1/text：2026-12-08 用户定停写并删（生产没有读者）；删前先确认 data.yml 的 h1-text 任务已关（H1_TEXT_ENABLED 未设）。
 on:
   workflow_dispatch:
     inputs:
       prefix:
         description: '前缀（白名单内）'
         type: choice
-        options: [staging/]
+        options: [staging/, h1/text]
         default: 'staging/'
       delete:
         description: '真删（默认只统计）'
         type: boolean
         default: false
       confirm:
-        description: '真删时填 DELETE-STAGING'
+        description: '真删时填 DELETE-STAGING（staging/）或 DELETE-H1-TEXT（h1/text）'
         type: string
         default: ''
 
@@ -31,7 +32,12 @@ jobs:
       - name: Guard
         if: ${{ inputs.delete }}
         run: |
-          [ "${{ inputs.confirm }}" = "DELETE-STAGING" ] || { echo "❌ confirm 不对，不删"; exit 1; }
+          case "${{ inputs.prefix }}" in
+            staging/) want=DELETE-STAGING ;;
+            h1/text) want=DELETE-H1-TEXT ;;
+            *) echo "❌ 前缀不在白名单"; exit 1 ;;
+          esac
+          [ "${{ inputs.confirm }}" = "$want" ] || { echo "❌ confirm 不对（应填 $want），不删"; exit 1; }
       - name: List (and delete if asked)
         env:
           COS_SECRET_ID: ${{ secrets.COS_SECRET_ID }}
