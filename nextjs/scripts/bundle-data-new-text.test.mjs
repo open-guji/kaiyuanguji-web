@@ -165,6 +165,28 @@ try {
     let log = '';
     test('bundle-data.mjs 能跑完（含构建期核对）', () => { log = run('bundle-data.mjs', e); });
 
+    test('增量快路径 bundle-items-fast.mjs：对全部条目重做，items/ 与全量产物逐字节相同（含整本 internal、没有目录的条目）', () => {
+        const dirs = [];
+        const find = (d, rel) => { for (const x of readdirSync(d, { withFileTypes: true })) { if (!x.isDirectory()) continue; const r = rel ? `${rel}/${x.name}` : x.name; if (Object.values(IDS).includes(x.name)) dirs.push({ id: x.name, dir: r }); else find(join(d, x.name), r); } };
+        find(text, '');
+        assert.ok(dirs.length >= 4, `夹具里找到的条目目录太少：${dirs.length}`);
+        dirs.push({ id: 'zzzzzzzzzzz', dir: 'Book/z/zzzzzzzzzzz' }); // book-text 里没有这个目录
+        const fastRoot = join(tmp, 'kyg-fast');
+        const listFile = join(tmp, 'fast-list.json');
+        writeFileSync(listFile, JSON.stringify(dirs));
+        const out = execFileSync('node', [join(NEXTJS_DIR, 'scripts', 'bundle-items-fast.mjs'), listFile], { cwd: NEXTJS_DIR, env: env(fastRoot, draft, text), encoding: 'utf-8' });
+        const res = JSON.parse(out.trim().split('\n').pop());
+        assert.ok(res.absent.includes('zzzzzzzzzzz'));
+        assert.ok(res.absent.includes(IDS.privWork), '整本 internal 的条目不该进产物');
+        const full = join(data, 'items');
+        const fast = join(fastRoot, 'data', 'items');
+        const fullFiles = walkFiles(full).sort();
+        const fastFiles = walkFiles(fast).sort();
+        assert.deepEqual(fastFiles, fullFiles);
+        for (const f of fullFiles) assert.ok(readFileSync(join(full, f)).equals(readFileSync(join(fast, f))), `${f} 与全量不一致`);
+        assert.ok(fullFiles.length > 5);
+    });
+
     test('演示数据 decision 不进公开产物：没有 decision 目录，产物里任何文件都搜不到演示标记', () => {
         assert.ok(!existsSync(join(data, 'decision')));
         const hits = walkFiles(outRoot).filter((f) => rd(join(outRoot, f)).includes(DECISION_MARKER));
