@@ -6,8 +6,8 @@ import { classify, parseItemPath } from '../text-changed-items.mjs';
 const mod = (filename, status = 'modified') => ({ filename, status });
 
 test('parseItemPath：分片目录是单字符，id 是第一个长度≥6 的段', () => {
-    assert.deepEqual(parseItemPath('Book/s/z/v/988g89tszv/default/01.char.json'), { top: 'Book', id: '988g89tszv', rest: 'default/01.char.json' });
-    assert.deepEqual(parseItemPath('Book/v/k/0/995ejelvk0/manifest.json'), { top: 'Book', id: '995ejelvk0', rest: 'manifest.json' });
+    assert.deepEqual(parseItemPath('Book/s/z/v/988g89tszv/default/01.char.json'), { top: 'Book', id: '988g89tszv', dir: 'Book/s/z/v/988g89tszv', rest: 'default/01.char.json' });
+    assert.deepEqual(parseItemPath('Book/v/k/0/995ejelvk0/manifest.json'), { top: 'Book', id: '995ejelvk0', dir: 'Book/v/k/0/995ejelvk0', rest: 'manifest.json' });
     assert.equal(parseItemPath('scripts/cell_uid.py'), null);
     assert.equal(parseItemPath('Book/readme.md'), null);
 });
@@ -16,6 +16,7 @@ test('只改章节文本：fast，集合是涉及的书', () => {
     const r = classify([mod('Book/s/z/v/988g89tszv/default/01.char.json'), mod('Book/s/z/v/988g89tszv/default/01.cord.json'), mod('Book/v/k/0/995ejelvk0/default/001.punct.json')]);
     assert.equal(r.mode, 'fast');
     assert.deepEqual(r.ids, ['988g89tszv', '995ejelvk0']);
+    assert.deepEqual(r.dirs, { '988g89tszv': 'Book/s/z/v/988g89tszv', '995ejelvk0': 'Book/v/k/0/995ejelvk0' });
 });
 
 test('scripts／docs／.claude 不进数据包：忽略；只有它们时 none', () => {
