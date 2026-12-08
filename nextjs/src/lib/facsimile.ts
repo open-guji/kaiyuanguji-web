@@ -9,7 +9,8 @@
  * manifest 的 canvas 里对位取阅读档／原图档。格位 key 的「页」、cord 的 `page`、canvas 的 seq 是同一个数（扫描顺序号，从 1 起）；
  * 合扫拆页已拆成独立页，卷三 105–108 页各对应 0105a–d。第 1 页是书脊签，对读数据从第 3 页起。
  *
- * 海外读者（`preferCommons()`）：canvas 带 `bim:commons` 的页改读 Commons 缩略图并在浏览器里摆正（commons-warp.ts），失败退回本站图。
+ * 图源（用户 12-08 定）：默认读 Commons——canvas 带 `bim:commons` 的页读 Commons 缩略图并在浏览器里摆正（commons-warp.ts）；
+ * `preferCommons()` 探测 Commons 连不上（或读者选了本站图）才读 COS 整页（`bim:cos`）／本站图。Commons 单页取不到退回 COS 整页，再退本站图。
  * TODO（本卡不做）：本站图挂了换 IA 的前端回退链（canvas body Choice 的后几项）。
  */
 import type { ReaderPageImage } from 'book-index-ui';
@@ -93,6 +94,11 @@ function extentWithWholePage(ext: PageExtent | undefined, whole: { url: string; 
     } as PageExtent;
 }
 
+function commonsAlt(cm: unknown): string {
+    const a = (cm as { attribution?: unknown } | null)?.attribution;
+    return typeof a === 'string' && a ? a : 'Wikimedia Commons';
+}
+
 /** manifest 的 canvas 列表 → 阅读器的书影页。取不到页序的 canvas 跳过 */
 export function canvasesToImages(canvases: IiifCanvas[], opts: { commons?: boolean } = {}): ReaderPageImage[] {
     const out: ReaderPageImage[] = [];
@@ -104,17 +110,20 @@ export function canvasesToImages(canvases: IiifCanvas[], opts: { commons?: boole
         const leaf = parseInt(m[1], 10);
         // 海外读者：有 Commons 摆正矩阵的页改读 Commons 3840 档（半页约 1615 像素宽），地址带摆正参数，出错退回本站图
         const cm = opts.commons && validCommons(c['bim:commons']) ? c['bim:commons'] : null;
-        const commonsUrl = cm ? commonsImageUrl(cm, c.width, c.height, hiresUrlOf(first.id, c.width)) : null;
-        // 国内读者（或没有 Commons 矩阵的页）：有 bim:cos 的读 COS 单版整页，走同一条摆正路径
-        const cos = !cm && validCos(c['bim:cos']) ? c['bim:cos'] : null;
+        // Commons 连不上（或没有 Commons 矩阵的页）：有 bim:cos 的读 COS 单版整页，走同一条摆正路径
+        const cosRaw = validCos(c['bim:cos']) ? c['bim:cos'] : null;
+        const cosUrl = cosRaw ? commonsImageUrl(cosRaw, c.width, c.height, hiresUrlOf(first.id, c.width)) : null;
+        // Commons 这一页取不到（冷门页 429、超时）先退 COS 整页（同样摆正），没有 COS 整页再退本站图
+        const commonsUrl = cm ? commonsImageUrl(cm, c.width, c.height, cosUrl ?? hiresUrlOf(first.id, c.width)) : null;
+        const cos = !cm ? cosRaw : null;
         const whole = cm ?? cos;
-        const warpedUrl = commonsUrl ?? (cos ? commonsImageUrl(cos, c.width, c.height, hiresUrlOf(first.id, c.width)) : null);
+        const warpedUrl = commonsUrl ?? (cos ? cosUrl : null);
         const rawExt = pageExtentOf(c['bim:page']);
         ext = whole ? extentWithWholePage(rawExt, whole, c.width, c.height) : rawExt;
         out.push({
             url: warpedUrl ?? first.id,
             hiresUrl: warpedUrl ?? hiresUrlOf(first.id, c.width),
-            ...(commonsUrl ? { alt: '景印文淵閣四庫全書，Wikimedia Commons' } : {}),
+            ...(commonsUrl ? { alt: commonsAlt(cm) } : {}),
             width: c.width,
             height: c.height,
             ...(ext ? ({ extent: ext } as object) : {}),
@@ -141,11 +150,9 @@ function loadFacsimileExact(bookId: string, vol: string): Promise<ReaderPageImag
     const url = `${FACSIMILE_BASE}/${bookId}/${vol}/manifest.json`;
     let p = cache.get(url);
     if (!p) {
-        const commons = preferCommons();
-        registerCommonsWarp();   // 国内的 COS 单版整页也走同一条摆正路径
-        p = fetch(url)
-            .then(r => (r.ok ? r.json() : null))
-            .then(m => (m && Array.isArray(m.items) ? canvasesToImages(m.items, { commons }) : null))
+        registerCommonsWarp();   // COS 单版整页也走同一条摆正路径
+        p = Promise.all([fetch(url).then(r => (r.ok ? r.json() : null)), preferCommons()])
+            .then(([m, commons]) => (m && Array.isArray(m.items) ? canvasesToImages(m.items, { commons }) : null))
             .catch(() => null);
         cache.set(url, p);
         p.then(v => { if (!v) cache.delete(url); });

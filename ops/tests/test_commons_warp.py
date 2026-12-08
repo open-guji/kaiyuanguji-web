@@ -61,5 +61,52 @@ class CommonsWarp(unittest.TestCase):
         self.assertIsNone(cw.canvas_commons({'sources': [SRC]}, {**RIGHT, 'w': 1700}))     # 宽高对不上：不是这套版框
 
 
+QTW_SRC = {'key': 's1', 'kind': 'commons', 'commons_title': 'File:CADAL01022799 欽定全唐文 序表 職名 凡例.djvu', 'commons_url': ''}
+QTW_PAGE = {'seq': '0002', 'page': 1, 'sha256': 'c8', 'w': 4296, 'h': 6065, 'src': 's1:CADAL01022799_0002.tif', 'ops': []}
+
+
+class Generic(unittest.TestCase):
+    """全唐文 001 第 0002 页：A20 12-08 实测 Commons page2-3840px 与本站页图墨迹 IoU 0.94–0.98。"""
+    def test_file_url_from_title_md5(self):
+        self.assertEqual(cw.commons_file_url(QTW_SRC),
+                         'https://upload.wikimedia.org/wikipedia/commons/2/24/CADAL01022799_%E6%AC%BD%E5%AE%9A%E5%85%A8%E5%94%90%E6%96%87_%E5%BA%8F%E8%A1%A8_%E8%81%B7%E5%90%8D_%E5%87%A1%E4%BE%8B.djvu')
+        self.assertEqual(cw.commons_file_url({**QTW_SRC, 'commons_url': SRC['commons_url']}), SRC['commons_url'])
+
+    def test_page_no(self):
+        self.assertEqual(cw.source_page_no(QTW_PAGE), 2)
+        self.assertEqual(cw.source_page_no({'src': 's1:v1_0012.tif'}), 12)
+        self.assertEqual(cw.source_page_no({'src': 's1:vol01_0002.jp2'}), 2)
+        self.assertIsNone(cw.source_page_no({'src': 's1'}))
+        self.assertEqual(cw.source_page_no({'src': 's1', 'djvu_page': 7}), 7)
+
+    def test_single_page_scale(self):
+        c = cw.canvas_commons_generic({'sources': [QTW_SRC], 'rev': 1}, QTW_PAGE)
+        self.assertTrue(c['url'].endswith('/page2-3840px-CADAL01022799_%E6%AC%BD%E5%AE%9A%E5%85%A8%E5%94%90%E6%96%87_%E5%BA%8F%E8%A1%A8_%E8%81%B7%E5%90%8D_%E5%87%A1%E4%BE%8B.djvu.jpg'))
+        self.assertEqual((c['width'], c['height']), (3840, 5421))
+        self.assertAlmostEqual(c['matrix'][0], 4296 / 3840)
+        self.assertEqual(c['matrix'][2], 0.0)
+
+    def test_crop_from_sidecar(self):
+        entry = {'src': {'id': 's1:0243_0006.tif', 'w': 4296, 'h': 6065}, 'H': [[1, 0, 2220], [0, 1, 3084], [0, 0, 1]]}
+        page = {'seq': '0006c', 'w': 1764, 'h': 2616, 'src': 's1:0243_0006.tif', 'ops': [{'crop': [2220, 3084, 1764, 2616]}]}
+        c = cw.canvas_commons_generic({'sources': [{**QTW_SRC, 'commons_url': SRC['commons_url']}]}, page, entry)
+        x, y = apply(c['matrix'], 2220 * 3840 / 4296, 3084 * 3840 / 4296)
+        self.assertAlmostEqual(x, 0, delta=1e-6)
+        self.assertAlmostEqual(y, 0, delta=1e-6)
+        self.assertIn('/page6-3840px-', c['url'])
+
+    def test_small_source_uses_1920(self):
+        c = cw.canvas_commons_generic({'sources': [QTW_SRC]}, {**QTW_PAGE, 'w': 1900, 'h': 2900})
+        self.assertIn('-1920px-', c['url'])
+
+    def test_skips(self):
+        t = {'sources': [QTW_SRC]}
+        self.assertIsNone(cw.canvas_commons_generic(t, {**QTW_PAGE, 'ops': [{'crop': [1, 1, 5, 5]}]}))   # 裁过、没旁车
+        self.assertIsNone(cw.canvas_commons_generic({'sources': [{**QTW_SRC, 'kind': 'file'}]}, QTW_PAGE))
+        self.assertIsNone(cw.canvas_commons_generic(t, {**QTW_PAGE, 'src': 's1'}))
+        warped = {'src': {'id': 'sha256:ab', 'w': 4296, 'h': 6065}, 'H': [[1.01, 0, 3], [0, 1, 0], [0, 0, 1]]}
+        self.assertIsNone(cw.canvas_commons_generic(t, QTW_PAGE, warped))
+
+
 if __name__ == '__main__':
     unittest.main()
