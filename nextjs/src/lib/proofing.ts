@@ -518,15 +518,16 @@ export function quickPick(cell: PendingCell): { group: string; char: string } | 
     return null;
 }
 
-/** 数据域名上的 proof 前缀（proof/index.json 在这里）；联调其他前缀用环境变量改（产物里不得写死 staging 前缀，构建闸会拒） */
-export const PROOF_SPRITE_BASE = process.env.NEXT_PUBLIC_PROOF_SPRITE_BASE || `${DATA_ORIGIN}/proof`;
+/** 数据域名上的 proof 前缀（proof/index.json 在这里）；联调其他前缀用环境变量改（产物里不得写死 staging 前缀，构建闸会拒）。
+ *  环境变量名沿用旧的 NEXT_PUBLIC_PROOF_SPRITE_BASE（部署配置里已有）；单字 sprite 早已不用，单字图一律从整页书影按坐标截（components/proof/CellCrop.tsx） */
+const PROOF_PREFIX = process.env.NEXT_PUBLIC_PROOF_SPRITE_BASE || `${DATA_ORIGIN}/proof`;
 
 // ---- COS 上的待审单（中心库每日发布，ai-team `team/整理/设计/待审单与公众意见走中心库.md`）----
 //   proof/index.json            {books: {<书>: {<章>: {n}}}}   n＝待审格数（静态值；精校页打开时再用现算的剩余格数盖掉）
 //   proof/<书>/<章>.pending.json  与 book-text 的 NNN.pending.json 同格式
 // 发布前（index.json 取不到）一切照旧走 book-text。
 
-export const PROOF_BASE = PROOF_SPRITE_BASE;
+export const PROOF_BASE = PROOF_PREFIX;
 
 export interface ProofIndexEntry { n: number }
 export type ProofIndex = Record<string, Record<string, ProofIndexEntry>>;
@@ -1025,6 +1026,22 @@ async function getChapterFile(deps: ProofingDeps, book: string, key: string, fil
         const raw = await deps.getFile(book, key, f).catch(() => null);
         if (raw) return raw;
     }
+    return null;
+}
+
+/** 只取一册的 cord（格坐标与页序），给不读待审单的页（形近字簇页）按坐标截字用；取不到给 null，不抛 */
+export async function loadCord(deps: Omit<ProofingDeps, 'getCosPending'>, book: string, vol: string): Promise<CordIndex | null> {
+    try {
+        const manifest = await deps.getManifest(book).catch(() => null);
+        for (const versionKey of versionKeys(manifest)) {
+            const index = await deps.getIndex(book, versionKey).catch(() => null);
+            const chapter = pickChapterByStem(index, vol);
+            const file = chapter && typeof chapter.cord_file === 'string' && SAFE_FILE.test(chapter.cord_file) ? chapter.cord_file : null;
+            if (!file) continue;
+            const raw = await getChapterFile(deps as ProofingDeps, book, versionKey, file);
+            if (raw) return parseCord(raw);
+        }
+    } catch { /* 取不到就没有 */ }
     return null;
 }
 

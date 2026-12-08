@@ -1,6 +1,12 @@
 /** @jest-environment jsdom */
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import FamilyClusterClient, { parseClusters, cellRef } from '../FamilyClusterClient';
+jest.mock('book-index-ui', () => ({ createTextApi: () => ({ getManifest: async () => null, getIndex: async () => null }), setImageSourceResolver: jest.fn() }));
+jest.mock('@/lib/transport', () => ({ getTransport: () => ({}) }));
+jest.mock('@/components/common/SourceContext', () => ({ useSource: () => ({ source: 'cos' }) }));
+jest.mock('@/lib/text-file', () => ({ getJson: async () => null }));
+jest.mock('@/lib/facsimile', () => ({ loadFacsimile: async () => null }));
+import FamilyClusterClient, { parseClusters, cellRef, cellCropOf, splitKey } from '../FamilyClusterClient';
+import { parseCord } from '@/lib/proofing';
 
 // 测试数据（非真实簇页）
 const DOC = { cluster_id: 'a1b2c3d4e5f6', book: '995ejelvk0', family: 'kou', clusters: [
@@ -25,6 +31,15 @@ describe('形近字簇批量判', () => {
         await waitFor(() => expect(screen.getByRole('button', { name: '已提交' })).toBeTruthy());
         const post = (global.fetch as jest.Mock).mock.calls.find((c) => c[1]?.method === 'POST')!;
         expect(JSON.parse(post[1].body)).toMatchObject({ kind: 'cluster_vote', book: '995ejelvk0', family: 'kou', cluster_id: 'a1b2c3d4e5f6', cluster: '类01', choice: '𡨥', excluded: ['3#12'] });
+    });
+    it('单字图按 cord 坐标从整页书影截：册取 key 第一段，页序取 cord', () => {
+        expect(splitKey('3:1:2:5')).toEqual({ vol: '3', a: '1:2:5' });
+        const cord = parseCord({ pages: [{ page: 1, canvas: { seq: '0001', width: 1000, height: 1500 }, cells: [{ a: '1:2:5', box: [10, 20, 30, 40] }] }] });
+        const vols = new Map([['3', { cord, hires: new Map([['0001', 'https://data.test/iiif/b/003/0001/full/1000,/0/default.webp']]) }]]);
+        const cc = cellCropOf({ book: 'b', key: '3:1:2:5', u: 11 }, vols)!;
+        expect(cc.src).toContain('/0001/full/1000,/');
+        expect(cc.crop.box).toEqual([10, 20, 30, 40]);
+        expect(cellCropOf({ book: 'b', key: '4:1:2:5', u: 11 }, vols)).toBeNull();   // 没有这一册的书影：不截、不退回预切小图
     });
     it('cluster_id 对不上（旧链接）显示读不到', async () => {
         render(<FamilyClusterClient book="995ejelvk0" family="kou" clusterId="ffffffffffff" />);
