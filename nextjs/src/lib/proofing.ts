@@ -634,12 +634,14 @@ export async function loadLiveCounts(book: string, fetchImpl: typeof fetch = fet
     }
 }
 
-/** 把现算的剩余格数盖到总表上：只改总表里已有的章的 n（总表没列的章不加，没算到的章沿用静态数）。不改入参 */
+/** 把现算的剩余格数盖到总表上：总表里已有的章改 n，没算到的章沿用静态数；总表没列、但现算有待审格（n>0）的章补进去
+ *  （发站后新挂上来的待审格，如复核回来的 recheck，静态总表里没有这一章，不补就在目录和合审里整册看不到）。不改入参 */
 export function applyLiveCounts(index: ProofIndex | null, book: string, counts: Record<string, number> | null): ProofIndex | null {
-    const chaps = index?.[book];
-    if (!index || !chaps || !counts) return index;
+    if (!index || !counts) return index;
+    const chaps = index[book] ?? {};
     const next: Record<string, ProofIndexEntry> = {};
     for (const [vol, e] of Object.entries(chaps)) next[vol] = vol in counts ? { ...e, n: counts[vol] } : e;
+    for (const [vol, n] of Object.entries(counts)) if (!(vol in next) && n > 0) next[vol] = { n };
     return { ...index, [book]: next };
 }
 
