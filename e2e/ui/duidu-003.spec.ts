@@ -9,7 +9,7 @@ import { test, expect, type Page } from '../fixtures/test';
 import { TARGET } from '../fixtures/anchors';
 import { DATA_ORIGIN, LEGACY_DATA_ORIGIN, hostOf } from '../../config/hosts.mjs';
 import { SITE } from '../fixtures/site-profile';
-import { ensureProperNamesFull, requireNewTextData, requireTextFile, requireUiVersion, setReaderSettings } from '../fixtures/preconditions';
+import { ensureProperNamesFull, requireChapterCord, requireNewTextData, requireUiVersion, setReaderSettings } from '../fixtures/preconditions';
 
 const BOOK = '96mid1ogzk';
 const PATH = `${TARGET}/read/${BOOK}/003`;
@@ -78,7 +78,7 @@ test.describe('图文对读（vol03）', () => {
         await requireUiVersion(request, MIN_UI, '图文对读');
         await requireNewTextData(request, BOOK, '图文对读（新结构文本）');
         // 对读与否看数据层上有没有这章的 cord（线上文本在 h1 哈希寻址里，不能读站内 /data/items/...）
-        await requireTextFile(request, BOOK, 'default/003.cord.json', '图文对读（003 的 cord）');
+        await requireChapterCord(request, BOOK, 3, '图文对读（第 3 章的 cord）');
     });
 
     test('点字：书影上出现高亮框，书影页＝该字所在页', async ({ page }) => {
