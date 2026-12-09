@@ -210,23 +210,6 @@ export interface SpanSel {
     count: number;
 }
 
-/**
- * 选中的格位（阅读器按阅读顺序给）→ 首末格位。只认合法格位；同一格位只算一次。
- * 原字取 char.json（chars），不取 DOM 文字。选中里没有合法格位就是 null。
- */
-export function spanOfAnchors(anchors: readonly string[], chars: Map<string, string>): SpanSel | null {
-    const ids: string[] = [];
-    const seen = new Set<string>();
-    for (const id of anchors) {
-        if (!CELL_RE.test(id) || seen.has(id)) continue;
-        seen.add(id);
-        ids.push(id);
-    }
-    if (ids.length === 0) return null;
-    const text = Array.from(ids.map((id) => chars.get(id) ?? '').join('')).slice(0, SPAN_TEXT_MAX).join('');
-    return { start: ids[0], end: ids[ids.length - 1], text, count: ids.length };
-}
-
 export interface SpanFixDraft {
     span: SpanSel;
     sub: SpanSub;

@@ -23,19 +23,6 @@ export const SITE_DESCRIPTION =
 
 // GitHub 仓库地址
 export const GITHUB_ORG = "open-guji";
-export const GITHUB_BASE = "https://raw.githubusercontent.com";
-export const JSDELIVR_FASTLY = "https://fastly.jsdelivr.net/gh";
-export const JSDELIVR_CDN = "https://cdn.jsdelivr.net/gh";
-
-// 海外默认直接访问 GitHub
-export const GITHUB_BOOK_INDEX_DRAFT = `${GITHUB_BASE}/${GITHUB_ORG}/book-index-draft/main/index.json`;
-export const GITHUB_BOOK_INDEX = `${GITHUB_BASE}/${GITHUB_ORG}/book-index/main/index.json`;
-
-// Gitee 仓库地址
-export const GITEE_ORG = "open-guji";
-export const GITEE_BASE = "https://gitee.com";
-export const GITEE_BOOK_INDEX_DRAFT = `${GITEE_BASE}/${GITEE_ORG}/book-index-draft/raw/main/index.json`;
-export const GITEE_BOOK_INDEX = `${GITEE_BASE}/${GITEE_ORG}/book-index/raw/main/index.json`;
 
 // 数据源类型
 // - github: jsdelivr CDN 拉 GitHub 散文件（海外/灾备）
@@ -47,7 +34,6 @@ export type DataSource = 'github' | 'gitee' | 'bundle' | 'cos' | 'local';
 export const DATA_SOURCE: DataSource =
   (process.env.NEXT_PUBLIC_DATA_SOURCE as DataSource) ||
   (isLocalMode ? 'local' : 'github');
-export const SOURCE_COOKIE_NAME = 'og_data_source';
 
 // 路线图模块
 export const ROADMAP_MODULES = [
@@ -170,10 +156,3 @@ export const NAV_ITEMS: NavItem[] = [
   },
   { label: "反馈", href: "/feedback" },
 ];
-
-// 资源类型标签
-export const RESOURCE_TYPE_LABELS: Record<string, string> = {
-  work: "作品",
-  collection: "丛编",
-  book: "书",
-};
