@@ -114,7 +114,14 @@ if (DRY) { for (const p of plans) console.log(`  ${p.id}: +${p.upload.length} -$
 
 // ─── 1. dirty 标记 ───
 const guard = createStateGuard({ ops, pathPrefix: PREFIX, name: 'current', pointerKey: latestKey });
+// 保险丝：整段同步超过 25 分钟说明有请求挂住了（12-09 首次真跑挂了 2 小时、一行日志都没有），直接失败。
+// 此时指针还没翻、只留了 dirty 标记（下一次全量会重建 state），线上数据不受影响。
+const WATCHDOG_MS = Number(process.env.FAST_SYNC_WATCHDOG_MS || 25 * 60 * 1000);
+setTimeout(() => { console.error(`❌ 同步超过 ${Math.round(WATCHDOG_MS / 60000)} 分钟还没完，强制失败（指针未翻）`); process.exit(1); }, WATCHDOG_MS).unref();
+const t0 = Date.now();
+const lap = () => `${Math.round((Date.now() - t0) / 1000)}s`;
 const generation = await guard.begin();
+console.log(`  dirty 标记已写（${lap()}）`);
 
 // ─── 2. 上传／删除 ───
 const jobs = [];
@@ -123,7 +130,12 @@ for (const p of plans) {
     for (const rel of p.upload) jobs.push(async () => { const f = files.get(rel); await ops.uploadOne({ full: f.full }, p.prefix + rel, CACHE, ctOf(rel)); });
     for (const rel of p.remove) jobs.push(() => ops.deleteOne(p.prefix + rel));
 }
-await runPool(jobs, 32);
+let done = 0;
+const total = jobs.length;
+const tick = setInterval(() => console.log(`  上传／删除进度 ${done}/${total}（${lap()}）`), 15000);
+await runPool(jobs.map((j) => async () => { await withTimeout(j, 120000, '上传／删除'); done++; }), 32);
+clearInterval(tick);
+console.log(`  上传／删除完成 ${done}/${total}（${lap()}）`);
 
 // ─── 3. vers 分片 ───
 const { groups, unshardable } = groupByShard(changes);
@@ -151,6 +163,10 @@ console.log(`✓ latest.json 已指向 textCommitId ${NEW_TEXT_COMMIT.slice(0, 1
 // ─── 6. 给刷新阶段的改动集 ───
 const out = process.env.ITEM_CHANGES_OUT || join(resolve(dataDir, '..'), 'item-changes.json');
 writeFileSync(out, JSON.stringify({ oldRoot: null, newRoot: null, added: [], changed: written, removed: absent, fast: true }));
+
+function withTimeout(fn, ms, what) {
+    return Promise.race([fn(), new Promise((_, ng) => setTimeout(() => ng(new Error(`${what}一个请求 ${ms / 1000} 秒没返回`)), ms).unref())]);
+}
 
 async function runPool(fns, n) {
     const q = [...fns];
