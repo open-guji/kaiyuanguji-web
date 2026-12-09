@@ -227,7 +227,10 @@ def main(argv=None):
                         n_commons += 1
         r['stats'].update(page_table=f'r{table["rev"]:03d}', wall_s=round(time.perf_counter() - t0, 1), commons=n_commons)
         with open(os.path.join(out, S.manifest_key(v)), 'w', encoding='utf-8') as f:
-            json.dump(build_manifest(meta, v, r['canvases'], table), f, ensure_ascii=False, separators=(',', ':'))
+            man = build_manifest(meta, v, r['canvases'], table)
+            if a.cos_tier:
+                man = S.cos_main_image(man)   # 主图缺省指 COS 1600 黑白整页（旧本站档 12-08 已删）
+            json.dump(man, f, ensure_ascii=False, separators=(',', ':'))
         report['volumes'][v] = r
         print('  ' + json.dumps(r['stats'], ensure_ascii=False), flush=True)
 
@@ -244,6 +247,8 @@ def main(argv=None):
     report['samples'] = S.sample_sheet(out, report)
     up_keys = None
     if a.upload:
+        if a.cos_tier:
+            report['dropped_old_tiers'] = S.drop_old_tiers(out)   # 主图已指黑白整页：旧 1200／300／原宽档不再上传
         report['upload'] = S.upload_tree(out, force=a.force)
         up_keys = report['upload'].pop('uploaded_keys')
         print('上传：' + json.dumps(report['upload'], ensure_ascii=False), flush=True)

@@ -93,7 +93,7 @@ on:
         type: string
         default: '20'
       cos_tier:
-        description: 'manifest 的 canvas 写 bim:cos（国内读者读单版整页）。必须先跑 bw_tier 把整页图传好，否则国内读者取到 404 图（会退回本站旧图，但旧图要被删）'
+        description: 'manifest 的 canvas 写 bim:cos（国内读者读单版整页），主图也缺省指这张 1600 黑白整页、旧 1200／300／原宽档不再上传。必须先跑 bw_tier 把整页图传好，否则国内读者取到 404 图（会退回本站旧图，但旧图要被删）'
         type: boolean
         default: false
       src_tier:
