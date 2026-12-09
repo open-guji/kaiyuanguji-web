@@ -8,7 +8,7 @@ import { buildParas, diffChapter, paraText, type EditItem, type EditPara, type E
 import { useSiteT } from '@/i18n/use-site-t';
 import type { SiteT } from '@/i18n/translate';
 import type { FeedbackContext } from '@/lib/feedback';
-import { collectEntities, entityFileVersion, VERSION_RE, type CharFixCtx, type CharFixEntity, type SpanSel } from '@/lib/charfix';
+import { canFixChar, collectEntities, entityFileVersion, VERSION_RE, type CharFixCtx, type CharFixEntity, type SpanSel } from '@/lib/charfix';
 import { TEXT_FILE_BASE } from '@/lib/text-file';
 import { collectU } from '@/lib/cell-u';
 
