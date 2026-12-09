@@ -32,9 +32,6 @@
     "react": "^19.2.3",
     "react-dom": "^19.2.3",
     "react-markdown": "^10.1.0",
-    "rehype-raw": "^7.0.0",
-    "rehype-sanitize": "^6.0.0",
-    "remark-frontmatter": "^5.0.0",
     "remark-gfm": "^4.0.1",
     "webtex-cn": "^0.1.4"
   },
@@ -47,7 +44,6 @@
     "@types/node": "^25.0.10",
     "@types/react": "^19.2.9",
     "@types/react-dom": "^19.3.0",
-    "autoprefixer": "^10.4.23",
     "cos-nodejs-sdk-v5": "^2.15.4",
     "cross-env": "^10.1.0",
     "eslint": "^9.39.2",

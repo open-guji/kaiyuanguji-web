@@ -12,7 +12,7 @@ import { SITE } from '../fixtures/site-profile';
 import { ensureProperNamesFull, requireChapterCord, requireNewTextData, requireUiVersion, setReaderSettings } from '../fixtures/preconditions';
 
 const BOOK = '96mid1ogzk';
-const PATH = `${TARGET}/read/${BOOK}/002`;
+const PATH = `${TARGET}/read/${BOOK}/02`;   // 册号两位（12-09 数据改名，旧的 002 会被阅读页改写成 02）
 /** 带书影翻页／缩放（overview#425）的 book-index-ui 版本；bim 实际发版号定了以后核对这里 */
 const MIN_UI = '0.45.0';
 
@@ -20,6 +20,9 @@ const MIN_UI = '0.45.0';
 const warpPage = (page: Page) => page.locator('[data-warp-page]').first();
 
 async function openDuidu(page: Page) {
+    // 12-08 起书影图源改探测 Commons：CI（美国 runner）连得上 Commons 就读 Commons，下面「来自数据域名」的断言会红；
+    // 这里固定读本站图（存的偏好 og_facsimile_src=own）。要测 Commons 路径的用例自己带 ?img=commons
+    await page.addInitScript(() => { try { localStorage.setItem('og_facsimile_src', 'own'); } catch { /* ignore */ } });
     await page.goto(PATH);
     await expect(page.locator('[data-char-id]').first()).toBeVisible({ timeout: 60_000 });
     // 专名线在章节有专名数据时默认开（ui 0.47.2），没按下才点，免得点成关；对读正文的实体标注跟着它走

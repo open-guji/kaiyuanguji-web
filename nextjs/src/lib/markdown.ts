@@ -67,34 +67,3 @@ export function extractTOC(markdown: string): TOCItem[] {
   return toc;
 }
 
-/**
- * 为 Markdown 标题添加 ID 属性（用于锚点跳转）
- */
-export function addHeadingIds(markdown: string): string {
-  return markdown.replace(/^(#{1,6})\s+(.+)$/gm, (match, hashes, text) => {
-    const id = text
-      .toLowerCase()
-      .replace(/[^\u4e00-\u9fa5a-z0-9\s-]/g, '')
-      .replace(/\s+/g, '-')
-      .replace(/-+/g, '-')
-      .replace(/^-|-$/g, '');
-
-    return `${hashes} ${text} {#${id}}`;
-  });
-}
-
-/**
- * 获取所有可用的 Markdown 文件列表
- */
-export function getAvailableMarkdownFiles(): string[] {
-  const contentDir = path.join(process.cwd(), 'public', 'content');
-
-  if (!fs.existsSync(contentDir)) {
-    return [];
-  }
-
-  return fs
-    .readdirSync(contentDir)
-    .filter((file) => file.endsWith('.md'))
-    .map((file) => file.replace(/\.md$/, ''));
-}

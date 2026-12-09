@@ -12,7 +12,7 @@ import { SITE } from '../fixtures/site-profile';
 import { ensureProperNamesFull, requireChapterCord, requireNewTextData, requireUiVersion, setReaderSettings } from '../fixtures/preconditions';
 
 const BOOK = '96mid1ogzk';
-const PATH = `${TARGET}/read/${BOOK}/003`;
+const PATH = `${TARGET}/read/${BOOK}/03`;   // 册号两位（12-09 数据改名，旧的 003 会被阅读页改写成 03）
 /** 带书影翻页／缩放（overview#425）的 book-index-ui 版本；bim 实际发版号定了以后核对这里 */
 const MIN_UI = '0.45.0';
 /**
@@ -33,6 +33,9 @@ const FIX_POS_UI = '0.45.1';
 const warpPage = (page: Page) => page.locator('[data-warp-page]').first();
 
 async function openDuidu(page: Page) {
+    // 12-08 起书影图源改探测 Commons：CI（美国 runner）连得上 Commons 就读 Commons，下面「来自数据域名」的断言会红；
+    // 这里固定读本站图（存的偏好 og_facsimile_src=own）。要测 Commons 路径的用例自己带 ?img=commons
+    await page.addInitScript(() => { try { localStorage.setItem('og_facsimile_src', 'own'); } catch { /* ignore */ } });
     await page.goto(PATH);
     await expect(page.locator('[data-char-id]').first()).toBeVisible({ timeout: 60_000 });
     // 起始页是第一个有字的页（第 3 页）：先等书影区定下来再往下做，不读开头那一瞬的过渡页号

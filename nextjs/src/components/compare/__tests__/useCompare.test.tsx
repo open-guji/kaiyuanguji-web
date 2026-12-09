@@ -1,7 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { useCompare, useCompareTarget } from '../useCompare';
 
-jest.mock('@/lib/compare/variants', () => ({ loadVariantTest: async () => null }));
 
 const cells = Array.from('卷一天地玄黃宇宙').map((c, i) => ({ c, a: `1:1:${i + 1}` }));
 const transport = {

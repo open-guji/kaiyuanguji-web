@@ -97,19 +97,3 @@ export function getSearchBaseUrl(source: DataSource): string | Promise<string> {
     return source === 'cos' ? getCosSearchBaseUrl() : '/data/search';
 }
 
-/** 类型标签 */
-const TYPE_LABELS: Record<IndexType, string> = {
-    work: '作品',
-    collection: '丛编',
-    book: '书',
-    entity: '人物',
-};
-
-export function getTypeLabel(type: IndexType): string {
-    return TYPE_LABELS[type] || '';
-}
-
-/** 状态标签 */
-export function getStatusLabel(isDraft?: boolean): string {
-    return isDraft ? '草稿' : '正式';
-}
