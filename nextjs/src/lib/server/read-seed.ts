@@ -47,13 +47,28 @@ export function parseReadSeed(raw: unknown, id: string): ReadSeed | null {
 
 export type GetJsonFn = <T>(relPath: string) => Promise<T | null>;
 
-/** 取 seed：失败（网络错、404、不合格）一律返回 null，不抛 */
+// 没生成 read-seed 的书每次渲染都去取只会 404（12-08 数据区 404 第一名 96mid1ogzk 一天 3755 次）：进程内记住取不到，MISS_TTL 内不再取。
+const SEED_MISS_TTL_MS = 10 * 60_000;
+const seedMiss = new Map<string, number>();
+/** 测试用 */
+export function resetReadSeedMiss(): void { seedMiss.clear(); }
+
+/** 取 seed：失败（网络错、404、不合格）一律返回 null，不抛；取不到的记 10 分钟不再取 */
 export async function loadReadSeed(id: string, get: GetJsonFn): Promise<ReadSeed | null> {
+    const missAt = seedMiss.get(id);
+    if (missAt !== undefined && Date.now() - missAt < SEED_MISS_TTL_MS) return null;
+    let seed: ReadSeed | null = null;
     try {
-        return parseReadSeed(await get<unknown>(`items/${id}/read-seed.json`), id);
+        seed = parseReadSeed(await get<unknown>(`items/${id}/read-seed.json`), id);
     } catch {
-        return null;
+        seed = null;
     }
+    if (seed) seedMiss.delete(id);
+    else {
+        if (seedMiss.size > 5000) seedMiss.clear();
+        seedMiss.set(id, Date.now());
+    }
+    return seed;
 }
 
 /**
