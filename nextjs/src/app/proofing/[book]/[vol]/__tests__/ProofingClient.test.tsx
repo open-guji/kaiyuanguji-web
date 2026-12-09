@@ -607,8 +607,8 @@ describe('切坏格一类（GUJI-624）', () => {
         render(<ProofingClient book="b1" vol="vol01" />);
         const bar = await screen.findByTestId('class-filter');
         expect(bar.textContent).toContain('全部 3');
-        expect(bar.textContent).toContain('切坏格 2');
-        fireEvent.click(screen.getByRole('button', { name: '切坏格 2' }));
+        expect(bar.textContent).toContain('看整页/切分 2');
+        fireEvent.click(screen.getByRole('button', { name: '看整页/切分 2' }));
         await waitFor(() => expect(screen.getAllByTestId('cell-card')).toHaveLength(2));
         expect(screen.getAllByPlaceholderText('看书影写字')).toHaveLength(2);
         fireEvent.click(screen.getByRole('button', { name: '全部 3' }));
