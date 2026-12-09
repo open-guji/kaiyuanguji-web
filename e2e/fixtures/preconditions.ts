@@ -129,6 +129,12 @@ async function hasTextFile(request: APIRequestContext, id: string, relPath: stri
         const { res: head, why: headWhy } = await get(`${DATA_BASE}/current/items/${id}/${relPath}`, 'head');
         if (head.ok()) return true;
         if (head.status() === 404) return false;
+        // EdgeOne 对「不存在的对象」的 HEAD 回 403（GET 才回 404；12-09 实测 002.cord.json）：403 再用 GET 复核，GET 是 404 才算没有
+        if (head.status() === 403) {
+            const { res: full } = await get(`${DATA_BASE}/current/items/${id}/${relPath}`);
+            if (full.ok()) return true;
+            if (full.status() === 404) return false;
+        }
         throw new Error(`current/items/${id}/${relPath} 取不到：${headWhy}`);
     }
     if (!ptr.ok()) throw new Error(`h1/text-manifest-root.json 取不到：${ptrWhy}`);
