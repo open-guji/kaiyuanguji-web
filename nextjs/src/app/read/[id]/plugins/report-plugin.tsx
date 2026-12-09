@@ -8,7 +8,7 @@ import { buildParas, diffChapter, paraText, type EditItem, type EditPara, type E
 import { useSiteT } from '@/i18n/use-site-t';
 import type { SiteT } from '@/i18n/translate';
 import type { FeedbackContext } from '@/lib/feedback';
-import { canFixChar, collectEntities, entityFileVersion, spanOfAnchors, VERSION_RE, type CharFixCtx, type CharFixEntity, type SpanSel } from '@/lib/charfix';
+import { collectEntities, entityFileVersion, VERSION_RE, type CharFixCtx, type CharFixEntity, type SpanSel } from '@/lib/charfix';
 import { TEXT_FILE_BASE } from '@/lib/text-file';
 import { collectU } from '@/lib/cell-u';
 
@@ -39,8 +39,6 @@ interface Snap {
     bar: { cell: string; rect: DOMRect } | null;
     /** 「这段有问题」弹窗 */
     spanFix: { ctx: CharFixCtx; span: SpanSel } | null;
-    /** 「复制」已点的那次选区（换选区后恢复） */
-    copied: string | null;
     /**
      * 「编辑正文」：本章的段、打开时滚到第几段。
      * inline＝阅读版面里原地改（阅读器 api.edit，2026-12 起的 book-index-ui）；panel＝盖在上面的横排编辑稿（旧版阅读器的兜底）。
@@ -63,7 +61,7 @@ interface InlineEdit {
 const inlineEditOf = (api: ReaderApi): InlineEdit | undefined => (api as unknown as { edit?: InlineEdit }).edit;
 
 function createStore() {
-    let snap: Snap = { bar: null, spanFix: null, copied: null, edit: null, review: null };
+    let snap: Snap = { bar: null, spanFix: null, edit: null, review: null };
     const subs = new Set<() => void>();
     return {
         get: () => snap,
@@ -114,8 +112,8 @@ function visiblePara(api: ReaderApi, paras: readonly EditPara[]): number {
 }
 
 /**
- * 选字「复制 ｜ 報錯」与点字「改字／專名有誤」，作为阅读器插件：
- *   onChapter 取本章的文本版本与专名层；selectionActions 出浮条按钮；onCell.click 出点字浮条；overlay 放浮条与弹窗。
+ * 点字「改字／專名有誤」与「编辑正文」，作为阅读器插件（选字浮条的「复制｜報錯」2026-12 已删）：
+ *   onChapter 取本章的文本版本与专名层；onCell.click 出点字浮条；overlay 放浮条与弹窗。
  * 不再监听 document 选区、不再用 closest('[data-char-id]')：选了哪些格、点了哪个字都由阅读器接口给。
  */
 export function reportPlugin(o: ReportPluginOpts): ReaderPlugin {
@@ -151,37 +149,6 @@ export function reportPlugin(o: ReportPluginOpts): ReaderPlugin {
                 u: collectU(files.char).byA,
             };
             return st;
-        },
-        selectionActions(sel, api) {
-            const t = o.getT();
-            const key = `${sel.anchors[0]}|${sel.anchors.length}`;
-            const copied = store.get().copied === key;
-            return [
-                {
-                    key: 'copy',
-                    label: copied ? t('feedback.selection.copied') : t('feedback.selection.copy'),
-                    onClick: () => {
-                        // 复制按阅读顺序拼起来的字（经繁简偏好转换，同屏上看到的一致）；不受浮条里 500 字的截断
-                        const all = sel.anchors.length > 0 ? api.convert(api.cells.filter(c => sel.anchors.includes(c.anchor)).map(c => c.char).join('')) : sel.text;
-                        navigator.clipboard?.writeText(all).then(() => { store.patch({ copied: key }); api.refresh(); }, () => { /* 没给剪贴板权限就算了，系统菜单里还能复制 */ });
-                    },
-                },
-                {
-                    key: 'report',
-                    label: t('feedback.selection.report'),
-                    onClick: () => {
-                        const ctx = ctxOf(api);
-                        const span = ctx && canFixChar(ctx) ? spanOfAnchors(sel.anchors, ctx.chars) : null;
-                        if (ctx && span) store.patch({ spanFix: { ctx, span } });
-                        else {
-                            // 走通用反馈时也带上选区首格的格位与 u，整理组好定位
-                            const first = sel.anchors[0];
-                            const u = first ? api.state<ReportChapter>(ID)?.u?.get(first) : undefined;
-                            o.openFeedback({ context: { ...o.getFeedbackContext(), quote: sel.text, ...(first ? { cell: first } : {}), ...(u ? { u } : {}) }, type: 'bug' });
-                        }
-                    },
-                },
-            ];
         },
         // 「编辑正文」：工具条最右的主按钮（2026-12 改版：有底色、窄屏也留在工具条上）
         toolbar: {
