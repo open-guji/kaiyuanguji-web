@@ -449,9 +449,30 @@ function flattenError(parsed) {
   return parsed;
 }
 
-/** 打上游，返回 { status, body(string), headers, cacheable } */
+const SLOW_UPSTREAM_MS = 3000; // 成功但慢于这个数也记一行，便于看变慢趋势
+
+/** 上游失败／慢请求记一行 JSON（console.log → 边缘函数日志）。只记路径、模式、查询长度、状态、耗时、失败类型；不记查询词、令牌、源站地址。 */
+function logUpstream(key, ms, status, kind, up, err) {
+  try {
+    const [path, query] = key.split('|');
+    let mode = null;
+    let qlen = null;
+    try {
+      const p = new URLSearchParams(query);
+      mode = p.get('mode') || (path === '/v1/search' ? 'plain' : null);
+      qlen = (p.get('q') || '').length || null;
+    } catch { /* 日志不能影响请求 */ }
+    const rec = { ts: new Date().toISOString(), path, mode, qlen, status, ms, kind };
+    if (up != null) rec.up = up;
+    if (err) rec.err = String(err).slice(0, 40);
+    (status >= 500 ? console.error : console.log)('fulltext-log ' + JSON.stringify(rec));
+  } catch { /* 日志不能影响请求 */ }
+}
+
+/** 打上游，返回 { status, body(string), headers, cacheable }；失败与慢请求经 logUpstream 留痕（kind：timeout／network／auth／bad_json／upstream_error／slow） */
 async function callUpstream(config, key) {
   const [path, query] = key.split('|');
+  const t0 = Date.now();
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), UPSTREAM_TIMEOUT_MS);
   let res;
@@ -462,6 +483,7 @@ async function callUpstream(config, key) {
     });
   } catch {
     const timedOut = ctrl.signal.aborted;
+    logUpstream(key, Date.now() - t0, timedOut ? 504 : 503, timedOut ? 'timeout' : 'network');
     return { status: timedOut ? 504 : 503, body: JSON.stringify({ error: timedOut ? 'timeout' : 'upstream' }), cacheable: false };
   } finally {
     clearTimeout(timer);
@@ -474,19 +496,31 @@ async function callUpstream(config, key) {
   } catch {
     parsed = undefined;
   }
+  const ms = Date.now() - t0;
   if (res.status === 401 || res.status === 403 || (res.status === 404 && !(path === '/v1/fetch' && parsed && parsed.error && parsed.error.code === 'not_found'))) {
     console.error(`全文搜索上游回 ${res.status}：多半是 FULLTEXT_TOKEN 或 FULLTEXT_ORIGIN 配错`);
+    logUpstream(key, ms, 503, 'auth', res.status);
     return { status: 503, body: JSON.stringify({ error: 'upstream' }), cacheable: false };
   }
   if (res.ok) {
-    if (!parsed || typeof parsed !== 'object') return { status: 503, body: JSON.stringify({ error: 'upstream' }), cacheable: false };
+    if (!parsed || typeof parsed !== 'object') {
+      logUpstream(key, ms, 503, 'bad_json', res.status);
+      return { status: 503, body: JSON.stringify({ error: 'upstream' }), cacheable: false };
+    }
+    if (ms >= SLOW_UPSTREAM_MS) logUpstream(key, ms, 200, 'slow', res.status);
     if (path === '/v1/search') parsed = withTitles(parsed, await loadTitles(config.titlesUrl));
     return { status: 200, body: JSON.stringify(parsed), cacheable: true };
   }
   const retryAfter = res.headers && res.headers.get && res.headers.get('Retry-After');
   const headers = retryAfter && /^\d{1,5}$/.test(retryAfter) ? { 'Retry-After': retryAfter } : {};
-  if (parsed && typeof parsed === 'object') return { status: res.status, body: JSON.stringify(flattenError(parsed)), headers, cacheable: false };
-  return { status: res.status >= 500 ? res.status : 503, body: JSON.stringify({ error: 'upstream' }), headers, cacheable: false };
+  if (parsed && typeof parsed === 'object') {
+    const flat = flattenError(parsed);
+    logUpstream(key, ms, res.status, 'upstream_error', res.status, flat && flat.error);
+    return { status: res.status, body: JSON.stringify(flat), headers, cacheable: false };
+  }
+  const outStatus = res.status >= 500 ? res.status : 503;
+  logUpstream(key, ms, outStatus, 'upstream_error', res.status);
+  return { status: outStatus, body: JSON.stringify({ error: 'upstream' }), headers, cacheable: false };
 }
 
 async function loadFromUpstream(context, config, key) {

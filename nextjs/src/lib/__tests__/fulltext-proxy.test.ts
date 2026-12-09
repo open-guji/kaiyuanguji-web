@@ -381,6 +381,25 @@ describe('上游', () => {
     expect(await body(res)).toEqual({ error: 'timeout' });
   });
 
+  test('上游失败留一行 fulltext-log：类型、状态、耗时、查询长度；不含查询词与源站地址', async () => {
+    const err = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      upstreamImpl = async () => new Response(JSON.stringify({ error: { code: 'timeout', message: 'x' } }), { status: 504 });
+      await search(uq());
+      upstreamImpl = async () => { throw new TypeError(`connect ECONNREFUSED ${ORIGIN}`); };
+      await search(uq());
+      const lines = err.mock.calls.map((c) => String(c[0])).filter((l) => l.startsWith('fulltext-log '));
+      expect(lines).toHaveLength(2);
+      const [a, b] = lines.map((l) => JSON.parse(l.slice('fulltext-log '.length)));
+      expect(a).toMatchObject({ path: '/v1/search', status: 504, kind: 'upstream_error', up: 504, err: 'timeout' });
+      expect(typeof a.ms).toBe('number');
+      expect(b).toMatchObject({ status: 503, kind: 'network' });
+      expect(lines.join('\n')).not.toContain('10.9.8.7');
+    } finally {
+      err.mockRestore();
+    }
+  });
+
   test('上游 200 但不是 JSON → 503 upstream', async () => {
     upstreamImpl = async () => new Response('<html>', { status: 200 });
     const res = await search();
