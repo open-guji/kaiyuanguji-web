@@ -23,6 +23,9 @@ const config: Config = {
         '^opencc-js/t2cn$': '<rootDir>/node_modules/opencc-js/dist/umd/t2cn.js',
         // 异体字归一表（overview#350）：edge-functions/ 在 nextjs 之外，jest 从那里解析不到 nextjs 的 node_modules；
         // 指到同一份构建产物（JSON 与 ESM 两种入口内容相同）
+        // 网站从子入口（core／reader／browse／common）import；测试里统一指到根入口的同一份 cjs，
+        // 这样既有的 jest.mock('book-index-ui', …) 对子入口同样生效。子入口与根入口的导出一致性由包内 tests/unit/entries.test.ts 守住
+        '^book-index-ui/(core|reader|browse|common)$': '<rootDir>/node_modules/book-index-ui/dist/index.cjs',
         '^book-index-ui/variant-chars(\\.json)?$': '<rootDir>/node_modules/book-index-ui/dist/variant-chars.json',
     },
 };

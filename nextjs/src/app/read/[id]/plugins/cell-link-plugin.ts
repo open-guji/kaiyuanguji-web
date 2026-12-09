@@ -1,4 +1,5 @@
-import { loadReaderFiles, type ReaderPlugin } from 'book-index-ui';
+import { loadReaderFiles } from 'book-index-ui/core';
+import { type ReaderPlugin } from 'book-index-ui/reader';
 import { TEXT_FILE_BASE } from '@/lib/text-file';
 import { collectU, parseCellLink, resolveCellLink, type CellLink, type UIndex } from '@/lib/cell-u';
 

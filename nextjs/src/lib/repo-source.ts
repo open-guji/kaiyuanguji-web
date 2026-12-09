@@ -1,4 +1,4 @@
-import type { IndexEntry } from 'book-index-ui';
+import type { IndexEntry } from 'book-index-ui/core';
 
 const REPO_DRAFT = 'https://github.com/open-guji/book-index-draft';
 const REPO_OFFICIAL = 'https://github.com/open-guji/book-index';

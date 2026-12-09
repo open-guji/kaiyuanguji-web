@@ -1,6 +1,6 @@
 'use client';
 
-import { BidUrlProvider, LocaleProvider } from 'book-index-ui';
+import { BidUrlProvider, LocaleProvider } from 'book-index-ui/common';
 import { entryHref } from '@/lib/item-id';
 import { useSiteLocale } from '@/lib/site-locale';
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { useConvert } from 'book-index-ui';
+import { useConvert } from 'book-index-ui/common';
 import LayoutWrapper from '@/components/layout/LayoutWrapper';
 import { useSiteT } from '@/i18n/use-site-t';
 import type { ItemSummary } from '@/lib/server/item-summary';

@@ -13,7 +13,7 @@
  * `preferCommons()` 探测 Commons 连不上（或读者选了本站图）才读 COS 整页（`bim:cos`）／本站图。Commons 单页取不到退回 COS 整页，再退本站图。
  * TODO（本卡不做）：本站图挂了换 IA 的前端回退链（canvas body Choice 的后几项）。
  */
-import type { ReaderPageImage } from 'book-index-ui';
+import type { ReaderPageImage } from 'book-index-ui/reader';
 // 页面范围随 book-index-ui ≥0.66.4 的 ReaderPageImage.extent；这里按结构自带一份类型，旧版本的包也能编译（旧包忽略多出的字段）
 interface PageExtent {
     src: { url?: string; w: number; h: number };

@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
-import { useConvert, type ReaderApi, type ReaderPlugin } from 'book-index-ui';
+import { useConvert } from 'book-index-ui/common';
+import { type ReaderApi, type ReaderPlugin } from 'book-index-ui/reader';
 import ToolMenu, { type ToolMenuItem } from '../ToolMenu';
 import { readerPath } from '@/lib/reader-route';
 import { readTextLabel, readTextTitle, type ReadTextRow } from '@/lib/read-texts';

@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useConvert, type IndexStorage } from 'book-index-ui';
+import { useConvert } from 'book-index-ui/common';
+import { type IndexStorage } from 'book-index-ui/core';
 import { useFeedback, useFeedbackPageContext } from '@/components/feedback/FeedbackProvider';
 import { itemLabel } from '@/lib/feedback';
 import { useSiteT } from '@/i18n/use-site-t';

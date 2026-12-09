@@ -3,9 +3,12 @@
 import { Suspense, useMemo, useState, useCallback, useEffect } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import LayoutWrapper from '@/components/layout/LayoutWrapper';
-import { BidUrlProvider, IndexBrowser, filtersFromParams, filtersToParams, resultTabFromParam, resultTabToParam } from 'book-index-ui';
+import { IndexBrowser, resultTabFromParam, resultTabToParam } from 'book-index-ui/browse';
+import { BidUrlProvider } from 'book-index-ui/common';
+import { filtersFromParams, filtersToParams } from 'book-index-ui/core';
 import BimLocaleProvider from '@/components/common/BimLocaleProvider';
-import type { IndexEntry, ResultTab, SearchFilters } from 'book-index-ui';
+import type { ResultTab } from 'book-index-ui/browse';
+import type { IndexEntry, SearchFilters } from 'book-index-ui/core';
 import { useSource } from '@/components/common/SourceContext';
 import { getTransport, getSearchBaseUrl } from '@/lib/transport';
 import FulltextCrossLink from '@/components/fulltext/FulltextCrossLink';

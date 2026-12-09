@@ -8,7 +8,7 @@
  * （pageHref），普通点击走 onPage。组件把 id 当成不透明字符串，节点 id 用构建脚本的 ASCII 方案。
  */
 import { useRouter } from 'next/navigation';
-import { CatalogPage } from 'book-index-ui';
+import { CatalogPage } from 'book-index-ui/browse';
 import BimLocaleProvider from '@/components/common/BimLocaleProvider';
 import { CATALOG_ALL_ID, CATALOG_PATH, catalogHref, workHref, type CatalogNode, type CatalogWorkCard } from './catalog-route';
 

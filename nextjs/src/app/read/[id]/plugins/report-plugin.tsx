@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
-import { adaptPunctJson, loadReaderFiles, type ReaderApi, type ReaderPlugin } from 'book-index-ui';
+import { adaptPunctJson, loadReaderFiles } from 'book-index-ui/core';
+import { type ReaderApi, type ReaderPlugin } from 'book-index-ui/reader';
 import CharFixEntry from '@/components/CharFixEntry';
 import SpanFixDialog from '@/components/SpanFixDialog';
 import TextEditPanel, { TextEditReview } from '@/components/TextEditPanel';

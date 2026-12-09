@@ -7,14 +7,8 @@ import { getTransport } from '@/lib/transport';
 import { isLocalMode } from '@/lib/constants';
 import { COS_BASE } from '@/lib/cos-storage';
 import { CANONICAL_HOST } from '@/lib/site-hosts';
-import {
-    BookDetailLayout,
-    type ExtraTab,
-    type SourceLinkContext,
-    type ReadLinkContext,
-    type IndexEntry,
-    type IndexDetailData,
-} from 'book-index-ui';
+import { BookDetailLayout, type ExtraTab, type SourceLinkContext, type ReadLinkContext } from 'book-index-ui/browse';
+import { type IndexEntry, type IndexDetailData } from 'book-index-ui/core';
 import { useSource } from '@/components/common/SourceContext';
 import BidLink from './BidLink';
 import BookGaps from './BookGaps';

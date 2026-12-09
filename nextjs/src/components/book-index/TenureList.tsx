@@ -1,6 +1,7 @@
 'use client';
 
-import { useConvert, type IndexDetailData } from 'book-index-ui';
+import { useConvert } from 'book-index-ui/common';
+import { type IndexDetailData } from 'book-index-ui/core';
 import { useSiteT } from '@/i18n/use-site-t';
 import BidLink from './BidLink';
 

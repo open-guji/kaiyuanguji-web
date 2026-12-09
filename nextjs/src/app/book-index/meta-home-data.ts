@@ -7,7 +7,7 @@
  * - github／local：没有构建期产物，返回 null（页面只出检索框与最近浏览）
  * 取不到（404、网络错、格式不对）一律 null：没数据的板块整块隐藏，不报错。
  */
-import type { MetaHomeSections } from 'book-index-ui';
+import type { MetaHomeSections } from 'book-index-ui/browse';
 import type { DataSource } from '@/lib/constants';
 import { COS_BASE, resolveCosVersion } from '@/lib/cos-storage';
 

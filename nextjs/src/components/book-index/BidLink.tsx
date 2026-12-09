@@ -4,7 +4,8 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { getTransport } from '@/lib/transport';
 import { useSource } from '@/components/common/SourceContext';
-import { useConvert, type IndexEntry, type IndexType } from 'book-index-ui';
+import { useConvert } from 'book-index-ui/common';
+import { type IndexEntry, type IndexType } from 'book-index-ui/core';
 import type { DataSource } from '@/lib/constants';
 import { entryHref, parseItemId } from '@/lib/item-id';
 

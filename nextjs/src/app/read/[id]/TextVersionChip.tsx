@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { useConvert } from 'book-index-ui';
+import { useConvert } from 'book-index-ui/common';
 
 export interface TextVersions {
     /** 文本线（章条目 text_version） */

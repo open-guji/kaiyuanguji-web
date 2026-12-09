@@ -1,4 +1,5 @@
-import { useConvert, type ReaderPlugin } from 'book-index-ui';
+import { useConvert } from 'book-index-ui/common';
+import { type ReaderPlugin } from 'book-index-ui/reader';
 import DownloadChip from '../DownloadChip';
 import DownloadPanel from '../DownloadPanel';
 import { availableFormats } from '@/lib/export/download';

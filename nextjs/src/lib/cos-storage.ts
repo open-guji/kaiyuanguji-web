@@ -26,8 +26,8 @@
 
 import { BundleStorage } from 'book-index-ui/storage';
 import type { IndexStorage } from 'book-index-ui/storage';
-import { extractType } from 'book-index-ui';
-import type { IndexEntry } from 'book-index-ui';
+import { extractType } from 'book-index-ui/core';
+import type { IndexEntry } from 'book-index-ui/core';
 import { buildPromotionMap, PROMOTION_SHARD_KEY_LENGTH } from './promotions';
 import { reportError, setRelease } from './error-report';
 import { dataVersionKey, type LatestPointer } from './data-version';

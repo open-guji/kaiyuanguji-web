@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { CellDecoration, ReaderApi, ReaderPlugin } from 'book-index-ui';
+import type { CellDecoration, ReaderApi, ReaderPlugin } from 'book-index-ui/reader';
 import { findHitInCells, parseFtParams, type FtParams } from '@/lib/fulltext/fulltext-locate';
 import { useSiteT } from '@/i18n/use-site-t';
 

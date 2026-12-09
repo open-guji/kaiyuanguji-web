@@ -7,7 +7,7 @@
  * 宽屏放在工具条「下載」的小浮层里（DownloadChip，dense），窄屏放在设置抽屉的「下載」组里（触控目标 ≥44px）。
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useConvert } from 'book-index-ui';
+import { useConvert } from 'book-index-ui/common';
 import {
     availableFormats, buildExport, saveText, FORMAT_LABEL, GLYPH_LABEL,
     type ExportChapter, type ExportFormat, type ExportGlyph,

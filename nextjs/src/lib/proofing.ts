@@ -10,7 +10,7 @@
  * 本模块只读、不抛：缺失、坏 JSON、字段未知都返回空/null，页面照常。
  */
 import { parseReason, reasonSpec, type PendingReason } from './pendingReasons';
-import { adaptCharCord } from 'book-index-ui';
+import { adaptCharCord } from 'book-index-ui/core';
 import { parseProof, type ProofCandidate } from '@/lib/proof';
 import { getAid } from '@/lib/aid';
 import { DATA_ORIGIN } from '@/lib/hosts';

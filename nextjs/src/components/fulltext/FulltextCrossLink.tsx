@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useConvert } from 'book-index-ui';
+import { useConvert } from 'book-index-ui/common';
 import { useSiteT } from '@/i18n/use-site-t';
 import { useFulltextStatus } from './use-fulltext-status';
 import { searchHref } from './FulltextSearch';

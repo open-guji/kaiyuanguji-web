@@ -71,6 +71,10 @@ function bimUiSrcWebpack(config: any) {
     ...config.resolve.alias,
     'book-index-ui$': join(src, 'src', 'index.ts'),
     'book-index-ui/storage$': join(src, 'src', 'storage-entry.ts'),
+    'book-index-ui/core$': join(src, 'src', 'core-entry.ts'),
+    'book-index-ui/reader$': join(src, 'src', 'reader-entry.ts'),
+    'book-index-ui/browse$': join(src, 'src', 'browse-entry.ts'),
+    'book-index-ui/common$': join(src, 'src', 'common-entry.ts'),
     'book-index-ui/variant-supplement$': join(src, 'src', 'i18n', 'variant-supplement.ts'),
     // 样式也走源码：改 tokens.ts 后 `npm run gen:tokens` 即可在本站看到
     'book-index-ui/tokens.css$': join(src, 'src', 'styles', 'tokens.css'),

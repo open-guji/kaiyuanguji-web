@@ -23,9 +23,9 @@
  */
 
 import type { IndexStorage } from 'book-index-ui/storage';
-import type { IndexEntry, IndexType, PageResult, LoadOptions, GroupedSearchResult } from 'book-index-ui';
-import { SNIPPET_MARK_START, SNIPPET_MARK_END, buildMeiliFilter, hasSearchOptions, sortFor } from 'book-index-ui';
-import type { SearchFilters } from 'book-index-ui';
+import type { IndexEntry, IndexType, PageResult, LoadOptions, GroupedSearchResult } from 'book-index-ui/core';
+import { SNIPPET_MARK_START, SNIPPET_MARK_END, buildMeiliFilter, hasSearchOptions, sortFor } from 'book-index-ui/core';
+import type { SearchFilters } from 'book-index-ui/core';
 
 export interface MeiliConfig {
     /** 代理地址（同站 '/api/search'）。给了就走代理，忽略 baseUrl/apiKey */

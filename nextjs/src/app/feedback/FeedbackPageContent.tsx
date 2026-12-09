@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { FeedbackItem } from 'book-index-ui';
+import type { FeedbackItem } from 'book-index-ui/common';
 import { useFeedback } from '@/components/feedback/FeedbackProvider';
 import { useSource } from '@/components/common/SourceContext';
 import { getTransport } from '@/lib/transport';

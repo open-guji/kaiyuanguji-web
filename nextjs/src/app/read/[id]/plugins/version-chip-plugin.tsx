@@ -1,4 +1,4 @@
-import type { ReaderPlugin } from 'book-index-ui';
+import type { ReaderPlugin } from 'book-index-ui/reader';
 import TextVersionChip from '../TextVersionChip';
 import { originalMetaOf } from './chapter-meta';
 
