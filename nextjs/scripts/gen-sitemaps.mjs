@@ -17,7 +17,7 @@
  * 闸：条目数低于 SITEMAP_MIN_URLS（默认 100000）就失败——宁可构建红，不许静默发一个空 sitemap。
  * 另核「收入条数 + 跳过的被并条目 = entry 文件数」，对不上也失败。
  *
- * 环境变量：SITEMAP_SITE（默认 NEXT_PUBLIC_SITE_URL）、SITEMAP_OUT_DIR（默认 nextjs/public）、
+ * 环境变量：SITEMAP_TYPES（逗号分隔，默认 work,collection）、SITEMAP_SITE（默认 NEXT_PUBLIC_SITE_URL）、SITEMAP_OUT_DIR（默认 nextjs/public）、
  *           SITEMAP_PER_SHARD、SITEMAP_MIN_URLS、KYG_DATA_ROOT（同 bundle-data）
  */
 import { readdirSync, readFileSync, writeFileSync, mkdirSync, rmSync, existsSync } from 'node:fs';
@@ -32,14 +32,18 @@ const SITE = (process.env.SITEMAP_SITE || process.env.NEXT_PUBLIC_SITE_URL || SI
 const OUT = process.env.SITEMAP_OUT_DIR || join(__dirname, '..', 'public');
 const PER = Number(process.env.SITEMAP_PER_SHARD || 50000);
 const MIN = Number(process.env.SITEMAP_MIN_URLS || 100000);
-const TYPES = ['work', 'book', 'collection', 'entity'];
+const ALL_TYPES = ['work', 'book', 'collection', 'entity'];
+// 只把这些类型写进 sitemap（12-09 Google 收录：已发现未收录 107 万，空壳页拖累整站，先收缩到作品页＋合集页，
+// 版本页 book、人物等实体页 entity 暂不提交；以后分批放回，改 SITEMAP_TYPES 即可，不用改代码）
+const TYPES = (process.env.SITEMAP_TYPES || 'work,collection').split(',').map((t) => t.trim()).filter(Boolean);
+for (const t of TYPES) if (!ALL_TYPES.includes(t)) { console.error(`❌ SITEMAP_TYPES 里有不认识的类型 ${t}`); process.exit(1); }
 
 const { dataDir } = resolveDataDirs();
 const entryDir = join(dataDir, 'entry');
 const t0 = Date.now();
 
 const byType = Object.fromEntries(TYPES.map((t) => [t, []]));
-const skipped = { merged: 0, bad: 0, otherType: 0 };
+const skipped = { merged: 0, bad: 0, otherType: 0, notListed: 0 };
 let files = 0;
 for (const f of readdirSync(entryDir)) {
     if (!f.endsWith('.json')) continue;
@@ -47,7 +51,8 @@ for (const f of readdirSync(entryDir)) {
     let e;
     try { e = JSON.parse(readFileSync(join(entryDir, f), 'utf-8')); } catch { skipped.bad++; continue; }
     if (e.merged_into) { skipped.merged++; continue; }
-    if (!byType[e.type] || !/^[0-9a-z]{6,20}$/.test(e.id || '')) { skipped.otherType++; continue; }
+    if (!ALL_TYPES.includes(e.type) || !/^[0-9a-z]{6,20}$/.test(e.id || '')) { skipped.otherType++; continue; }
+    if (!byType[e.type]) { skipped.notListed++; continue; }
     byType[e.type].push([e.id, String(e.updated_at || e.revised_at || '').slice(0, 10)]);
 }
 
@@ -100,8 +105,8 @@ const report = {
     shards: shards.length, maxShardBytes: Math.max(0, ...shards.map((s) => s.bytes)), ms: Date.now() - t0,
 };
 console.log(`sitemap：${JSON.stringify(report)}`);
-if (total + skipped.merged !== files) {
-    console.error(`❌ 收入 ${total} ＋ 被并 ${skipped.merged} ≠ entry 文件 ${files}（坏文件 ${skipped.bad}、类型不认识 ${skipped.otherType}）`);
+if (total + skipped.merged + skipped.notListed !== files) {
+    console.error(`❌ 收入 ${total} ＋ 被并 ${skipped.merged} ＋ 暂不列 ${skipped.notListed} ≠ entry 文件 ${files}（坏文件 ${skipped.bad}、类型不认识 ${skipped.otherType}）`);
     process.exit(1);
 }
 if (total < MIN) {
