@@ -81,14 +81,14 @@ def main(argv=None):
     vols = all_vols if a.vols == 'all' else [v for v in all_vols if int(v) in {int(x) for x in a.vols.split(',')}]
     if not vols:
         raise SystemExit(f'❌ pages-books.json 里 {a.book} 没有这些册：{a.vols}')
-    idx = json.loads(S.http_get(f'{S.PUBLIC_BASE}/current/items/{a.book}/default/index.json')[0])
+    idx = json.loads(S.http_get(f'{S.PUBLIC_BASE}/current/items/{a.book}/default/index.json?t={os.getpid()}')[0])
     chapters = {int(c['n']): c for c in idx['chapters']}
     out = os.path.abspath(a.out)
     changed, failed = 0, []
     for v in vols:
         try:
             ch = chapters[int(v)]
-            cord = json.loads(S.http_get(f'{S.PUBLIC_BASE}/current/items/{a.book}/default/{ch["cord_file"]}')[0])
+            cord = json.loads(S.http_get(f'{S.PUBLIC_BASE}/current/items/{a.book}/default/{ch["cord_file"]}?t={os.getpid()}')[0])
             raw = S.http_get(f'{S.public_url(S.manifest_key(v))}?t={os.getpid()}')[0]
             new, st = renumber(json.loads(raw), cord['pages'])
         except (KeyError, ValueError, RuntimeError) as e:

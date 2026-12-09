@@ -1,7 +1,7 @@
 /**
  * @jest-environment jsdom
  *
- * 选字「复制 ｜ 報錯」与点字「改字」（阅读器插件 kyg:report）。
+ * 点字「改字」（阅读器插件 kyg:report）。
  * 阅读器本体不在场：用假的 ReaderApi 直接走插件的钩子（选字动作、点字、浮层）。
  */
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -37,72 +37,9 @@ function setup(st: unknown, fetchImpl?: jest.Mock) {
 }
 
 describe('report 插件：选字浮条', () => {
-    it('出「复制」「报错」两个按钮', () => {
-        const { plugin, api } = setup(null);
-        expect(plugin.selectionActions!(sel(['3:1:4']), api).map(a => a.label)).toEqual(['复制', '报错']);
-    });
-
-    it('「复制」写进剪贴板（按阅读顺序拼起来），然后刷新成「已复制」', async () => {
-        const writeText = jest.fn().mockResolvedValue(undefined);
-        Object.assign(navigator, { clipboard: { writeText } });
-        const { plugin, api, calls } = setup(null);
-        const s = sel(['3:1:5', '3:1:6']);
-        await act(async () => { plugin.selectionActions!(s, api)[0].onClick(); });
-        expect(writeText).toHaveBeenCalledWith('全總');
-        expect(calls.refresh.length).toBe(1);
-        expect(plugin.selectionActions!(s, api)[0].label).toBe('已复制');
-        // 换了选区，恢复成「复制」
-        expect(plugin.selectionActions!(sel(['3:1:4']), api)[0].label).toBe('复制');
-    });
-
-    it('本章不是对读章（没有状态）：「报错」开通用反馈弹窗，带本页上下文与选中的字', () => {
-        const { plugin, api, opened } = setup(null);
-        plugin.selectionActions!(sel(['3:1:4', '3:1:5']), api)[1].onClick();
-        expect(opened).toEqual([{ context: { resourceId: 'w1', label: '四庫總目 · 卷二', quote: '庫全', cell: '3:1:4' }, type: 'bug' }]);
-    });
-
-    it('通用反馈也带选区首格的字格永久编号 u（char v0.6 才有）', () => {
-        const { plugin, api, opened } = setup({ ...state(''), u: new Map([['3:1:4', 77]]) });
-        plugin.selectionActions!(sel(['3:1:4', '3:1:5']), api)[1].onClick();
-        expect(opened).toEqual([{ context: { resourceId: 'w1', label: '四庫總目 · 卷二', quote: '庫全', cell: '3:1:4', u: 77 }, type: 'bug' }]);
-    });
-
-    it('缺文本版本：同样开通用反馈弹窗', () => {
-        const { plugin, api, opened } = setup(state(''));
-        plugin.selectionActions!(sel(['3:1:4']), api)[1].onClick();
-        expect(opened.length).toBe(1);
-    });
-
-    it('对读章：「报错」→「这段有问题」(kind=span)，带首末格位与原字，选类别、填应作后提交', async () => {
-        const fetchImpl = okFetch();
-        const { plugin, api } = setup(state(), fetchImpl);
-        render(<FeedbackProvider>{plugin.overlay!(api)}</FeedbackProvider>);
-        act(() => { plugin.selectionActions!(sel(['3:1:5', '3:1:6']), api)[1].onClick(); });
-        const dialog = screen.getByRole('dialog', { name: '这段有问题' });
-        expect(within(dialog).getByText('第 3 页 1 列 5 格起，共 2 字')).toBeInTheDocument();
-        expect(within(dialog).getByText('选中：「全總」')).toBeInTheDocument();
-        const submit = within(dialog).getByRole('button', { name: '提交' });
-        expect(submit).toBeDisabled();
-        fireEvent.change(within(dialog).getByRole('combobox'), { target: { value: 'missing' } });
-        fireEvent.change(within(dialog).getByPlaceholderText(/应作什么/), { target: { value: '全書總' } });
-        expect(submit).toBeEnabled();
-        await act(async () => { fireEvent.click(submit); });
-        expect(fetchImpl.mock.calls[0][0]).toBe('/api/charfix');
-        expect(JSON.parse(fetchImpl.mock.calls[0][1].body)).toMatchObject({ kind: 'span', book_id: '96mid1ogzk', volume: '002', text_version: '1.0.1', start: '3:1:5', end: '3:1:6', sub: 'missing', old_text: '全總', new_text: '全書總' });
-        await waitFor(() => expect(within(dialog).getByRole('status')).toBeInTheDocument());
-    });
-
-    it('应作与原文相同不收；只填说明可以', () => {
-        const { plugin, api } = setup(state(), okFetch());
-        render(<FeedbackProvider>{plugin.overlay!(api)}</FeedbackProvider>);
-        act(() => { plugin.selectionActions!(sel(['3:1:4']), api)[1].onClick(); });
-        const dialog = screen.getByRole('dialog', { name: '这段有问题' });
-        fireEvent.change(within(dialog).getByPlaceholderText(/应作什么/), { target: { value: '庫' } });
-        expect(within(dialog).getByRole('alert')).toHaveTextContent('与选中的原文相同');
-        expect(within(dialog).getByRole('button', { name: '提交' })).toBeDisabled();
-        fireEvent.change(within(dialog).getByPlaceholderText(/应作什么/), { target: { value: '' } });
-        fireEvent.change(within(dialog).getByPlaceholderText(/哪里不对/), { target: { value: '书影作「库」' } });
-        expect(within(dialog).getByRole('button', { name: '提交' })).toBeEnabled();
+    it('不再出选字浮条按钮（复制、報錯已删）', () => {
+        const { plugin } = setup(null);
+        expect(plugin.selectionActions).toBeUndefined();
     });
 });
 

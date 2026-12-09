@@ -29,7 +29,7 @@
 
 import {
   getCorsHeaders, ALLOWED_ORIGINS, checkAdminAuth, checkMemberCookie, bearerToken, getClientIp, sha256Hex, submitterVoter, writeInboxStrict, readInboxPage,
-  optU, optUPair, U_MAX,
+  optU, optUPair, U_MAX, getLastWriteDiag,
 } from './feedback.js';
 
 export { optU, optUPair, U_MAX };
@@ -297,20 +297,40 @@ export function voteKey(v, voter) {
   return `cr:i:${v.book}:${v.item}:${voter}`;
 }
 
+// 结构化日志（EdgeOne 函数日志里按 `cellreview-log` 搜）：一行 JSON，不含 IP、aid、note 原文
+const SLOW_MS = 2000;
+function logLine(level, o) {
+  try { (level === 'error' ? console.error : console.log)('cellreview-log ' + JSON.stringify(o)); } catch { /* 日志不能影响提交 */ }
+}
+function cellInfo(v) {
+  return v ? { kind: v.kind || 'cellreview', book: v.book, vol: v.vol, a: v.a, u: v.u, item: v.item, ver: v.ver, choice: v.choice } : {};
+}
+
 export async function onRequestPost(context) {
   const headers = getCorsHeaders(context.request);
+  const rid = Math.random().toString(36).slice(2, 10);
+  const t0 = Date.now();
+  let stage = 'parse';
+  let info = {};
   try {
     let body;
     try { body = await context.request.json(); } catch { return json(headers, 400, { success: false, error: '请求体不是合法 JSON' }); }
     const v = body && body.kind === 'cluster_vote' ? validateClusterVote(body) : validateReview(body);
-    if (v.error) return json(headers, v.conflict ? 409 : 400, { success: false, error: v.error, ...(v.conflict ? { conflict: true } : {}) });
+    if (v.error) {
+      logLine('log', { rid, res: v.conflict ? 409 : 400, err: v.error, book: body && body.book, vol: body && body.vol, item: body && body.item, ms: Date.now() - t0 });
+      return json(headers, v.conflict ? 409 : 400, { success: false, error: v.error, ...(v.conflict ? { conflict: true } : {}) });
+    }
+    info = cellInfo(v.value);
+    stage = 'ratelimit';
     const limited = memRateLimit(context.request);
     if (!limited.ok) {
+      logLine('log', { rid, res: 429, ...info, ms: Date.now() - t0 });
       return new Response(JSON.stringify({ success: false, error: '提交太频繁，请稍后再试' }), {
         status: 429, headers: { ...headers, 'Retry-After': String(limited.retryAfter) },
       });
     }
 
+    stage = 'voter';
     const { aid, ...rest } = v.value;
     const ip = getClientIp(context.request) || '';
     const { voter } = await submitterVoter(context.request, context, aid, ip);
@@ -320,12 +340,21 @@ export async function onRequestPost(context) {
     const iph = ip ? await ipHash(context, ip) : '';
     const record = { v: 1, ...rest, voter, ...(iph ? { iph } : {}), ts: Date.now() };
     // D1 是真源：写不成回 500，读者端会排队重试（同键同值幂等）
+    stage = 'write';
+    const tw = Date.now();
     await writeInboxStrict(context, rest.kind === 'released_wrong' || rest.kind === 'ref_review' || rest.kind === 'cluster_vote' ? rest.kind : 'cellreview', key, record, record.ts);
+    const total = Date.now() - t0;
+    // 成功只记慢的（>2s）或写第一次没成功的，免得刷日志
+    const diag = getLastWriteDiag();
+    if (total > SLOW_MS || diag.length > 1) logLine('log', { rid, res: 200, ...info, voter: String(voter).slice(0, 12), write_ms: Date.now() - tw, ms: total, attempts: diag });
     return json(headers, 200, { success: true });
   } catch (e) {
+    const attempts = (e && e.attempts) || getLastWriteDiag();
+    logLine('error', { rid, res: 500, stage, ...info, err: String((e && e.message) || e).slice(0, 200), attempts: stage === 'write' ? attempts : undefined, ms: Date.now() - t0 });
     console.error('Cellreview POST error:', e);
-    // detail 临时带上原始报错，便于定位线上间歇 500（2026-10-23）；查清后撤掉
-    return json(headers, 500, { success: false, error: '服务器错误', detail: `${String((e && e.message) || e).slice(0, 180)}${e && e.putMs ? `（已试 2 次，共 ${e.putMs}ms）` : ''}` });
+    // detail 带上原始报错与请求号 rid（日志里按 rid 查）；写库失败带各次尝试的耗时
+    const at = stage === 'write' && attempts.length ? `；尝试 ${attempts.map((x) => `#${x.n} ${x.status || x.err} ${x.ms}ms`).join('，')}` : '';
+    return json(headers, 500, { success: false, error: '服务器错误', rid, stage, detail: `${String((e && e.message) || e).slice(0, 180)}${at}` });
   }
 }
 
