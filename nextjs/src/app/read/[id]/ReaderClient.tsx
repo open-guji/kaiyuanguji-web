@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
-import { TextReader, type ReaderInitialChapter, createTextApi, useConvert, readerManifest, type ReaderReportContext, type TextLocation, type TextLocationCause } from 'book-index-ui';
+import { useConvert } from 'book-index-ui/common';
+import { createTextApi, readerManifest } from 'book-index-ui/core';
+import { TextReader, type ReaderInitialChapter, type ReaderReportContext, type TextLocation, type TextLocationCause } from 'book-index-ui/reader';
 import LayoutWrapper from '@/components/layout/LayoutWrapper';
 import { useFeedback, useFeedbackPageContext } from '@/components/feedback/FeedbackProvider';
 import BimLocaleProvider from '@/components/common/BimLocaleProvider';
@@ -30,7 +32,7 @@ import { anchorToU, EMPTY_U_INDEX, type UIndex } from '@/lib/cell-u';
 import { fulltextPlugin } from './plugins/fulltext-plugin';
 import { siteVersionPlugin } from './plugins/site-version-plugin';
 import { createSourceStore, sourcePlugin } from './plugins/source-plugin';
-import type { ReaderPlugin } from 'book-index-ui';
+import type { ReaderPlugin } from 'book-index-ui/reader';
 import { createCompareStore, useComparePlugin } from '@/components/compare/compare-plugin';
 import { useCompareTarget } from '@/components/compare/useCompare';
 

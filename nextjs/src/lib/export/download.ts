@@ -8,7 +8,7 @@
  */
 import { getJson } from '@/lib/text-file';
 import { gapsFileOf, insertGapNotes } from '@/lib/book-gaps';
-import { adaptGaps } from 'book-index-ui';
+import { adaptGaps } from 'book-index-ui/core';
 import { buildExport as buildExportWith, type ExportRequest, type ExportResult } from 'book-text-util';
 
 export { availableFormats, FORMAT_LABEL, GLYPH_LABEL } from 'book-text-util';

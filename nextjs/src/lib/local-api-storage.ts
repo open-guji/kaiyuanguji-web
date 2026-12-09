@@ -6,8 +6,8 @@
  */
 
 import type { IndexStorage } from 'book-index-ui/storage';
-import type { IndexType, IndexEntry, PageResult, LoadOptions, GroupedSearchResult, VolumeBookMapping, ResourceCatalog, ResourceProgress } from 'book-index-ui';
-import { normalizeCatalog } from 'book-index-ui';
+import type { IndexType, IndexEntry, PageResult, LoadOptions, GroupedSearchResult, VolumeBookMapping, ResourceCatalog, ResourceProgress } from 'book-index-ui/core';
+import { normalizeCatalog } from 'book-index-ui/core';
 
 export class LocalApiStorage implements IndexStorage {
     private base: string;

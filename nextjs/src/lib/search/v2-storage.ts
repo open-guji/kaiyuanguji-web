@@ -7,7 +7,7 @@
  */
 
 import type { IndexStorage } from 'book-index-ui/storage';
-import type { IndexType, IndexEntry, PageResult, LoadOptions, GroupedSearchResult } from 'book-index-ui';
+import type { IndexType, IndexEntry, PageResult, LoadOptions, GroupedSearchResult } from 'book-index-ui/core';
 import { getSearchClient, type WorkerHit, type EntryType } from './client';
 
 /** v2 搜索默认开启 —— index.json 已被剥离，搜索路径必须走 worker */

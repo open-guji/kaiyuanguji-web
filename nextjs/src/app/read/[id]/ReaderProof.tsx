@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import type { CellDecoration, ReaderApi, ReaderPlugin } from 'book-index-ui';
+import type { CellDecoration, ReaderApi, ReaderPlugin } from 'book-index-ui/reader';
 import { emptyProofLayer, isDoubtful, isHumanChecked, isMissingChar, loadProofLayer, type ProofCell, type ProofLayer } from '@/lib/proof';
 
 /** 偏好键：`proof=0|1`，默认 0。只有 URL 带 `?proof=` 或本机存过取值才会出现开关（D1.3 前不对外公开） */

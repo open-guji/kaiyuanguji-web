@@ -2,7 +2,7 @@
  * 插件共用：从阅读器给的章上下文（ReaderChapterCtx）取「本项目自做的 original 版本」的下载／版本号信息。
  * 阅读器换章时 ctx 里就有章条目与版本，不必再另取一遍（原先 ReaderClient 的 useTextMeta 里重复取 manifest／index）。
  */
-import type { ReaderChapterCtx } from 'book-index-ui';
+import type { ReaderChapterCtx } from 'book-index-ui/reader';
 import { textVersionsOf, type TextVersions } from '../TextVersionChip';
 import type { ExportChapter } from '@/lib/export/download';
 import { readerVersionName } from '@/lib/reader-route';

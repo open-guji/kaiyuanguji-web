@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useConvert, type IndexStorage } from 'book-index-ui';
+import { useConvert } from 'book-index-ui/common';
+import { type IndexStorage } from 'book-index-ui/core';
 import { collectBookGaps, type ChapterGaps } from '@/lib/book-gaps';
 import { readerPath } from '@/lib/reader-route';
 import { parseItemId } from '@/lib/item-id';

@@ -3,7 +3,7 @@
  * 数据来源：章条目的 `gaps_file`（与 cord_file 同目录，如 009.gaps.json）；阅读页的显示在 book-index-ui 里。
  * 取不到、形状不对一律当没有缺页，不影响别的功能。
  */
-import { adaptGaps, type ReaderGap } from 'book-index-ui';
+import { adaptGaps, type ReaderGap } from 'book-index-ui/core';
 
 export type { ReaderGap };
 

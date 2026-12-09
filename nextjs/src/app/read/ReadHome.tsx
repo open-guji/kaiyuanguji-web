@@ -13,8 +13,9 @@
 import Link from 'next/link';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { ReadHomeView, useConvert } from 'book-index-ui';
-import type { ReadHomeLinks } from 'book-index-ui';
+import { ReadHomeView } from 'book-index-ui/browse';
+import { useConvert } from 'book-index-ui/common';
+import type { ReadHomeLinks } from 'book-index-ui/browse';
 import LayoutWrapper from '@/components/layout/LayoutWrapper';
 import BimLocaleProvider from '@/components/common/BimLocaleProvider';
 import { useSiteT } from '@/i18n/use-site-t';

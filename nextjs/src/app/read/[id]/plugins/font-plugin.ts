@@ -1,4 +1,4 @@
-import type { ReaderPlugin } from 'book-index-ui';
+import type { ReaderPlugin } from 'book-index-ui/reader';
 import { ensureChapterFont } from '@/lib/chapter-font';
 
 /**

@@ -1,7 +1,7 @@
 'use client';
 
 import { Suspense, useEffect } from 'react';
-import { saveRecentId } from 'book-index-ui';
+import { saveRecentId } from 'book-index-ui/core';
 import BimLocaleProvider from '@/components/common/BimLocaleProvider';
 import BookDetailContent from '@/components/book-index/BookDetailContent';
 

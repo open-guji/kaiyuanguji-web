@@ -1,4 +1,4 @@
-import type { ReaderPlugin } from 'book-index-ui';
+import type { ReaderPlugin } from 'book-index-ui/reader';
 
 /**
  * 阅读设置栏底部的小字：当前网站版本（和构建提交），方便确认读者看到的是不是新版。

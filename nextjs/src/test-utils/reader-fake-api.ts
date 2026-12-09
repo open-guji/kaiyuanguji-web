@@ -1,4 +1,4 @@
-import type { ReaderApi, ReaderChapterCtx } from 'book-index-ui';
+import type { ReaderApi, ReaderChapterCtx } from 'book-index-ui/reader';
 
 export interface FakeCell { anchor: string; char: string; page?: number; col?: number }
 

@@ -3,7 +3,7 @@
 // 选一个 options，提交 → kind=cluster_vote，payload {choice, excluded:["册#u"…]}，cluster_id 原样带回。
 // 单字图（用户 12-08 定）：一律取整页书影（Commons 或 COS 整页），按 cord 坐标截取；不读簇页旁预切的小图（img 字段不再用）。
 import { useEffect, useMemo, useState } from 'react';
-import { createTextApi } from 'book-index-ui';
+import { createTextApi } from 'book-index-ui/core';
 import { PROOF_BASE, getAid, CELLREVIEW_API, alignFacsToCord, loadCord, resolveCrop, type CordIndex, type PendingCell } from '@/lib/proofing';
 import { loadFacsimile } from '@/lib/facsimile';
 import { getTransport } from '@/lib/transport';

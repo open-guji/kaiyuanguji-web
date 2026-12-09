@@ -11,7 +11,7 @@
  */
 import { findNode, isValidNodeId, type CatalogNode } from '../catalog/catalog-route';
 import { readerPath } from '@/lib/reader-route';
-import type { ReadSections } from 'book-index-ui';
+import type { ReadSections } from 'book-index-ui/browse';
 import { getSiteT } from '@/i18n/translate';
 
 export type { CatalogNode, ReadSections };

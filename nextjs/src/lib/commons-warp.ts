@@ -9,7 +9,7 @@
  * 没有登记取图钩子时它仍是一张能显示的（未摆正的）图。登记见 `registerCommonsWarp()`（book-index-ui 的 setImageSourceResolver）。
  * 冷门页第一次可能慢或被 Wikimedia 429：超时、出错退回 fb（COS 整页图，也是 `#bimwarp=` 地址，照样摆正；没有就本站图）。
  */
-import { setImageSourceResolver } from 'book-index-ui';
+import { setImageSourceResolver } from 'book-index-ui/reader';
 
 export const COMMONS_PREF_KEY = 'og_facsimile_src';
 // 12 秒在慢网或一页几十格同时解码时会误超时，退到并不存在的本站图（COS 页的 fb 是 404）；放宽到 40 秒，并在 fb 失败后再试原图

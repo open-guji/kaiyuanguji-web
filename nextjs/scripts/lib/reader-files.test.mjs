@@ -10,7 +10,8 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { adaptCharCord, adaptEntityJson, adaptPunctJson, iiifVolumeOf } from 'book-index-ui';
+import { adaptCharCord, adaptPunctJson, iiifVolumeOf } from 'book-index-ui/core';
+import { adaptEntityJson } from 'book-index-ui/reader';
 import { buildItemReaderFiles, READER_CHAR_SUFFIX, READER_CORD_SUFFIX, READER_ENTITY_SUFFIX, READER_PUNCT_SUFFIX, slimChar, slimCord, slimEntity, slimPunct } from './reader-files.mjs';
 
 const canvas = (n) => ({ id: `https://data.test/iiif/bk/canvas/02/${n}`, seq: n, width: 1000, height: 1400 });

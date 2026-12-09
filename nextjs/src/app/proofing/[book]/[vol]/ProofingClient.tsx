@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { SubmitQueue } from '@/lib/submit-queue';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { createTextApi } from 'book-index-ui';
+import { createTextApi } from 'book-index-ui/core';
 import LayoutWrapper from '@/components/layout/LayoutWrapper';
 import ProofHeader, { type ProofBookInfo } from '@/components/proof/ProofHeader';
 import ProofToc from '@/components/proof/ProofToc';

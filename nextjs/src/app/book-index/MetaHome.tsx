@@ -9,8 +9,8 @@
  * 分区数据在浏览器里取（正式站是静态导出），取到之前与取不到时只出检索框和最近浏览，缺数据的分区整块隐藏。
  */
 import { useEffect, useState } from 'react';
-import { MetaHomeView, type MetaHomeSections } from 'book-index-ui';
-import type { IndexStorage } from 'book-index-ui';
+import { MetaHomeView, type MetaHomeSections } from 'book-index-ui/browse';
+import type { IndexStorage } from 'book-index-ui/core';
 import type { DataSource } from '@/lib/constants';
 import { COS_BASE } from '@/lib/cos-storage';
 import { entryHref } from '@/lib/item-id';
