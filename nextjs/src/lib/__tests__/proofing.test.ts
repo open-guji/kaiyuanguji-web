@@ -731,14 +731,16 @@ describe('册号位数不同也认成同一册（用户 11-27）', () => {
 describe('现算剩余格数盖到总表上', () => {
     const idx = { bk: { '001': { rev: '001-r2', n: 55 }, '002': { rev: '002-r1', n: 9 } }, other: { '001': { rev: 'x', n: 1 } } };
     const resp = (status: number, body: unknown) => (async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
-    it('applyLiveCounts：只改总表已有章的 n，rev 不动，没算到的章沿用，不改入参', () => {
-        const out = applyLiveCounts(idx, 'bk', { '001': 15, '003': 4 })!;
-        expect(out.bk).toEqual({ '001': { rev: '001-r2', n: 15 }, '002': { rev: '002-r1', n: 9 } });
+    it('applyLiveCounts：改总表已有章的 n，rev 不动，没算到的章沿用，总表没列但现算 n>0 的章补进去，不改入参', () => {
+        const out = applyLiveCounts(idx, 'bk', { '001': 15, '003': 4, '004': 0 })!;
+        expect(out.bk).toEqual({ '001': { rev: '001-r2', n: 15 }, '002': { rev: '002-r1', n: 9 }, '003': { n: 4 } });
         expect(out.other).toBe(idx.other);
         expect(idx.bk['001'].n).toBe(55);
         expect(applyLiveCounts(idx, 'bk', null)).toBe(idx);
         expect(applyLiveCounts(null, 'bk', { '001': 1 })).toBeNull();
-        expect(applyLiveCounts(idx, 'nope', { '001': 1 })).toBe(idx);
+        // 总表整本书没列（发站时这本书一格待审都没有）：现算有待审格就补出来；全是 0 就什么都不加
+        expect(applyLiveCounts(idx, 'nope', { '001': 1 })!.nope).toEqual({ '001': { n: 1 } });
+        expect(applyLiveCounts(idx, 'nope', { '001': 0 })!.nope).toEqual({});
     });
     it('loadLiveCounts：取到给格数表（丢掉坏值）；失败、非 2xx、书号坏都给 null', async () => {
         expect(await loadLiveCounts('bk', resp(200, { counts: { '001': 15, '002': -1, '003': 'x' } }))).toEqual({ '001': 15 });
