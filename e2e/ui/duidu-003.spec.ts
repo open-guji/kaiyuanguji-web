@@ -12,7 +12,7 @@ import { SITE } from '../fixtures/site-profile';
 import { ensureProperNamesFull, requireChapterCord, requireNewTextData, requireUiVersion, setReaderSettings } from '../fixtures/preconditions';
 
 const BOOK = '96mid1ogzk';
-const PATH = `${TARGET}/read/${BOOK}/003`;
+const PATH = `${TARGET}/read/${BOOK}/03`;   // 册号两位（12-09 数据改名，旧的 003 会被阅读页改写成 03）
 /** 带书影翻页／缩放（overview#425）的 book-index-ui 版本；bim 实际发版号定了以后核对这里 */
 const MIN_UI = '0.45.0';
 /**
