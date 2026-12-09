@@ -27,9 +27,9 @@ on:
         description: '只读线上、打印计划，不写任何东西（含 COS 上传、指针）'
         type: boolean
         default: false
-  # 定时（每 20 分钟，错开 data.yml 的 :17）在 staging 演练通过之前不开；打开时取消下面两行注释：
-  # schedule:
-  #   - cron: '7,27,47 * * * *'
+  # 定时（每 20 分钟，错开 data.yml 的 :17）。前置条件不满足时退出码 3、不动 COS，由 data.yml 全量兜底；首次真跑由我盯。
+  schedule:
+    - cron: '7,27,47 * * * *'
 
 permissions:
   contents: read
