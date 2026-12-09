@@ -116,6 +116,21 @@ export async function requireTextFile(request: APIRequestContext, id: string, re
     test.skip(!has, `${DATA_BASE} 上还没有 ${id}/${relPath}；「${feature}」待这份数据上线后自动生效`);
 }
 
+/**
+ * 章的 cord 文件在章条目里叫什么（`cord_file`，如 02.cord.json）以数据为准，不写死——册名位数会变（12-09：002.cord.json 不在了、现行是 02.cord.json）。
+ * 读不到 index.json、没有这章或没声明 cord_file 都按「数据没上线」跳过；其余同 requireTextFile。
+ */
+export async function requireChapterCord(request: APIRequestContext, id: string, n: number, feature: string): Promise<void> {
+    const { res } = await getWithEdgeRetry(() => request.get(`${DATA_BASE}/current/items/${id}/default/index.json?_=${Math.floor(Date.now() / 60000)}`));
+    let cordFile = '';
+    if (res.ok()) {
+        const idx = await res.json() as { chapters?: Array<{ n?: number; cord_file?: string }> };
+        cordFile = idx.chapters?.find((c) => Number(c.n) === n)?.cord_file || '';
+    }
+    test.skip(!cordFile, `${DATA_BASE} 上 ${id} 的章条目里没有第 ${n} 章的 cord_file；「${feature}」待这份数据上线后自动生效`);
+    await requireTextFile(request, id, `default/${cordFile}`, feature);
+}
+
 async function hasTextFile(request: APIRequestContext, id: string, relPath: string): Promise<boolean> {
     // 503／522／524／525 是边缘瞬时错误（overview#484），退避 2s／5s／10s 重试；仍失败才抛，信息里带 EO-LOG-UUID 等头
     const get = async (url: string, method: 'get' | 'head' = 'get') => {
