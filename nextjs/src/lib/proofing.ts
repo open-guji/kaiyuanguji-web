@@ -392,6 +392,34 @@ export function reasonGroupLabel(key: string): { name: string; hint?: string } {
     }
     return classLabel(key);
 }
+/**
+ * 筛选按钮的「审的动作」大类（sheldon 12-09 定 6 类）：按读者要做什么分，不按管线哪步判出来的分。
+ * 新单按 `pending_reason` 的 category，老单按 `cls`；认不出的归「其他/复审」。具体原因仍显示在卡片的「原因：」里。
+ */
+export const ACTION_GROUPS: { key: string; name: string; hint: string }[] = [
+    { key: 'seg', name: '看整页/切分', hint: '整页整列对不上、列宽异常、切坏格：先看整页或书影' },
+    { key: 'glyph', name: '看图认字', hint: '库认不出、少见的字、遮挡、墨点、符号：看图写字' },
+    { key: 'near', name: '选形近字', hint: '形近、极难形近（己已巳、日曰等）：按前后文选' },
+    { key: 'ref', name: '对参校本', hint: '参校本缺字、没字，或与机器字不同：核对异文' },
+    { key: 'variant', name: '异体写法', hint: '异体字、写法待定：选本书刻的写法' },
+    { key: 'other', name: '其他/复审', hint: '复审、裁定冲突、机器改字、原因不明：逐条看' },
+];
+const CATEGORY_TO_ACTION: Record<string, string> = {
+    segmentation: 'seg', occlusion: 'glyph', glyph_lib: 'glyph', hard_pair: 'near', group: 'near', near_form: 'near',
+    reference: 'ref', mismatch: 'ref', variant: 'variant', review: 'other', anchor: 'other',
+};
+const CLS_TO_ACTION: Record<string, string> = {
+    seg_defect: 'seg', occluded: 'glyph', lib_miss: 'glyph', ji_yi_si: 'near', near_form: 'near',
+    ref_conflict: 'ref', replace_align: 'ref', variant: 'variant', form_open: 'variant', other: 'other',
+};
+export function actionGroupKey(cell: { pendingReason?: PendingReason; cls?: string }): string {
+    if (cell.pendingReason) return CATEGORY_TO_ACTION[reasonSpec(cell.pendingReason).category] ?? 'other';
+    return CLS_TO_ACTION[cell.cls ?? 'other'] ?? 'other';
+}
+export function actionGroupLabel(key: string): { name: string; hint: string } {
+    return ACTION_GROUPS.find(g => g.key === key) ?? ACTION_GROUPS[ACTION_GROUPS.length - 1];
+}
+
 /** 切坏格：新单看 `pending_reason`，老单看 `cls` */
 export const isSegDefect = (cell: { pendingReason?: PendingReason; cls?: string }): boolean =>
     cell.pendingReason === 'seg_defect' || cell.cls === 'seg_defect';

@@ -17,7 +17,7 @@ import { displayImageUrl } from '@/lib/commons-warp';
 import CellCrop, { readingTierOf } from '@/components/proof/CellCrop';
 import { canShow, cpLabel, puaShown, shownZi } from '@/lib/zi-display';
 import {
-    isPlaceholder, isSegDefect, reasonGroupKey, reasonGroupLabel, loadPendingDoc, contextAround, getAid, loadProofing, pageColOf, positionIndex, preselect, readDone, resolvePage, alignFacsToCord,
+    isPlaceholder, isSegDefect, reasonGroupKey, reasonGroupLabel, actionGroupKey, actionGroupLabel, loadPendingDoc, contextAround, getAid, loadProofing, pageColOf, positionIndex, preselect, readDone, resolvePage, alignFacsToCord,
     refOpLabel, resolveCrop, cutConflict, type PendingSent, type SentMark, shownCandidates, candSourceWord, hardPairChoices, ctxWorthShowing, isDianHint, submitReview, itemFields, whyLabels, writeDone,
     type Box, type CellContext, type CordIndex, type DoneMap, type PendingCell, type ReadSlot, type ReviewChoice, type ShownCand,
     loadProofIndexLive, canonicalProofVol, volTitle, proofState, versionKeys, chapterTitles, buildToc, isAllVol, mergedKey, rawA, type ProofingLoad, type TocEntry,
@@ -1093,8 +1093,9 @@ function Proofing({ book, vol, info = null }: { book: string; vol: string; info?
     // 按类筛（GUJI-624「切坏格」一类）：单子里有两类以上才显示
     const classCounts = useMemo(() => {
         const m = new Map<string, number>();
-        for (const c of cells) m.set(reasonGroupKey(c), (m.get(reasonGroupKey(c)) ?? 0) + 1);
-        return [...m.entries()];
+        for (const c of cells) m.set(actionGroupKey(c), (m.get(actionGroupKey(c)) ?? 0) + 1);
+        // 按格数从多到少，「其他/复审」永远放最后
+        return [...m.entries()].sort((a, b) => (a[0] === 'other' ? 1 : b[0] === 'other' ? -1 : b[1] - a[1]));
     }, [cells]);
     // 快速确认：还没回应、没标存疑、合条件的格按类分组；这些格先不进下面的逐格卡片
     const quickGroups = useMemo(() => {
@@ -1109,7 +1110,7 @@ function Proofing({ book, vol, info = null }: { book: string; vol: string; info?
     // 「只看未回应」：藏起 hiddenDone 里的格（关掉就回来）；存疑挪来的排在最后
     const shown = useMemo(() => {
         const defer = new Set(deferred);
-        const list = cells.filter(c => !quickSet.has(c.a) && (!clsFilter || reasonGroupKey(c) === clsFilter) && (!onlyOpen || !hiddenDone.has(c.a)));
+        const list = cells.filter(c => !quickSet.has(c.a) && (!clsFilter || actionGroupKey(c) === clsFilter) && (!onlyOpen || !hiddenDone.has(c.a)));
         return [...list.filter(c => !defer.has(c.a)), ...list.filter(c => defer.has(c.a))];
     }, [cells, quickSet, clsFilter, onlyOpen, hiddenDone, deferred]);
 
@@ -1209,7 +1210,7 @@ function Proofing({ book, vol, info = null }: { book: string; vol: string; info?
     useEffect(() => {
         if (!advanceFrom) return;
         setAdvanceFrom(null);
-        const all = cells.filter(c => !clsFilter || reasonGroupKey(c) === clsFilter);
+        const all = cells.filter(c => !clsFilter || actionGroupKey(c) === clsFilter);
         const i = all.findIndex(c => c.a === advanceFrom);
         const next = all.slice(i + 1).find(c => !done[c.a]);
         if (next && shown.some(c => c.a === next.a)) goTo(next.a);
@@ -1336,8 +1337,8 @@ function Proofing({ book, vol, info = null }: { book: string; vol: string; info?
                             <div data-testid="class-filter" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
                                 <button type="button" aria-pressed={!clsFilter} onClick={() => { setClsFilter(null); setPage(0); }} className={BTN_CLASS} style={btnStyle('small', !clsFilter)}>全部 {cells.length}</button>
                                 {classCounts.map(([k, n]) => (
-                                    <button key={k} type="button" aria-pressed={clsFilter === k} onClick={() => { setClsFilter(k); setPage(0); }} className={BTN_CLASS}
-                                        style={btnStyle('small', clsFilter === k)}>{reasonGroupLabel(k).name} {n}</button>
+                                    <button key={k} type="button" aria-pressed={clsFilter === k} onClick={() => { setClsFilter(k); setPage(0); }} className={BTN_CLASS} title={actionGroupLabel(k).hint}
+                                        style={btnStyle('small', clsFilter === k)}>{actionGroupLabel(k).name} {n}</button>
                                 ))}
                             </div>
                         )}
