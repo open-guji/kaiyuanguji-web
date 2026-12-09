@@ -54,3 +54,26 @@ class Rebody(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class Builders(unittest.TestCase):
+    def test_drop_old_tiers_keeps_manifest_and_srcbw(self):
+        import tempfile
+        import siku_zongmu_iiif as S
+        keep = ['iiif/bk/05/manifest.json', 'iiif/bk/manifest.json', 'iiif/bk/05/srcbw/p0002/full/1600,/0/default.webp']
+        drop = ['iiif/bk/05/0002/full/1200,/0/default.webp', 'iiif/bk/05/0002/full/300,/0/default.webp',
+                'iiif/bk/05/0002/info.json', 'iiif/bk/05/wyg/0003a/full/4296,/0/default.webp']
+        with tempfile.TemporaryDirectory() as d:
+            for k in keep + drop:
+                p = os.path.join(d, k)
+                os.makedirs(os.path.dirname(p), exist_ok=True)
+                open(p, 'w').close()
+            self.assertEqual(S.drop_old_tiers(d), len(drop))
+            left = sorted(k for _, k in S.walk_files(d))
+        self.assertEqual(left, sorted(keep))
+
+    def test_cos_main_image(self):
+        import siku_zongmu_iiif as S
+        cos = pm.bim_cos_page('0002', 1200, 1800, PUB, 'bk', '05')
+        new = S.cos_main_image({'items': [canvas('0002', 1200, 1800, cos)]})
+        self.assertEqual(new['items'][0]['items'][0]['items'][0]['body']['items'][0]['id'], cos['url'])
