@@ -612,7 +612,8 @@ test.describe('新架构：sitemap', () => {
         const paths = locs.map((l) => new URL(l).pathname);
         expect(paths, '索引里没有静态页 sitemap.xml').toContain('/sitemap.xml');
         const shards = paths.filter((p) => /^\/sitemaps\/(work|book|collection|entity)-\d{3}\.xml$/.test(p));
-        for (const t of ['work', 'book', 'collection', 'entity']) {
+        // 12-09 起（#1112）gen-sitemaps 默认只提交 work、collection；book、entity 分片暂不出（SITEMAP_TYPES 放回后再要求）
+        for (const t of ['work', 'collection']) {
             expect(shards.some((p) => p.includes(`/${t}-`)), `缺 ${t} 分片`).toBe(true);
         }
 
