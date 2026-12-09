@@ -569,6 +569,22 @@ describe('pending_reason（待审原因，cv review/pending_reason.py）', () =>
         expect(reasonGroupLabel('occluded').name).toBe('有遮挡');
         expect(reasonGroupKey({})).toBe('other');
     });
+    it('筛选大类：新单按 category、老单按 cls，认不出归其他', async () => {
+        const { actionGroupKey } = await import('../proofing');
+        expect(actionGroupKey({ pendingReason: 'ref_gap' })).toBe('ref');
+        expect(actionGroupKey({ pendingReason: 'ref_lacuna' })).toBe('ref');
+        expect(actionGroupKey({ pendingReason: 'hard_pair' })).toBe('near');
+        expect(actionGroupKey({ pendingReason: 'group_abstain' })).toBe('near');
+        expect(actionGroupKey({ pendingReason: 'garble_gate' })).toBe('glyph');
+        expect(actionGroupKey({ pendingReason: 'symbol_cell' })).toBe('glyph');
+        expect(actionGroupKey({ pendingReason: 'seg_defect' })).toBe('seg');
+        expect(actionGroupKey({ pendingReason: 'variant_pair' })).toBe('variant');
+        expect(actionGroupKey({ pendingReason: 'unknown' })).toBe('other');
+        expect(actionGroupKey({ cls: 'other' })).toBe('other');
+        expect(actionGroupKey({ cls: 'lib_miss' })).toBe('glyph');
+        expect(actionGroupKey({ cls: 'weird' })).toBe('other');
+        expect(actionGroupKey({})).toBe('other');
+    });
     it('遮挡格快速确认：新单按 pending_reason 认，参校本缺的不快速确认', async () => {
         const { quickPick } = await import('../proofing');
         const base = { ref: { c: '春' } } as any;
