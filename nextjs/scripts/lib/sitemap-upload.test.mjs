@@ -40,7 +40,7 @@ function memBackend(initial = {}) {
         store, putCalls: [], deleted: [],
         async put(key, body, meta) { b.putCalls.push({ key, meta }); store.set(key, { body: Buffer.from(body), lastModified: NOW }); },
         async get(key) { return store.get(key)?.body ?? null; },
-        async list(prefix) { return [...store.entries()].filter(([k]) => k.startsWith(prefix)).map(([key, v]) => ({ key, lastModified: v.lastModified })); },
+        async list(prefix) { return [...store.entries()].filter(([k]) => k.startsWith(prefix)).map(([key, v]) => ({ key, lastModified: v.lastModified, size: v.body.length })); },
         async del(keys) { b.deleted.push(...keys); for (const k of keys) store.delete(k); },
     };
     return b;
@@ -225,13 +225,54 @@ test('发布标记：全部分片和索引传完后才写 _meta.json，缓存头
     assert.ok(!b2.putCalls.some((p) => p.key.endsWith('_meta.json')));
 });
 
-test('发布标记：前面任何一步失败就不写标记；标记不会被清旧逻辑删掉', async () => {
+test('发布标记：前面任何一步失败就不写标记；要覆盖分片前先删旧标记（半新半旧时旧摘要不可信）；成功后标记又在', async () => {
     const b = memBackend({ 'sitemaps/_meta.json': { body: '{}', lastModified: NOW - 30 * DAY } });
     const bad = { ...b, async put(k, body, m) { if (k.endsWith('work-001.xml')) throw new Error('boom'); return b.put(k, body, m); } };
     await assert.rejects(publishSitemaps({ dir: makeDir(), backend: bad, meta: { x: 1 }, ...opts }));
-    assert.equal(b.store.get('sitemaps/_meta.json').body.toString(), '{}');
+    assert.ok(!b.store.has('sitemaps/_meta.json'), '失败后旧标记已删，没有写新标记');
     await publishSitemaps({ dir: makeDir(), backend: b, meta: { x: 1 }, ...opts });
-    assert.ok(!b.deleted.includes('sitemaps/_meta.json'));
+    assert.ok(b.store.has('sitemaps/_meta.json'));
+});
+
+test('跳过未变分片：标记里的摘要与线上字节数都对得上才跳过；变了的、线上缺的、字节数不对的照传；索引每次都传', async () => {
+    const b = memBackend();
+    const d1 = makeDir();
+    const r1 = await publishSitemaps({ dir: d1, backend: b, meta: { v: 1 }, ...opts });
+    assert.equal(r1.skipped, 0);
+    assert.equal(r1.uploaded, 6);
+    assert.ok(JSON.parse(b.store.get('sitemaps/_meta.json').body.toString()).hashes['work-001']);
+    // 内容全没变：一个分片都不传，只传索引＋标记
+    b.putCalls.length = 0; b.deleted.length = 0;
+    const r2 = await publishSitemaps({ dir: makeDir(), backend: b, meta: { v: 2 }, ...opts });
+    assert.equal(r2.skipped, 4);
+    assert.deepEqual(b.putCalls.map((p) => p.key), ['sitemaps/sitemap-index.xml', 'sitemaps/_meta.json']);
+    assert.equal(r2.uploaded, 2);
+    assert.ok(!b.deleted.includes('sitemaps/_meta.json'), '没有分片要覆盖就不删标记');
+    // 一个分片内容变了：只传它
+    b.putCalls.length = 0;
+    const r3 = await publishSitemaps({ dir: makeDir(undefined, { shardXml: { 'work-002': urlset(['/item/changed']) } }), backend: b, meta: { v: 3 }, ...opts });
+    assert.equal(r3.skipped, 3);
+    assert.deepEqual(b.putCalls.map((p) => p.key), ['sitemaps/work-002.xml', 'sitemaps/sitemap-index.xml', 'sitemaps/_meta.json']);
+    // 线上对象被人删了：摘要对得上也要重传
+    b.store.delete('sitemaps/book-001.xml');
+    b.putCalls.length = 0;
+    const r4 = await publishSitemaps({ dir: makeDir(undefined, { shardXml: { 'work-002': urlset(['/item/changed']) } }), backend: b, meta: { v: 4 }, ...opts });
+    assert.equal(r4.skipped, 3);
+    assert.ok(b.putCalls.some((p) => p.key === 'sitemaps/book-001.xml'));
+    // 线上对象被换成别的内容（字节数不同）：重传
+    b.store.set('sitemaps/nodes-001.xml', { body: Buffer.from('x'), lastModified: NOW });
+    b.putCalls.length = 0;
+    await publishSitemaps({ dir: makeDir(undefined, { shardXml: { 'work-002': urlset(['/item/changed']) } }), backend: b, meta: { v: 5 }, ...opts });
+    assert.ok(b.putCalls.some((p) => p.key === 'sitemaps/nodes-001.xml'));
+});
+
+test('跳过未变分片：上一版没有摘要（旧标记）、标记读不出来时全量传', async () => {
+    const b = memBackend({ 'sitemaps/_meta.json': { body: '{"productionCommitId":"x"}', lastModified: NOW - DAY } });
+    const r = await publishSitemaps({ dir: makeDir(), backend: b, meta: { v: 1 }, ...opts });
+    assert.equal(r.skipped, 0);
+    const b2 = memBackend({ 'sitemaps/_meta.json': { body: 'not json', lastModified: NOW - DAY } });
+    const r2 = await publishSitemaps({ dir: makeDir(), backend: b2, meta: { v: 1 }, ...opts });
+    assert.equal(r2.skipped, 0);
 });
 
 test('meta 不是对象：拒绝，且一个对象都不传', async () => {

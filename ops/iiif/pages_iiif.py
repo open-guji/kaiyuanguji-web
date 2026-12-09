@@ -51,6 +51,10 @@ def load_books(path=os.path.join(HERE, 'pages-books.json'), book_text=None):
     return books
 
 
+def vol_source(meta, v):
+    return meta['vols'][v].get('source') or meta['source']
+
+
 def vol_label(meta, v):
     juan = meta['vols'][v].get('juan', '')
     return f'{meta["title"]} 第 {int(v)} 冊' + (f' {juan}' if juan else '')
@@ -94,6 +98,8 @@ def build_canvas(vol, c):
         canvas['bim:page'] = c['bim_page']    # 页面范围（书影页面范围统一规范）；字框坐标仍是页图
     if c.get('bim_cos'):
         canvas['bim:cos'] = c['bim_cos']      # 国内单版整页（1-bit 无损 WebP）与「整页图→页图」矩阵，见 pagemeta.bim_cos
+    if c.get('bim_commons'):
+        canvas['bim:commons'] = c['bim_commons']   # Commons 页缩略图与「缩略图→页图」矩阵（读者默认读它，连不上退 COS），见 commons_warp.canvas_commons_generic
     return canvas
 
 
@@ -143,10 +149,11 @@ def main(argv=None):
     ap.add_argument('--no-pagemeta', action='store_true', help='不在 canvas 里写页面范围（bim:page）；缺省有旁车就写')
     ap.add_argument('--cos-tier', action='store_true', help='canvas 写 bim:cos（国内单版整页图，需先传好）')
     ap.add_argument('--src-tier', action='store_true', help='bim:page 里写源图档地址（只在源图档已上传后加）')
+    ap.add_argument('--no-commons', action='store_true', help='不在 canvas 里写 bim:commons（缺省：页表来源是 Commons 的页都写）')
     ap.add_argument('--upload', action='store_true')
     ap.add_argument('--verify', action='store_true')
     ap.add_argument('--force', action='store_true')
-    ap.add_argument('--cos-width', type=int, help='bim:cos 整页图宽，须与 pages_bw_tier／src_bw_tier 上传时一致（缺省取书配置 src_w，再缺省 3840）')
+    ap.add_argument('--cos-width', type=int, help='bim:cos 整页图宽，须与 pages_bw_tier／src_bw_tier 上传时一致（缺省取书配置 src_w，再缺省 1600）')
     ap.add_argument('--report')
     a = ap.parse_args(argv)
 
@@ -205,9 +212,25 @@ def main(argv=None):
                     c['bim_cos'] = S.pagemeta.bim_cos(e, S.public_url, a.book, v, cos_w)
                 else:
                     c['bim_cos'] = S.pagemeta.bim_cos_page(tseq, tp[tseq]['w'], tp[tseq]['h'], S.public_url, a.book, v, cos_w)
-        r['stats'].update(page_table=f'r{table["rev"]:03d}', wall_s=round(time.perf_counter() - t0, 1), commons=None)
+        n_commons = 0
+        if not a.no_commons:
+            import commons_warp as CW
+            import commons_manifest as CM
+            sc_all = S.pagemeta.load_pagemeta(table, S.PAGES_BASE, v, S.http_get)
+            fake = [{'id': f'x/{c["seq"]}', 'width': c['width'], 'height': c['height']} for c in r['canvases']]
+            attribution = vol_source(meta, v) + '，Wikimedia Commons' if 'Commons' not in vol_source(meta, v) else vol_source(meta, v)
+            for c, (_, p) in zip(r['canvases'], CM.canvas_page_map(table, fake)):
+                if p is not None and (int(p['w']), int(p['h'])) == (int(c['width']), int(c['height'])):
+                    cm = CW.canvas_commons_generic(table, p, ((sc_all or {}).get('pages') or {}).get(p['seq']), attribution)
+                    if cm:
+                        c['bim_commons'] = cm
+                        n_commons += 1
+        r['stats'].update(page_table=f'r{table["rev"]:03d}', wall_s=round(time.perf_counter() - t0, 1), commons=n_commons)
         with open(os.path.join(out, S.manifest_key(v)), 'w', encoding='utf-8') as f:
-            json.dump(build_manifest(meta, v, r['canvases'], table), f, ensure_ascii=False, separators=(',', ':'))
+            man = build_manifest(meta, v, r['canvases'], table)
+            if a.cos_tier:
+                man = S.cos_main_image(man)   # 主图缺省指 COS 1600 黑白整页（旧本站档 12-08 已删）
+            json.dump(man, f, ensure_ascii=False, separators=(',', ':'))
         report['volumes'][v] = r
         print('  ' + json.dumps(r['stats'], ensure_ascii=False), flush=True)
 
@@ -224,6 +247,8 @@ def main(argv=None):
     report['samples'] = S.sample_sheet(out, report)
     up_keys = None
     if a.upload:
+        if a.cos_tier:
+            report['dropped_old_tiers'] = S.drop_old_tiers(out)   # 主图已指黑白整页：旧 1200／300／原宽档不再上传
         report['upload'] = S.upload_tree(out, force=a.force)
         up_keys = report['upload'].pop('uploaded_keys')
         print('上传：' + json.dumps(report['upload'], ensure_ascii=False), flush=True)

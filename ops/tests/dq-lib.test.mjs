@@ -211,7 +211,7 @@ test('pool：同时在飞不超过 8，哪怕要求更多', async () => {
 const COMMIT = { commitId: 'c'.repeat(40), productionCommitId: 'p'.repeat(40), textCommitId: 't'.repeat(40) };
 const idOf = (typeBits, seq) => ((BigInt(typeBits) << 59n) | (1700000000n << 19n) | BigInt(seq)).toString(36);
 
-function buildSite({ netFail = null, staleCdn = false, breakCurrent = false, danglingRef = false, missingChapter = false, lagTextPointer = false, newStructure = 'clean' } = {}) {
+function buildSite({ netFail = null, staleCdn = false, breakCurrent = false, danglingRef = false, missingChapter = false, lagTextPointer = false, newStructure = 'clean', noText = false } = {}) {
     if (missingChapter) newStructure = 'missingChapter';
     const files = new Map();
     const put = (p, v) => files.set(p, Buffer.from(typeof v === 'string' ? v : JSON.stringify(v)));
@@ -268,6 +268,8 @@ function buildSite({ netFail = null, staleCdn = false, breakCurrent = false, dan
     const textCommit = lagTextPointer ? { ...COMMIT, textCommitId: 'old' } : COMMIT;
     put(`${B}/h1/text-manifest-root.json`, { version: 2, root: 't1.json', dataCommit: textCommit });
     put(`${B}/h1/text-roots/t1.json`, { shardKeyLength: 2, shardCount: 1, ownerCount: 1, fileCount: Object.keys(tfiles).length, dataCommit: textCommit, shards: { [tk]: hash8(tbuf) } });
+
+    if (noText) for (const k of [...files.keys()]) if (k.startsWith(`${B}/h1/text`)) files.delete(k);   // 12-08 起 h1 文本停写、已删
 
     const requested = [];
     const fetchImpl = async (url, init = {}) => {
@@ -360,6 +362,13 @@ test('runDq：指针落后于 latest.json → 重看一次，仍落后才记打�
     const f = r.findings.find((x) => x.code === 'pointer-lag');
     assert.equal(f.kind, 'packaging');
     assert.match(f.message, /text-manifest-root/);
+});
+
+test('runDq：h1 文本已停写（文本指针 404）不算问题，文本段跳过', async () => {
+    const r = await runOn(buildSite({ noText: true }));
+    assert.deepEqual(r.findings, []);
+    assert.equal(r.textDisabled, true);
+    assert.equal(r.text.owners, 0);
 });
 
 test('runDq：latest.json 取不到直接收尾', async () => {

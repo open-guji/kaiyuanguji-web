@@ -83,6 +83,8 @@ def bim_cos_from_ledger(ledger, seq, public_url):
     e = (ledger or {}).get('pages', {}).get(seq)
     if not e or not e.get('key'):
         return None
+    if int(e.get('width') or 0) > COS_TIER_MAX_W:   # 账是按旧 3840 规格记的：不认，按旁车重算 1600 宽
+        return None
     return {'url': public_url(e['key']), 'width': e['width'], 'height': e['height'], 'matrix': e['matrix'],
             'kind': e.get('kind', 'bilevel'), 'format': e.get('format', 'webp-lossless')}
 
@@ -98,13 +100,13 @@ def src_tier_key(book_id, vol_dir, slug, width=SRC_TIER_W):
     return f'iiif/{book_id}/{vol_dir}/src/{slug}/full/{width},/0/default.webp'
 
 
-COS_TIER_W = 3840   # 国内单版整页（1-bit 无损 WebP）的缺省宽，也是上传闸的上限；与 Commons 缩略图同宽，两边共用同一套矩阵
-COS_TIER_MAX_W = 3840
+COS_TIER_W = 1600   # 国内单版整页（1-bit 无损 WebP）一律 1600 宽（用户 12-08：保持一致、省空间；源图更窄不放大），也是上传闸的上限
+COS_TIER_MAX_W = 1600
 
 
 def cos_width(book_meta=None, override=None):
-    """一本书的国内整页图宽：命令行 --width ＞ 书配置 `src_w`（pages-books.json）＞ 缺省 3840。
-    文淵閣整套（二十四史等）按用户 11-26 决定在书配置里写 1600；上限 3840（上传闸同此）。"""
+    """一本书的国内整页图宽：命令行 --width ＞ 书配置 `src_w`（pages-books.json）＞ 缺省 1600。
+    用户 12-08 定 COS 一律 1600 宽；上限也是 1600（上传闸同此）。"""
     w = override or (book_meta or {}).get('src_w') or COS_TIER_W
     w = int(w)
     if not 1 <= w <= COS_TIER_MAX_W:
@@ -147,7 +149,7 @@ def cos_size(entry, width=COS_TIER_W):
 
 def cos_matrix(entry, width=COS_TIER_W):
     """`bim:cos.matrix`：COS 整页图像素 → 页图像素（与 bim:commons.matrix 同方向）。= inv(S·H)，按 [2][2] 归一。
-    殿本 width=3840 时与 commons_warp.page_matrix 相同；单页扫描书 H 恒等，不缩就是恒等阵。"""
+    width=3840 时与 commons_warp.page_matrix 相同；单页扫描书 H 恒等，不缩就是恒等阵。"""
     s, _, _ = cos_size(entry, width)
     H = entry['H']
     SH = [[s * v for v in H[0]], [s * v for v in H[1]], list(H[2])]

@@ -1,5 +1,5 @@
 /**
- * 海外读者的书影：改读 Wikimedia Commons 的 DjVu 缩略图（3840 宽），在浏览器里按页表矩阵摆正成本站页图。
+ * 书影默认读 Wikimedia Commons 的 DjVu／PDF 页缩略图（1920／3840 宽），在浏览器里按矩阵摆正成本站页图；Commons 连不上（探测不通）读 COS。
  *
  * 为什么摆正：逐字框、高亮都在本站页图坐标里；页图是 A20 按版框从 600dpi DjVu 原图透视摆正裁出的。
  * 矩阵由 ops/iiif/commons_warp.py 算好写进 manifest 的 canvas（`bim:commons.matrix`，缩略图像素 → 页图像素），这里只套用。
@@ -7,13 +7,19 @@
  *
  * 取图地址 = `<缩略图>#bimwarp=<9 个数>&w=<页图宽>&h=<页图高>&fb=<本站图地址>`；片段不会发给服务器，
  * 没有登记取图钩子时它仍是一张能显示的（未摆正的）图。登记见 `registerCommonsWarp()`（book-index-ui 的 setImageSourceResolver）。
- * 冷门页第一次可能慢或被 Wikimedia 429：超时、出错一律退回本站图。
+ * 冷门页第一次可能慢或被 Wikimedia 429：超时、出错退回 fb（COS 整页图，也是 `#bimwarp=` 地址，照样摆正；没有就本站图）。
  */
 import { setImageSourceResolver } from 'book-index-ui';
 
 export const COMMONS_PREF_KEY = 'og_facsimile_src';
-const MAINLAND_TZ = new Set(['Asia/Shanghai', 'Asia/Chongqing', 'Asia/Chungking', 'Asia/Harbin', 'Asia/Urumqi', 'Asia/Kashgar', 'PRC']);
-const TIMEOUT_MS = 12000;
+// 12 秒在慢网或一页几十格同时解码时会误超时，退到并不存在的本站图（COS 页的 fb 是 404）；放宽到 40 秒，并在 fb 失败后再试原图
+const TIMEOUT_MS = 40000;
+
+/** 探测 Commons 能不能连上：取 upload.wikimedia.org 上一张很小、常年在缓存里的图（Commons 标志 20px，约 1KB） */
+export const COMMONS_PROBE_URL = 'https://upload.wikimedia.org/wikipedia/commons/thumb/4/4a/Commons-logo.svg/20px-Commons-logo.svg.png';
+const PROBE_TIMEOUT_MS = 4000;
+const PROBE_KEY = 'og_commons_probe';
+const PROBE_TTL_MS = 6 * 3600 * 1000;   // 探测结果存 6 小时：换了网络（翻墙开关、出差）半天内会重新探
 
 export interface CanvasCommons {
     url: string;
@@ -22,8 +28,8 @@ export interface CanvasCommons {
     matrix: number[];
 }
 
-/** 读者该不该改读 Commons：`?img=commons|own` 或存的偏好优先；否则看时区——大陆时区读本站（国内连 Wikimedia 不稳），其余读 Commons */
-export function preferCommons(): boolean {
+/** 读者明确选过的图源：`?img=commons|own`（会存下来）或存的偏好；没选过返回 null（交给探测） */
+export function explicitPreference(): boolean | null {
     if (typeof window === 'undefined') return false;
     try {
         const q = new URLSearchParams(window.location.search).get('img');
@@ -33,13 +39,51 @@ export function preferCommons(): boolean {
         }
         const saved = window.localStorage.getItem(COMMONS_PREF_KEY);
         if (saved === 'commons' || saved === 'own') return saved === 'commons';
-    } catch { /* 读不了偏好，按时区 */ }
-    try {
-        return !MAINLAND_TZ.has(Intl.DateTimeFormat().resolvedOptions().timeZone);
-    } catch {
-        return false;
-    }
+    } catch { /* 读不了偏好，交给探测 */ }
+    return null;
 }
+
+/** 浏览器里取一张小图看 Commons 通不通（超时算不通）；可注入 loader 便于测试 */
+export function probeCommons(loader: (url: string, timeoutMs: number) => Promise<boolean> = loadProbe): Promise<boolean> {
+    const day = new Date().toISOString().slice(0, 10);
+    return loader(`${COMMONS_PROBE_URL}?og=${day}`, PROBE_TIMEOUT_MS).catch(() => false);
+}
+
+function loadProbe(url: string, timeoutMs: number): Promise<boolean> {
+    return new Promise(resolve => {
+        const img = new Image();
+        const t = setTimeout(() => { img.src = ''; resolve(false); }, timeoutMs);
+        img.onload = () => { clearTimeout(t); resolve(img.naturalWidth > 0); };
+        img.onerror = () => { clearTimeout(t); resolve(false); };
+        img.src = url;
+    });
+}
+
+let probeP: Promise<boolean> | null = null;
+
+/**
+ * 读者该不该读 Commons（用户 12-08 定：所有书默认读 Commons，不再按时区猜；国内很多读者也连得上）。
+ * 明确选过的（`?img=`、存的偏好）优先；否则探测 Commons 是否可达，通就读 Commons，不通读 COS（本站图）。
+ * 探测结果在 localStorage 存 6 小时，同一页面只探一次。
+ */
+export function preferCommons(): Promise<boolean> {
+    const pref = explicitPreference();
+    if (pref !== null) return Promise.resolve(pref);
+    if (typeof window === 'undefined') return Promise.resolve(false);
+    try {
+        const raw = window.localStorage.getItem(PROBE_KEY);
+        const hit = raw ? JSON.parse(raw) as { ok?: unknown; t?: unknown } : null;
+        if (hit && typeof hit.ok === 'boolean' && typeof hit.t === 'number' && Date.now() - hit.t < PROBE_TTL_MS) return Promise.resolve(hit.ok);
+    } catch { /* 坏缓存当没有 */ }
+    probeP ??= probeCommons().then(ok => {
+        try { window.localStorage.setItem(PROBE_KEY, JSON.stringify({ ok, t: Date.now() })); } catch { /* 存不了就只管这次 */ }
+        return ok;
+    });
+    return probeP;
+}
+
+/** 测试用：清掉本页面的探测结果 */
+export function resetCommonsProbe(): void { probeP = null; }
 
 /** 国内书影（COS 单版整页，1-bit 无损 WebP）：同一套矩阵／摆正路径，见 ops/iiif/pagemeta.py::bim_cos */
 export function validCos(c: unknown): c is CanvasCommons {
@@ -223,7 +267,8 @@ export function commonsResolver(url: string): Promise<HTMLImageElement | null> |
         resolverCache.set(url, hit);   // 最近使用排到最后
         return hit;
     }
-    const fallback = () => (spec.fb ? plainImage(spec.fb) : Promise.resolve(null));
+    // fb 本身是摆正地址（Commons 页退 COS 整页）就照样摆正；普通地址直接取；都取不到再用原图（不摆正，但单页书框按比例仍对得上）
+    const fallback = async () => (spec.fb ? await (commonsResolver(spec.fb) ?? plainImage(spec.fb)) : null) ?? plainImage(spec.src);
     const work = (async () => {
         const obj = await warpToObjectUrl(spec);
         if (!obj) return null;
@@ -252,7 +297,12 @@ export function displayImageUrl(url: string): Promise<string> {
     if (!p) {
         const work = warpToObjectUrl(spec).catch(() => null);
         const timeout = new Promise<null>(r => setTimeout(() => r(null), TIMEOUT_MS));
-        p = Promise.race([work, timeout]).then(r => r ?? spec.fb ?? spec.src);
+        p = Promise.race([work, timeout]).then(async r => {
+            if (r) return r;
+            if (spec.fb && parseWarpUrl(spec.fb)) return displayImageUrl(spec.fb);   // Commons 退 COS 整页：同样摆正
+            if (spec.fb && await plainImage(spec.fb)) return spec.fb;   // 本站图在才用；COS 页没有，用原图
+            return spec.src;
+        });
         displayCache.set(url, p);
     }
     return p;

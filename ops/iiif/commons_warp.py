@@ -112,3 +112,98 @@ def canvas_commons(table, page):
         'table_rev': table.get('rev'), 'page_sha256': page.get('sha256'),
         'attribution': '景印文淵閣四庫全書，Wikimedia Commons',
     }
+
+
+# ─── 通用：任一部 Commons 来源的书（全唐文、史記、脉经、朱楓林集…）────────────────────────────
+# 四庫總目（文淵閣本）按版框透视摆正，走上面的 canvas_commons；别的书页图是源件某页的原样或裁剪，
+# 页面范围旁车（guji-pagemeta/1）给出「页图 → 源页」的 H，或页表 ops 只有 crop，就能直接算出「缩略图 → 页图」矩阵。
+# Commons 的 DjVu／PDF 页缩略图（pageN-<宽>px-<文件名>.jpg）按该页原尺寸等比缩放，宽度可放大，所以矩阵就是 inv(k·H)。
+# 档位一律 3840（Commons 页缩略图的最高档）。
+
+PAGE_NO_RE = re.compile(r'_(\d{1,5})\.(?:tiff?|jpe?g|jp2|png|pbm|pgm|ppm)$', re.I)
+
+
+def commons_file_url(source):
+    """Commons 来源项 → upload.wikimedia.org 原址；`commons_url` 空时按 `commons_title` 的 md5 目录推出。认不出返回 None。"""
+    url = source.get('commons_url')
+    if url:
+        return url if '/wikipedia/commons/' in url else None
+    title = source.get('commons_title') or ''
+    if not title.startswith('File:'):
+        return None
+    import hashlib
+    name = title[len('File:'):].strip().replace(' ', '_')
+    if not name:
+        return None
+    name = name[0].upper() + name[1:]
+    h = hashlib.md5(name.encode('utf-8')).hexdigest()
+    return f'https://upload.wikimedia.org/wikipedia/commons/{h[0]}/{h[:2]}/{urllib.parse.quote(name)}'
+
+
+def thumb_url_w(file_url, page_no, width):
+    pre, _, rest = file_url.partition('/wikipedia/commons/')
+    name = rest.rsplit('/', 1)[1]
+    return f'{pre}/wikipedia/commons/thumb/{rest}/page{page_no}-{width}px-{name}.jpg'
+
+
+def source_page_no(page):
+    """页表一页的 `src`（`s1:CADAL01022799_0002.tif`）→ 源件页号 2；页表已有 `djvu_page` 用它。认不出返回 None。"""
+    if page.get('djvu_page'):
+        return int(page['djvu_page'])
+    ref = page.get('src') or ''
+    _, _, comp = ref.partition(':')
+    m = PAGE_NO_RE.search(comp)
+    return int(m.group(1)) if m and int(m.group(1)) > 0 else None
+
+
+def page_to_source(page, entry=None):
+    """页图 → 源页的 (H 3×3, 源页宽, 源页高)；算不出返回 None。
+    - 旁车有这页且 `src.id` 指向源件（`s1:…`）：H、源页宽高照旁车；
+    - 否则页表 ops 只有 crop（或没有 ops）：H＝平移，源页宽高只有在没有 ops 时才知道（＝页图宽高）。"""
+    if entry and not str(entry.get('src', {}).get('id', '')).startswith('sha256:'):
+        H = [[float(v) for v in r] for r in entry['H']]
+        return H, int(entry['src']['w']), int(entry['src']['h'])
+    ops = page.get('ops') or []
+    if ops:
+        return None   # 裁过的页没有旁车就不知道源页尺寸，不挂
+    if entry and any(abs(a - b) > 1e-9 for a, b in zip([v for r in entry['H'] for v in r], [1, 0, 0, 0, 1, 0, 0, 0, 1])):
+        return None   # 旁车以页图本身为源图且不是单位阵：不是原样页，不挂
+    return [[1.0, 0, 0], [0, 1.0, 0], [0, 0, 1.0]], int(page['w']), int(page['h'])
+
+
+def _inv3(m):
+    (a, b, c), (d, e, f), (g, h, i) = m
+    det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g)
+    if abs(det) < 1e-12:
+        return None
+    return [[(e * i - f * h) / det, (c * h - b * i) / det, (b * f - c * e) / det],
+            [(f * g - d * i) / det, (a * i - c * g) / det, (c * d - a * f) / det],
+            [(d * h - e * g) / det, (b * g - a * h) / det, (a * e - b * d) / det]]
+
+
+def canvas_commons_generic(table, page, entry=None, attribution=None):
+    """页表一页（＋旁车该页）→ canvas 的 `bim:commons`；来源不是 Commons、认不出源件页号或算不出矩阵返回 None。"""
+    src = next((s for s in table.get('sources', []) if s.get('key') == (page.get('src') or '').partition(':')[0]), None)
+    if not src or src.get('kind') != 'commons':
+        return None
+    file_url = commons_file_url(src)
+    if file_url and not file_url.lower().endswith('.djvu'):
+        return None   # PDF（脉经）：Commons 渲染的页带边距、比例与内嵌图不同（A20 12-08 实测 IoU 仅 0.70），核准前不挂
+    n = source_page_no(page)
+    p2s = page_to_source(page, entry)
+    if not file_url or not n or not p2s:
+        return None
+    H, sw, sh = p2s
+    tw = THUMB_W   # 一律取 Commons 最高档 3840（4096 起报 400）：不走我们的流量，越清楚越好（用户 12-08）
+    k = tw / sw
+    inv = _inv3([[k * v for v in H[0]], [k * v for v in H[1]], list(H[2])])
+    if inv is None or abs(inv[2][2]) < 1e-12:
+        return None
+    z = inv[2][2]
+    return {
+        'url': thumb_url_w(file_url, n, tw),
+        'width': tw, 'height': round(sh * k),
+        'matrix': [float(f'{v / z:.10g}') for r in inv for v in r],
+        'table_rev': table.get('rev'), 'page_sha256': page.get('sha256'),
+        'attribution': attribution or 'Wikimedia Commons',
+    }

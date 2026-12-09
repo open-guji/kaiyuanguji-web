@@ -13,11 +13,12 @@ import { getTransport } from '@/lib/transport';
 import { useSource } from '@/components/common/SourceContext';
 import { getJson } from '@/lib/text-file';
 import { loadFacsimile } from '@/lib/facsimile';
-import { commonsResolver, displayImageUrl } from '@/lib/commons-warp';
+import { displayImageUrl } from '@/lib/commons-warp';
+import CellCrop, { readingTierOf } from '@/components/proof/CellCrop';
 import { canShow, cpLabel, puaShown, shownZi } from '@/lib/zi-display';
 import {
-    isPlaceholder, isSegDefect, reasonGroupKey, reasonGroupLabel, loadPendingDoc, contextAround, cropRect, getAid, loadProofing, pageColOf, positionIndex, preselect, readDone, resolvePage, alignFacsToCord,
-    refOpLabel, resolveCrop, cutConflict, type PendingSent, type SentMark, shownCandidates, candSourceWord, hardPairChoices, ctxWorthShowing, isDianHint, submitReview, itemFields, whyLabels, writeDone, boxInCrop,
+    isPlaceholder, isSegDefect, reasonGroupKey, reasonGroupLabel, loadPendingDoc, contextAround, getAid, loadProofing, pageColOf, positionIndex, preselect, readDone, resolvePage, alignFacsToCord,
+    refOpLabel, resolveCrop, cutConflict, type PendingSent, type SentMark, shownCandidates, candSourceWord, hardPairChoices, ctxWorthShowing, isDianHint, submitReview, itemFields, whyLabels, writeDone,
     type Box, type CellContext, type CordIndex, type DoneMap, type PendingCell, type ReadSlot, type ReviewChoice, type ShownCand,
     loadProofIndexLive, canonicalProofVol, volTitle, proofState, versionKeys, chapterTitles, buildToc, isAllVol, mergedKey, rawA, type ProofingLoad, type TocEntry,
     ALT_SHOW, releasedGroup, type AltCand, pickFields, type Pick,
@@ -111,55 +112,6 @@ function pillStyle(on: boolean, busy: boolean): React.CSSProperties {
         border: `1px solid ${on ? '#44403c' : '#ddd0b9'}`, background: on ? '#44403c' : '#fff', color: on ? '#fff' : '#57534e', cursor: busy ? 'default' : 'pointer' };
 }
 const BTN_CLASS = 'hover:brightness-95 active:brightness-90 disabled:hover:brightness-100';
-
-const imageCache = new Map<string, Promise<HTMLImageElement | null>>();
-function loadImage(url: string): Promise<HTMLImageElement | null> {
-    let p = imageCache.get(url);
-    if (!p) {
-        // 海外读者的 Commons 书影：地址带摆正参数，要先按矩阵摆正成本站页图坐标，裁图和框才对得上
-        p = commonsResolver(url) ?? new Promise(resolve => {
-            const img = new Image();
-            img.onload = () => resolve(img);
-            img.onerror = () => resolve(null);
-            img.src = url;
-        });
-        imageCache.set(url, p);
-        p.then(img => { if (!img) imageCache.delete(url); }); // 失败不缓存，下次再试
-    }
-    return p;
-}
-
-/** 只负责把原页图的一块画出来，不读回像素。裁图带四周方便认字，红框标出这一格实际识别的范围（用户 2026-10-20） */
-function CellCrop({ src, crop, estimated, size = 160 }: { src: string; crop: { box: [number, number, number, number]; canvasWidth: number }; estimated?: boolean; size?: number }) {
-    const [bx, by, bw, bh] = crop.box;
-    const cw = crop.canvasWidth;
-    const ref = useRef<HTMLCanvasElement>(null);
-    const [failed, setFailed] = useState(false);
-    useEffect(() => {
-        let cancelled = false;
-        loadImage(src).then(img => {
-            const cv = ref.current;
-            if (cancelled || !cv) return;
-            if (!img) return setFailed(true);
-            const c = { box: [bx, by, bw, bh] as [number, number, number, number], seq: '', canvasWidth: cw };
-            const [sx, sy, sw, sh] = cropRect(c, img.naturalWidth, img.naturalHeight);
-            const scale = Math.min(2, size / Math.max(sw, sh));
-            cv.width = Math.max(1, Math.round(sw * scale));
-            cv.height = Math.max(1, Math.round(sh * scale));
-            const g = cv.getContext('2d');
-            if (!g) return;
-            g.drawImage(img, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
-            const [ix, iy, iw, ih] = boxInCrop(c, img.naturalWidth, img.naturalHeight).map(n => n * scale);
-            g.strokeStyle = estimated ? 'rgba(230,140,0,0.95)' : 'rgba(221,51,51,0.9)';
-            if (estimated) g.setLineDash([5, 4]);   // 推算的位置画虚线，别当成实测框
-            g.lineWidth = 2;
-            g.strokeRect(ix - 1, iy - 1, iw + 2, ih + 2);
-        });
-        return () => { cancelled = true; };
-    }, [src, bx, by, bw, bh, cw, estimated, size]);
-    if (failed) return <div style={{ color: '#999', fontSize: 12 }}>原图加载失败</div>;
-    return <canvas ref={ref} aria-label="原页裁图（红框是这一格）" style={{ maxWidth: size, maxHeight: size, background: '#eee' }} />;
-}
 
 interface CellRowProps {
     cell: PendingCell;
@@ -800,7 +752,7 @@ function PagePanel({ page, pageNo, canvasW, canvasH, boxes, selected, onSelect, 
                 ) : (
                     <div style={{ position: 'relative', margin: '0 auto', width: zoom === 1 ? `min(100%, calc(${fitHeight} * ${W / H}))` : `${zoom * 100}%` }}>
                         {src && failed !== src
-                            ? <img src={src} alt={`第 ${pageNo} 页书影`} onLoad={() => setLoaded(src)} onError={() => setFailed(src)} style={{ display: 'block', width: '100%', height: 'auto' }} />
+                            ? <img src={src} alt={`第 ${pageNo} 页书影`} onLoad={() => setLoaded(src)} onError={() => { const r = readingTierOf(src); if (r && rawSrc) setResolved({ raw: rawSrc, url: r }); else setFailed(src); }} style={{ display: 'block', width: '100%', height: 'auto' }} />
                             : <div style={{ paddingTop: `${(H / W) * 100}%`, color: '#999', fontSize: 13 }}>书影加载失败</div>}
                         {boxes.map(b => {
                             const on = b.a === selected;

@@ -41,6 +41,7 @@ import io
 import json
 import os
 import random
+import re
 import statistics
 import sys
 import time
@@ -661,6 +662,28 @@ def walk_files(root):
             yield full, os.path.relpath(full, root).replace(os.sep, '/')
 
 
+def cos_main_image(man):
+    """有 bim:cos 的 canvas 主图改指 COS 黑白整页（单页书 Image，合扫页 SpecificResource＋xywh），页序记进 bim:leaf；见 cos_body.py。"""
+    import cos_body
+    new, st = cos_body.rebody(man)
+    if st['no_leaf']:
+        raise SystemExit(f'❌ {st["no_leaf"]} 个 canvas 取不到页序，不能改主图')
+    return new
+
+
+OLD_TIER = re.compile(r'^iiif/[^/]+/[^/]+/(?:[A-Za-z][A-Za-z0-9]*/)?\d{4}[a-z]?/(?:full/[^/]+/0/default\.(?:webp|jpg)|info\.json)$')
+
+
+def drop_old_tiers(root):
+    """删掉本地输出里的旧本站档（<册>/[段/]<页序>/full/…、info.json），只留 manifest、Collection、srcbw。返回删了几个。"""
+    n = 0
+    for full, key in list(walk_files(root)):
+        if OLD_TIER.match(key):
+            os.remove(full)
+            n += 1
+    return n
+
+
 def upload_tree(root, workers=16, force=False):
     """分三批传：图和 info.json → 各册 manifest → 书级 Collection。前一批有失败就抛出，后一批不传，
     线上不会出现指向缺图的 manifest、指向缺 manifest 的 Collection。
@@ -669,7 +692,7 @@ def upload_tree(root, workers=16, force=False):
     manifest 和 Collection 小而且会变，每次都传。force=True 不看 ETag，全部重传。
     返回里的 uploaded 是真正写过的 key，供 verify_online 只核对这些。"""
     files = list(walk_files(root))
-    # 内容闸：srcbw 下只收 1-bit 无损 WebP、宽 ≤3840；一个不合格就整批拒传（什么都不写）。其它新书不再传旧的 1200／300／原宽档。
+    # 内容闸：srcbw 下只收 1-bit 无损 WebP、宽 ≤1600；一个不合格就整批拒传（什么都不写）。其它新书不再传旧的 1200／300／原宽档。
     bad = []
     for full, key in files:
         if '/srcbw/' in key:
@@ -678,7 +701,7 @@ def upload_tree(root, workers=16, force=False):
             if why:
                 bad.append(f'{key}：{why}')
     if bad:
-        raise SystemExit(f'❌ srcbw 内容闸拒传 {len(bad)} 个文件（规格：1-bit 无损 WebP、宽≤3840）：\n  ' + '\n  '.join(bad[:20]))
+        raise SystemExit(f'❌ srcbw 内容闸拒传 {len(bad)} 个文件（规格：1-bit 无损 WebP、宽≤1600）：\n  ' + '\n  '.join(bad[:20]))
     cos = Cos()
     coll = [f for f in files if f[1] == collection_key()]
     mans = [f for f in files if f[1].endswith('/manifest.json') and f not in coll]
@@ -848,6 +871,8 @@ def main(argv=None):
         r['stats']['wall_s'] = round(time.perf_counter() - t0, 1)
         commons = None if a.no_commons else usable_commons(v, meta, commons_file(meta['ia']))
         man = build_manifest(v, meta, r['canvases'], commons, ia=not a.no_ia)
+        if a.cos_tier:
+            man = cos_main_image(man)   # 主图缺省指 COS 1600 黑白整页（旧本站档 12-08 已删）
         r['stats']['commons'] = commons['name'] if commons else None
         p = os.path.join(out, manifest_key(v))
         with open(p, 'w', encoding='utf-8') as f:
@@ -873,6 +898,8 @@ def main(argv=None):
                 if n == 'manifest.json':
                     os.remove(os.path.join(root, n))
     if a.upload:
+        if a.cos_tier:
+            report['dropped_old_tiers'] = drop_old_tiers(out)   # 主图已指黑白整页：旧 1200／300／原宽档不再上传
         report['upload'] = upload_tree(out, force=a.force)
         up_keys = report['upload'].pop('uploaded_keys')
         print('上传：' + json.dumps(report['upload'], ensure_ascii=False), flush=True)

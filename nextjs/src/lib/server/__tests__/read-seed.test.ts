@@ -1,8 +1,8 @@
 /**
  * @jest-environment node
  */
-import { describe, it, expect, jest } from '@jest/globals';
-import { isReadSeedEnabled, parseReadSeed, loadReadSeed, withReadSeed, type ReadSeed } from '../read-seed';
+import { describe, it, expect, jest, beforeEach } from '@jest/globals';
+import { isReadSeedEnabled, parseReadSeed, loadReadSeed, withReadSeed, resetReadSeedMiss, type ReadSeed } from '../read-seed';
 
 const ID = 'd59f2abc';
 const MANIFEST = { id: ID, versions: [{ key: 'default', kind: 'transcription' }, { key: 'wikisource', kind: 'transcription' }] };
@@ -10,6 +10,7 @@ const INDEX = { chapters: [{ n: 1, file: '001', title: '序' }], type: 'catalog'
 const seed = (over: Record<string, unknown> = {}) => ({ v: 1, manifest: MANIFEST, primary: { key: 'default', index: INDEX }, ...over });
 
 describe('read-seed（overview#345 方案 B）', () => {
+    beforeEach(() => resetReadSeedMiss());
     it('isReadSeedEnabled：只认数字 1', () => {
         expect(isReadSeedEnabled({ readSeed: 1 })).toBe(true);
         for (const v of [undefined, null, 0, 2, '1', true, {}]) expect(isReadSeedEnabled({ readSeed: v })).toBe(false);
@@ -40,7 +41,15 @@ describe('read-seed（overview#345 方案 B）', () => {
     it('loadReadSeed：取数抛错、404 都返回 null，不抛', async () => {
         expect(await loadReadSeed(ID, async () => { throw new Error('boom'); })).toBeNull();
         expect(await loadReadSeed(ID, async () => null)).toBeNull();
+        resetReadSeedMiss();
         expect(await loadReadSeed(ID, (async () => seed()) as never)).not.toBeNull();
+    });
+
+    it('loadReadSeed：取不到的记住，10 分钟内不再发请求', async () => {
+        const get = jest.fn(async () => null);
+        await loadReadSeed(ID, get as never);
+        await loadReadSeed(ID, get as never);
+        expect(get).toHaveBeenCalledTimes(1);
     });
 
     it('withReadSeed：manifest 与主版本 index 用 seed，其余地址原样转给底层', async () => {

@@ -1,10 +1,35 @@
 'use client';
 // 形近字簇批量判：一票定一簇（页上展示的格，≤48）。点图把「这一格不是这个字」剔出去（excluded，不写事件、留待审），
 // 选一个 options，提交 → kind=cluster_vote，payload {choice, excluded:["册#u"…]}，cluster_id 原样带回。
-import { useEffect, useState } from 'react';
-import { PROOF_BASE, getAid, CELLREVIEW_API } from '@/lib/proofing';
+// 单字图（用户 12-08 定）：一律取整页书影（Commons 或 COS 整页），按 cord 坐标截取；不读簇页旁预切的小图（img 字段不再用）。
+import { useEffect, useMemo, useState } from 'react';
+import { createTextApi } from 'book-index-ui';
+import { PROOF_BASE, getAid, CELLREVIEW_API, alignFacsToCord, loadCord, resolveCrop, type CordIndex, type PendingCell } from '@/lib/proofing';
+import { loadFacsimile } from '@/lib/facsimile';
+import { getTransport } from '@/lib/transport';
+import { getJson } from '@/lib/text-file';
+import { useSource } from '@/components/common/SourceContext';
+import CellCrop from '@/components/proof/CellCrop';
 
-export interface ClusterCell { book: string; key: string; u: number | string; img: string }
+export interface ClusterCell { book: string; key: string; u: number | string; img?: string }
+
+/** 一册的 cord 与整页书影（cord 页序 → 原宽档／摆正地址） */
+export interface VolPages { cord: CordIndex | null; hires: Map<string, string> }
+
+/** 格 key「册:页:列:槽」→ 册与格号（页:列:槽） */
+export function splitKey(key: string): { vol: string; a: string } {
+    const [vol, ...rest] = String(key).split(':');
+    return { vol, a: rest.join(':') };
+}
+
+/** 一格的截图来源：整页地址＋框；没坐标或没书影返回 null */
+export function cellCropOf(c: ClusterCell, vols: Map<string, VolPages>) {
+    const { vol, a } = splitKey(c.key);
+    const vp = vols.get(vol);
+    const crop = vp ? resolveCrop({ a } as PendingCell, vp.cord) : null;
+    const src = crop ? vp!.hires.get(crop.seq) : undefined;
+    return crop && src ? { src, crop } : null;
+}
 export interface ClusterRow { key: string; label?: string; options: string[]; n?: number; cells: ClusterCell[] }
 export interface ClustersDoc { cluster_id: string; book: string; family: string; clusters: ClusterRow[] }
 
@@ -18,7 +43,7 @@ export function parseClusters(raw: unknown): ClustersDoc | null {
     return { ...o, clusters };
 }
 
-function Cluster({ doc, row, imgBase }: { doc: ClustersDoc; row: ClusterRow; imgBase: string }) {
+function Cluster({ doc, row, vols }: { doc: ClustersDoc; row: ClusterRow; vols: Map<string, VolPages> | null }) {
     const [choice, setChoice] = useState('');
     const [excl, setExcl] = useState<Set<string>>(new Set());
     const [state, setState] = useState<'idle' | 'busy' | 'done' | string>('idle');
@@ -46,12 +71,12 @@ function Cluster({ doc, row, imgBase }: { doc: ClustersDoc; row: ClusterRow; img
                 {row.cells.map((c) => {
                     const r = cellRef(c);
                     const off = excl.has(r);
-                    const src = /^https?:/.test(c.img) ? c.img : `${imgBase}/${c.img}`;
+                    const cc = vols ? cellCropOf(c, vols) : null;
                     return (
                         <button key={r} type="button" data-testid="tile" aria-pressed={off} title={r} onClick={() => state !== 'done' && toggle(r)}
                             style={{ width: 72, height: 72, padding: 0, border: off ? '2px solid #dc2626' : '1px solid #d6d3d1', borderRadius: 4, background: '#fff', opacity: off ? 0.3 : 1, overflow: 'hidden' }}>
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img src={src} alt={r} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+                            {cc ? <CellCrop src={cc.src} crop={cc.crop} estimated={cc.crop.estimated} size={70} />
+                                : <span style={{ fontSize: 11, color: '#a8a29e' }}>{vols ? '无坐标' : '读取中'}</span>}
                         </button>
                     );
                 })}
@@ -77,6 +102,24 @@ function Cluster({ doc, row, imgBase }: { doc: ClustersDoc; row: ClusterRow; img
 export default function FamilyClusterClient({ book, family, clusterId }: { book: string; family: string; clusterId: string }) {
     const imgBase = `${PROOF_BASE}/${encodeURIComponent(book)}/family/${encodeURIComponent(family)}/${encodeURIComponent(clusterId)}`;
     const [doc, setDoc] = useState<ClustersDoc | null | 'loading'>('loading');
+    const { source } = useSource();
+    const transport = useMemo(() => getTransport(source), [source]);
+    const [vols, setVols] = useState<Map<string, VolPages> | null>(null);
+    // 各册 cord＋整页书影：簇里出现的册各取一次
+    useEffect(() => {
+        if (!doc || doc === 'loading') return;
+        let dead = false;
+        const api = createTextApi(transport);
+        const deps = { getManifest: (id: string) => api.getManifest(id), getIndex: (id: string, key: string) => api.getIndex(id, key), getFile: (id: string, key: string, file: string) => getJson(transport, id, key, file) };
+        const need = [...new Set(doc.clusters.flatMap(r => r.cells.map(c => splitKey(c.key).vol)))];
+        Promise.all(need.map(async (v): Promise<[string, VolPages]> => {
+            const cord = await loadCord(deps, book, v);
+            const facs = await loadFacsimile(book, cord?.iiifVol ?? v).catch(() => null);
+            const hires = new Map([...alignFacsToCord(facs ?? [], cord)].map(([seq, f]) => [seq, f.hiresUrl ?? f.url] as [string, string]));
+            return [v, { cord, hires }];
+        })).then(list => { if (!dead) setVols(new Map(list)); }).catch(() => { if (!dead) setVols(new Map()); });
+        return () => { dead = true; };
+    }, [doc, book, transport]);
     useEffect(() => {
         let dead = false;
         (async () => {
@@ -94,7 +137,7 @@ export default function FamilyClusterClient({ book, family, clusterId }: { book:
             {doc === 'loading' ? <p>读取中…</p> : doc === null ? <p role="alert">这一批簇页读不到，或已被新一轮取代，请向整理方要最新链接。</p> : (
                 <>
                     <p style={{ fontSize: 14, color: '#57534e' }}>每簇一票：先点掉不属于这一簇的格，再选这一簇是哪个字。拿不准选「看不清」或跳过。</p>
-                    {doc.clusters.map((r) => <Cluster key={r.key} doc={doc} row={r} imgBase={imgBase} />)}
+                    {doc.clusters.map((r) => <Cluster key={r.key} doc={doc} row={r} vols={vols} />)}
                 </>
             )}
         </main>

@@ -56,7 +56,7 @@ import { resolveDataDirs } from './lib/data-dirs.mjs';
 import { withCacheKey } from './lib/latest-cache-key.mjs';
 import { computeDataContentDigest } from './lib/data-content-digest.mjs';
 import { cosConcurrency } from './lib/cos-sync-decision.mjs';
-import { runQueue, cosSlots, cosSdkParallelLimit, setSlotAllocator } from './lib/h1-sync-core.mjs';
+import { runQueue, cosSlots, cosSdkParallelLimit, setSlotAllocator, md5AllWithCache } from './lib/h1-sync-core.mjs';
 import { slotAllocatorFromEnv } from './lib/cos-slots.mjs';
 import { computeBookVersions, buildBookVersionShards, bookVersionShardPath, BOOK_VERSION_SHARD_DIR } from './lib/book-versions.mjs';
 import { planVersionPrune, DEFAULT_KEEP_VERSIONS } from './lib/v-search-prune.mjs';
@@ -642,13 +642,8 @@ async function main() {
     const tHash = Date.now();
     const hashCache = loadHashCache();
     const cacheSizeBefore = hashCache.size;
-    let cacheHits = 0;
-    const localMd5 = new Map();  // relative → md5
-    for (const f of files) {
-        const { md5, hit } = md5WithCache(f, hashCache);
-        localMd5.set(f.relative, md5);
-        if (hit) cacheHits++;
-    }
+    // 未命中的多线程算（lib/md5-pool.mjs）：199 万个文件原来单线程 343 秒
+    const { localMd5, cacheHits } = await md5AllWithCache(files, hashCache);  // relative → md5
     saveHashCache(hashCache);
     console.log(`  hashed ${files.length} files in ${((Date.now() - tHash) / 1000).toFixed(1)}s (cache hit ${cacheHits}/${files.length}, cache size ${cacheSizeBefore}→${hashCache.size})`);
 
@@ -708,19 +703,15 @@ async function main() {
 
     const allFailures = [];
 
-    // ── Step 4a: 上传 shared 增量 ──
-    if (sharedToUpload.length > 0) {
-        console.log(`  uploading shared...`);
-        const r = await runQueue(sharedToUpload, cosSlots(), uploadOne, 'shared-up');
-        console.log(`  ✓ shared uploaded ${r.done}/${sharedToUpload.length} in ${r.elapsed.toFixed(1)}s`);
-        allFailures.push(...r.failures);
-    }
-
-    // ── Step 4b: 上传 isolated 全量 ──
-    if (isolatedToUpload.length > 0) {
-        console.log(`  uploading isolated (search shards)...`);
-        const r = await runQueue(isolatedToUpload, cosSlots(), uploadOne, 'isolated-up');
-        console.log(`  ✓ isolated uploaded ${r.done}/${isolatedToUpload.length} in ${r.elapsed.toFixed(1)}s`);
+    // ── Step 4a／4b: 上传 isolated 全量（8 个大文件、113 MB）与 shared 增量，合成一个队列 ──
+    // 原来 isolated 排在 shared 之后单独传，要多等约 5 分钟；两者互不依赖。isolated 放队首，大文件先开跑、与 shared 的小文件并行。
+    // 不是两个 runQueue 同时跑：动态并发份额（lib/cos-slots.mjs）按进程登记「剩余待传数」，同进程两个队列会互相覆盖登记。
+    // latest.json、legacy copy、孤儿清理都在整个队列成功之后（下面各步仍按 allFailures 判断）
+    const uploadItems = [...isolatedToUpload, ...sharedToUpload];
+    if (uploadItems.length > 0) {
+        console.log(`  uploading isolated (${isolatedToUpload.length} search shards) + shared (${sharedToUpload.length})...`);
+        const r = await runQueue(uploadItems, cosSlots(), uploadOne, 'shared-up');
+        console.log(`  ✓ uploaded ${r.done}/${uploadItems.length} in ${r.elapsed.toFixed(1)}s`);
         allFailures.push(...r.failures);
     }
 

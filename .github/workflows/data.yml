@@ -30,6 +30,7 @@ run-name: ${{ format('Data publish ({0}{1})', inputs.flow || 'text', inputs.targ
 #   钉住的一边就是线上正在用的那一版，打包产物里它那部分不变，增量同步只传真正变了的对象。
 #   钉住的 commit 来自线上指针（只有本流程在发布闸下写），所以发布闸把它当作和 main 同等可信。
 # 并发：每条流程一个 workflow 级组（publish-data-text／-index／-both），互相不会把对方排队的 run 顶掉；
+#   staging 演练单独一组（-staging）：2026-12-08 一次演练跑了 4 小时，占着 publish-data-text，把正式的每小时定时 run 一直挡在排队里。
 #   真正写正式前缀的 package 任务共用一把锁 publish-data-writer，任何时刻只有一个写者。不取消在跑的。
 
 on:
@@ -87,7 +88,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: publish-data-${{ inputs.flow || 'text' }}
+  group: publish-data-${{ inputs.flow || 'text' }}${{ inputs.target == 'staging' && '-staging' || '' }}
   cancel-in-progress: false
 
 env:
@@ -164,6 +165,20 @@ jobs:
           fi
           echo "should_run=true" >> "$GITHUB_OUTPUT"
           echo "· book-text 有更新（或无法确认），发布文本"
+
+      # 增量更新 P2（只报告，不影响是否发布）：这次 book-text 相对线上改了哪些书、能不能走增量快路径。
+      # 先攒一周分布再决定快路径的阈值；脚本取不到比对时输出 full，永远不让 check 失败。
+      - name: Changed items since live (report-only, incremental P2)
+        if: ${{ github.event_name == 'schedule' && steps.compare.outputs.should_run == 'true' && steps.compare.outputs.head_text != '' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LIVE_TEXT: ${{ steps.compare.outputs.live_text }}
+          HEAD_TEXT: ${{ steps.compare.outputs.head_text }}
+        run: |
+          git clone -q --depth 1 --filter=blob:none --sparse "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$RUNNER_TEMP/ops-src"
+          git -C "$RUNNER_TEMP/ops-src" sparse-checkout set ops
+          node "$RUNNER_TEMP/ops-src/ops/text-changed-items.mjs" --base "$LIVE_TEXT" --head "$HEAD_TEXT" --summary "$GITHUB_STEP_SUMMARY" | cut -c1-600
 
       # 落后告警（只在定时跑里）：定时会被 GitHub 延迟甚至偶尔丢掉，上传也可能连着失败；
       # book-text main 的 HEAD 与线上对不上、且那个提交已经过了 6 小时（文本每小时自动发），就开一张（或续一条）data-alert issue。
@@ -307,7 +322,7 @@ jobs:
       # 发布闸：后面所有会写 COS 的步骤都只看这一步的输出。逻辑从上到下，第一条命中的生效：
       #   ① prod_ref／text_ref 不是 main 且没勾 allow_ref_override → 不放行（任何目标，演练也一样）：
       #      带密钥的上传只跑 main 上的代码；联调分支只做检查
-      #   ② target=staging（手动演练）           → 放行，写 staging/ 前缀，不碰正式前缀，不看开关
+      #   ② target=staging（手动演练）           → 不放行，只做检查（12-08 用户定：staging 不许大规模读写）
       #   ③ only_sitemaps（手动）                 → 放行，只写 sitemaps/ 新目录，不看开关
       #   ④ 其余（正式前缀，prod_ref／text_ref 是 main） → 放行，上传到正式前缀（此时 deploy.yml 不再写数据，本流程是唯一写者）
       #   ⑤ 其它                                  → 只做检查，不上传（deploy.yml 仍是正式前缀的写者；定时跑也走这一条）
@@ -338,7 +353,9 @@ jobs:
           if [ "$refs_main" != true ] && [ "$ALLOW_OVERRIDE" != true ]; then
             why="prod_ref／text_ref 不是 main（${PROD_REF}／${TEXT_REF}）：带密钥的上传只跑 main 上的代码，只做检查（确需用别的 ref 请勾 allow_ref_override）"
           elif [ "$TARGET" = staging ]; then
-            publish=true; why="演练：写 staging/ 前缀，不碰正式前缀"
+            # 2026-12-08 用户定：staging 以后不许大规模读写（一次演练整份写 120 万个对象、11 GB）。测试站早已读正式前缀的数据，
+            # 演练只做检查、不上传；要验上传路径就看正式前缀的定时 run。
+            why="演练：staging 不许大规模读写（12-08 用户定），只做检查、不上传"
           elif [ "$sitemaps_only" = true ]; then
             publish=true; why="only_sitemaps：只往正式前缀的 sitemaps/ 新目录写"
           elif [ "$SPLIT_VAR" = true ]; then
@@ -500,33 +517,6 @@ jobs:
           path: ${{ runner.temp }}/data-package-stats.json
           if-no-files-found: ignore
           retention-days: 30
-
-      # h1 条目与 current/ 逐字节抽样比对（只报告）：这里先在本地把 h1 条目打出来再比（不含 h1 文本，见文件头）
-      - name: h1 entry vs current parity sampling (report-only, overview#470)
-        continue-on-error: true
-        timeout-minutes: 15
-        working-directory: nextjs
-        env:
-          SAMPLE_SIZE: '200'
-          SAMPLE_SEED: ${{ github.run_id }}
-        run: |
-          set +e
-          node scripts/bundle-hashed.mjs > "$RUNNER_TEMP/bundle-hashed.log" 2>&1; B=$?
-          if [ "$B" -ne 0 ]; then
-            tail -20 "$RUNNER_TEMP/bundle-hashed.log"
-            echo "::warning title=h1 条目打包失败::bundle-hashed.mjs 退出码 $B（只报告，不拦）"
-            exit 0
-          fi
-          node scripts/verify-hashed-parity.mjs > "$RUNNER_TEMP/parity-entry.log" 2>&1; E1=$?
-          {
-            echo "## h1 条目与 current/ 逐字节比对（抽样，只报告）"
-            echo
-            if [ "$E1" -eq 0 ]; then icon="✅"; else icon="🟡"; fi
-            echo "- $icon 退出码 $E1：$(grep -E '逐字一致' "$RUNNER_TEMP/parity-entry.log" | head -1)"
-          } >> "$GITHUB_STEP_SUMMARY"
-          cat "$RUNNER_TEMP/parity-entry.log"
-          [ "$E1" -eq 0 ] || echo "::warning title=h1 与 current/ 抽样不一致::条目比对退出码 $E1（只报告，不拦）"
-          exit 0
 
       # =====================================================================================================
       # 上传（overview#470 P1，设计 §2）。下面每一步都只在「发布闸」放行时才跑；COS 密钥只在 step 级 env 里。
@@ -835,6 +825,38 @@ jobs:
           SITEMAP_META: '{"productionCommitId":"${{ steps.clone.outputs.index_sha }}","textCommitId":"${{ steps.clone.outputs.text_sha }}"}'
         run: node scripts/upload-sitemaps.mjs
 
+      # h1 条目与 current/ 逐字节抽样比对（只报告）。放在上传之后（2026-12-08 提速）：它只报告、不拦，原来排在同步前要多占约 5.5 分钟，
+      # 数据晚上线。同步那一步已经把 h1 条目打在 $KYG_DATA_ROOT/data-h1 里，直接用；同步被跳过／没放行（只检查）时才在这里自己打一遍（不含 h1 文本，见文件头）。
+      - name: h1 entry vs current parity sampling (report-only, overview#470)
+        continue-on-error: true
+        timeout-minutes: 15
+        working-directory: nextjs
+        env:
+          SAMPLE_SIZE: '200'
+          SAMPLE_SEED: ${{ github.run_id }}
+        run: |
+          set +e
+          if [ -f "$KYG_DATA_ROOT/data-h1/manifest-root.json" ]; then
+            echo "· 复用同步步骤已打好的 h1 条目：$KYG_DATA_ROOT/data-h1"; B=0
+          else
+            node scripts/bundle-hashed.mjs > "$RUNNER_TEMP/bundle-hashed.log" 2>&1; B=$?
+          fi
+          if [ "$B" -ne 0 ]; then
+            tail -20 "$RUNNER_TEMP/bundle-hashed.log"
+            echo "::warning title=h1 条目打包失败::bundle-hashed.mjs 退出码 $B（只报告，不拦）"
+            exit 0
+          fi
+          node scripts/verify-hashed-parity.mjs > "$RUNNER_TEMP/parity-entry.log" 2>&1; E1=$?
+          {
+            echo "## h1 条目与 current/ 逐字节比对（抽样，只报告）"
+            echo
+            if [ "$E1" -eq 0 ]; then icon="✅"; else icon="🟡"; fi
+            echo "- $icon 退出码 $E1：$(grep -E '逐字一致' "$RUNNER_TEMP/parity-entry.log" | head -1)"
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/parity-entry.log"
+          [ "$E1" -eq 0 ] || echo "::warning title=h1 与 current/ 抽样不一致::条目比对退出码 $E1（只报告，不拦）"
+          exit 0
+
   # ---------------------------------------------------------------------------------------------------------
   # 刷新（设计 §5）：数据真的换了（current/ 同步成功）才跑。三类事，都不拦（失效没生效最坏是条目页按 s-maxage 一小时自然过期）：
   #   ① 清数据指针的 CDN 缓存（latest.json、h1 根、sitemaps 索引）——只清这几个数据地址，不清整站；
@@ -912,9 +934,11 @@ jobs:
   # 它读的是 bundle-data.mjs 打出来的整个 items/，所以要在这里按 package 用的同一对 commit 重新克隆＋build_derived＋打包
   # （缓存命中约 +3～4 分钟，与 refresh／verify-live 并行）。只在「线上 h1 文本指针记的 book-text commit ≠ 这次的」时才做；
   # 演练勾了 force_sync（只 staging 生效）则一定做。写的前缀与 package 一致（演练＝staging/）。
+  # 2026-12-08 用户定：h1 文本生产没有读者，停写并删掉 COS 上的 h1/text*（约 10 GB）。仓库变量 H1_TEXT_ENABLED=true 才重新开
+  # （开前要等 NEXT_PUBLIC_DATA_LAYOUT=hashed 真要上线；第一次会整份重传约 3.7 GB）。
   h1-text:
     needs: package
-    if: ${{ !cancelled() && needs.package.outputs.data_published == 'true' && needs.package.outputs.sitemaps_only != 'true' }}
+    if: ${{ !cancelled() && vars.H1_TEXT_ENABLED == 'true' && needs.package.outputs.data_published == 'true' && needs.package.outputs.sitemaps_only != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     # 任务级 continue-on-error：红了不让整个 run 变红（它是不拦的附属任务）；失败会写 ::warning:: 和摘要

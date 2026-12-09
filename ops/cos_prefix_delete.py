@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """COS 整前缀清理：默认 dry-run（只列对象数与 GB），加 --delete 才删。
 
-只允许白名单前缀（ALLOWED），免得手滑清掉正式数据。当前白名单：staging/（测试站／演练的数据副本，
-测试站构建已按 SPLIT 读正式前缀，不读它）。
+只允许白名单前缀（ALLOWED），免得手滑清掉正式数据。当前白名单：
+- staging/：测试站／演练的数据副本，测试站构建已按 SPLIT 读正式前缀，不读它；
+- h1/text：h1 文本（h1/text/、h1/text-manifest/、h1/text-roots/、h1/text-manifest-root.json），生产没有读者，
+  2026-12-08 用户定停写并删除（data.yml 的 h1-text 任务缺省关，仓库变量 H1_TEXT_ENABLED=true 才开）。
 
 用法（需 COS_SECRET_ID／COS_SECRET_KEY／COS_BUCKET）：
     python3 ops/cos_prefix_delete.py --prefix staging/             # dry-run
     python3 ops/cos_prefix_delete.py --prefix staging/ --delete    # 真删（逐个 DELETE，可重跑）
+    python3 ops/cos_prefix_delete.py --prefix h1/text              # h1 文本（不带结尾斜杠：连 text-manifest*、text-roots 一起）
 """
 import argparse, concurrent.futures as cf, hashlib, hmac, os, sys, time, urllib.error, urllib.parse, urllib.request
 from collections import defaultdict
@@ -14,7 +17,7 @@ from collections import defaultdict
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cos_usage  # noqa: E402
 
-ALLOWED = ('staging/',)
+ALLOWED = ('staging/', 'h1/text')
 # 不删的键（Deploy 11-05 要求保留四个小指针文件）
 KEEP = {
     'staging/': {'staging/web.json', 'staging/latest.json', 'staging/h1/manifest-root.json', 'staging/h1/text-manifest-root.json'},

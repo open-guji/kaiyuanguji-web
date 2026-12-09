@@ -35,6 +35,15 @@ export const PENDING_REASONS = {
         "hint": "本页列宽不均，版框可能量错，先看整页",
         "ui": "page"
     },
+    // S05 manual_cells_remapped：cv v0.9.6 起 row_segment 列旗 manual_cells_remapped（钉子按 geom 换算、角点位移 >3px）；出单时这一列的格（含已放行的）捞回待审，挂 doubt manual_cells_remapped（manager v0.6.36）
+    "manual_cells_remapped": {
+        "code": "S05",
+        "category": "segmentation",
+        "route": "human",
+        "label": "钉子换算待核",
+        "hint": "这一列是人钉的格，列图变了、钉子已自动换到新列图，有的格挪了 3px 以上；看格框还框不框得住字，字对就确认",
+        "ui": "confirm"
+    },
     // S04 seg_defect：人或闸标了切坏格（confirm v=seg_defect，或单上 cls=seg_defect）；史記夹注两行分法不均、按整理本切的格（doubt 码 jiazhu_uneven，cv#1011）也归这里，细分 jiazhu_uneven；整理本这位没字、且格框比本页同类格小得多（边长 <0.6 倍中位数，或长宽比 <0.35；半截字、墨点、框角）的碎片格也归这里，细分 clipped（R02 深挖 11-06）
     "seg_defect": {
         "code": "S04",
@@ -44,13 +53,13 @@ export const PENDING_REASONS = {
         "hint": "这一格切得不完整，机器认不出字；请看书影，把字直接写进框里",
         "ui": "free"
     },
-    // S05 manual_cells_remapped：这一列是人钉的格，列图变了、钉子已自动换到新列图，有的格挪了 3px 以上（manager v0.6.37；本条先按 GM2 来信手补，下次从 manager 重新生成会覆盖）
-    "manual_cells_remapped": {
-        "code": "S05",
-        "category": "segmentation",
+    // L06 symbol_cell：整理本这一位没字（ref 为空），且机器字∈口囗□日四，或库前三含○（cv symbol_ref_blank 缺省开后同口径，GUJI-777）；与 seg_defect 并判时让给本类——原先这类格因格框小（frag）被归 seg_defect/clipped，其实框没切坏（SJ 12-08，史記 17/40/41 册 7 格）；人或闸明确标的 seg_defect（cls／疑问码）仍归 seg_defect。detail 写符号本身（○ 或机器字）。按符号批量定人裁模板见 wiki/反馈迭代/符号格批量定人裁.md
+    "symbol_cell": {
+        "code": "L06",
+        "category": "glyph_lib",
         "route": "human",
-        "label": "钉子换算待核",
-        "hint": "这一列是人钉的格，列图变了、钉子已自动换到新列图，有的格挪了 3px 以上；看格框还框不框得住字，字对就确认",
+        "label": "符号格",
+        "hint": "图上是圈号○一类的符号，整理本这一位是空的，库首位被认成口、囗、日等；框没切坏，看图确认是不是符号",
         "ui": "confirm"
     },
     // D01 occluded_with_ref：成因 D（印章框内＋噪点≥4），整理本有字
@@ -215,13 +224,13 @@ export const PENDING_REASONS = {
         "hint": "整理本这里是没收进 Unicode 的僻字，暂时找不到合适异体字；已判过，页面先显示字图不留字，将来找到字按码位统一回填（不同于真图／小篆的留图不留字）",
         "ui": "confirm"
     },
-    // R01 ref_lacuna：整理本这位是〓或私用码；先走新图源文本层与私用码表（cv#932），再大模型，读不准的人审
+    // R01 ref_lacuna：整理本这位是〓、▣（以图代字）或私用码；先走新图源文本层与私用码表（cv#932），再大模型，读不准的人审
     "ref_lacuna": {
         "code": "R01",
         "category": "reference",
         "route": "algo",
         "label": "参校本缺字",
-        "hint": "参校本这里写的是〓（没码位的生僻字），请从图上读；若是字形引述（「古文作〓」「說文作〓」等），不硬录常用字，标「图片格」只留图，说明写引述什么字",
+        "hint": "参校本这里写的是〓（没码位的生僻字）或▣（以图代字），请从图上读；若是字形引述（「古文作〓」「說文作〓」等），不硬录常用字，标「图片格」只留图，说明写引述什么字",
         "ui": "free"
     },
     // R02 ref_gap：整理本这位没字，且不成片（不属 S01/S02）

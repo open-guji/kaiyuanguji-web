@@ -161,9 +161,11 @@ export async function writeInboxStrictMany(context, kind, entries) {
     const body = JSON.stringify({ items: items.slice(i, i + INBOX_WRITE_BATCH) });
     let lastErr;
     let ok = false;
+    const attempts = []; // 每次尝试的诊断：{n, ms, status 或 err}，失败时挂在错误上，成功的由调用方用 lastWriteDiag 取
     for (let attempt = 1; attempt <= 2 && !ok; attempt += 1) {
       const ctl = new AbortController();
       const timer = setTimeout(() => ctl.abort(), 4000);
+      const t0 = Date.now();
       try {
         const res = await fetch(`${base}/v1/web/inbox`, {
           method: 'POST',
@@ -171,17 +173,24 @@ export async function writeInboxStrictMany(context, kind, entries) {
           body,
           signal: ctl.signal,
         });
+        attempts.push({ n: attempt, ms: Date.now() - t0, status: res.status });
         if (res.ok) { ok = true; break; }
         lastErr = new Error(`D1 收件箱写入 HTTP ${res.status}`);
         if (res.status >= 400 && res.status < 500 && res.status !== 429) break;
       } catch (e) {
         lastErr = e;
+        attempts.push({ n: attempt, ms: Date.now() - t0, err: (e && e.name === 'AbortError') ? 'timeout4s' : String((e && e.message) || e).slice(0, 60) });
       } finally { clearTimeout(timer); }
       if (attempt < 2) await new Promise((r) => setTimeout(r, 250));
     }
-    if (!ok) throw lastErr;
+    lastWriteDiag = attempts;
+    if (!ok) { if (lastErr && typeof lastErr === 'object') lastErr.attempts = attempts; throw lastErr; }
   }
 }
+
+/** 最近一次 writeInboxStrictMany 的各次尝试（isolate 内最后一次，仅供日志；并发时可能串，只作参考） */
+let lastWriteDiag = [];
+export function getLastWriteDiag() { return lastWriteDiag; }
 
 /** 读一页：kind、可选 prefix／book、after（seq）、limit。返回 { items:[{seq,key,value,...}], next, hasMore }；失败抛错。 */
 export async function readInboxPage(context, { kind, prefix = '', book = '', after = 0, limit = 200 }) {
