@@ -1,5 +1,5 @@
 /**
- * 反馈入口（N7，overview#260）：导航栏「反馈」、条目页「这条有误？」、阅读页选字「报错」。
+ * 反馈入口（N7，overview#260）：导航栏「反馈」、条目页「这条有误？」、阅读页右栏「报告错字」（选字浮条的「报错」按钮 #1110 已删）。
  *
  * `/api/feedback` 一律拦下来 mock，不向任何站点提交：正式站与测试站共用正式的 KV，
  * 真提交一条就是一条混进用户反馈里的垃圾数据。拦截挂在 context 上，先于页面任何请求生效，
@@ -19,7 +19,6 @@ const C = ANCHORS.collated;
  * 阅读页地址里的章号是三位短形式，见 lib/reader-route.ts
  */
 const JUAN = '002';
-const READER_CATEGORY = new RegExp(`${C.sampleJuanCategory}|${C.sampleJuanCategorySimplified}`);
 
 interface Captured {
     posts: Record<string, unknown>[];
@@ -108,46 +107,6 @@ test.describe('反馈入口（N7）', () => {
 
         await fillAndSubmit(page, 'e2e：条目页报错');
         expect(captured.posts[0]).toMatchObject({ type: 'bug', content: 'e2e：条目页报错', resourceId: WORK });
-    });
-
-    test('阅读页：选中文字「报错」，选中的文字拼在正文开头，章号随 pageUrl', async ({ page, request }) => {
-        test.skip(!SITE.fullstack, `${SITE.host} 是静态站，没有阅读页路由`);
-        await requireNewTextData(request, C.id, '阅读页反馈（新结构）');
-        await page.goto(`${TARGET}/read/${C.id}/${JUAN}`);
-        await requireN7(page);
-        await expect(page.getByRole('heading', { name: READER_CATEGORY }))
-            .toBeVisible({ timeout: 30_000 });
-
-        // 选中正文里第一段长文字的前 8 个字（阅读器把自己的样式表插在正文容器里，要跳过 <style>）
-        const picked = await page.evaluate(() => {
-            const main = document.querySelector('main')!;
-            const walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT, {
-                acceptNode: (n) => ((n.textContent ?? '').trim().length > 20 && !n.parentElement?.closest('style, script, template, button, input, header, nav')
-                    ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP),
-            });
-            const node = walker.nextNode()!;
-            const start = (node.textContent ?? '').search(/\S/);
-            const range = document.createRange();
-            range.setStart(node, start);
-            range.setEnd(node, start + 8);
-            const sel = window.getSelection()!;
-            sel.removeAllRanges();
-            sel.addRange(range);
-            return sel.toString().trim();
-        });
-
-        const bar = page.getByRole('toolbar', { name: '选中文字' });
-        await expect(bar).toBeVisible();
-        await bar.getByRole('button', { name: '报错' }).click();
-
-        const dialog = page.getByRole('dialog', { name: '反馈' });
-        await expect(dialog.getByText(picked, { exact: true })).toBeVisible();
-
-        await fillAndSubmit(page, 'e2e：阅读页报错');
-        const body = captured.posts[0];
-        expect(body).toMatchObject({ type: 'bug', resourceId: C.id });
-        expect(String(body.content)).toBe(`【原文】${picked.replace(/\s+/g, ' ')}\n\ne2e：阅读页报错`);
-        expect(String(body.pageUrl)).toMatch(new RegExp(`/read/${C.id}/${JUAN}(\\?|#|$)`));
     });
 
     test('阅读页：右栏「报告错字」打开反馈，带上条目 id、卷、位置锚点（v4 P2，overview#299）', async ({ page, request }) => {
