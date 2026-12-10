@@ -8,6 +8,9 @@ import { chapterTitles, versionKeys, volTitle, pickFields, submitReview, candSou
 import { getAid } from '@/lib/aid';
 import { EMPTY_THREAD, NAME_MAX, REPLY_MAX, groupFixes, loadFixes, parsePublicFixes, parsePublicThreads, submitThread, type FixGroup, type FixThread, type Stance } from '@/lib/fixes';
 import { useMember } from '@/lib/use-member';
+import FeedbackPageContent from '@/app/feedback/FeedbackPageContent';
+import { useFeedback } from '@/components/feedback/FeedbackProvider';
+import { FEEDBACK_API } from '@/lib/feedback';
 import CellCrop from '@/components/proof/CellCrop';
 import { useDiscussImages, type CellView } from '@/lib/useDiscussImages';
 import { useSource } from '@/components/common/SourceContext';
@@ -189,6 +192,43 @@ function SpanSection({ book, vol }: { book: string; vol: string }) {
     );
 }
 
+const FB_TYPE: Record<string, string> = { bug: '内容有误', resource: '资源线索', suggestion: '功能建议', other: '其他' };
+const FB_STATUS: Record<string, string> = { pending: '待处理', in_progress: '处理中', resolved: '已解决', wontfix: '不采纳', duplicate: '重复' };
+
+/** 元数据讨论：这本书（条目页）上提的反馈，按 resourceId 读公开反馈；新反馈走全站反馈弹窗并带上这本书 */
+function MetaDiscussion({ book, title }: { book: string; title: string }) {
+    const { open } = useFeedback();
+    const [rows, setRows] = useState<{ id: string; type: string; status: string; content: string; reply?: string; createdAt?: string }[] | null | undefined>(undefined);
+    const load = useCallback((fresh = false) => {
+        setRows(undefined);
+        fetch(`${FEEDBACK_API}?limit=50&resourceId=${encodeURIComponent(book)}${fresh ? '&fresh=1' : ''}`)
+            .then((r) => r.json())
+            .then((d) => setRows(d?.success ? (d.items ?? []) : null))
+            .catch(() => setRows(null));
+    }, [book]);
+    useEffect(() => { load(); }, [load]);
+    return (
+        <section className="mt-4" data-testid="discuss-meta">
+            <div className="flex flex-wrap items-center gap-3">
+                <button type="button" className="rounded border px-3 py-1.5 text-[14px]" style={line} onClick={() => open({ context: { resourceId: book, label: title || book }, type: 'bug', onSubmitted: () => load(true) })}>提一条元数据反馈</button>
+                <Link className="text-[13px] underline" href={`/item/${book}`} style={{ color: 'var(--color-ink-3)' }}>看条目页</Link>
+            </div>
+            {rows === undefined && <p>读取中…</p>}
+            {rows === null && <p role="alert">暂时读不到，请稍后再试。</p>}
+            {rows && rows.length === 0 && <p className="text-[14px]" style={{ color: 'var(--color-ink-3)' }}>这本书还没有元数据（书名、作者、版本等）的反馈。</p>}
+            <ul className="m-0 mt-3 flex list-none flex-col gap-3 p-0">
+                {(rows ?? []).map((it) => (
+                    <li key={it.id} className="rounded border p-3" style={{ ...line, backgroundColor: 'var(--color-raise)' }}>
+                        <div className="text-[12px]" style={{ color: 'var(--color-ink-3)' }}>{FB_TYPE[it.type] ?? it.type} · {FB_STATUS[it.status] ?? it.status}{it.createdAt ? ` · ${it.createdAt.slice(0, 10)}` : ''}</div>
+                        <p className="my-1 text-[14px]">{it.content}</p>
+                        {it.reply && <p className="my-1 text-[13px]" style={{ color: 'var(--color-ink-2)' }}>回复：{it.reply}</p>}
+                    </li>
+                ))}
+            </ul>
+        </section>
+    );
+}
+
 function BookDirectory() {
     const router = useRouter();
     const { source } = useSource();
@@ -216,7 +256,7 @@ function BookDirectory() {
             <section aria-label="版块" className="my-3">
                 <h2 className="m-0 text-[16px]">版块讨论</h2>
                 <p className="my-1 text-[13px]" style={{ color: 'var(--color-ink-3)' }}>想参与、功能建议、纠错等不针对某一本书的意见：</p>
-                <Link href="/feedback" className="inline-block rounded border px-3 py-1.5 text-[14px]" style={line} data-testid="discuss-boards">进入版块讨论 →</Link>
+                <Link href="/discuss?board=1" className="inline-block rounded border px-3 py-1.5 text-[14px]" style={line} data-testid="discuss-boards">进入版块讨论 →</Link>
             </section>
             <h2 className="m-0 mt-4 text-[16px]">书籍讨论</h2>
             <p className="text-[14px]" style={{ color: 'var(--color-ink-3)' }}>按书进入，下面按待处理条目多少排；知道书号可直接输入。</p>
@@ -312,9 +352,7 @@ function BookView({ q }: { q: DiscussQuery }) {
                     <button type="button" role="tab" aria-selected={q.tab === 'meta'} style={chip(q.tab === 'meta')} onClick={() => go({ tab: 'meta' })}>元数据讨论</button>
                     <span className="self-center text-[13px]" style={{ color: 'var(--color-ink-3)' }}>{q.tab !== 'meta' ? (q.vol ? `第 ${volKey(q.vol)} 册` : '全部册') : ''}</span>
                 </div>
-                {q.tab === 'meta' && (
-                    <p className="mt-4 text-[14px]" data-testid="discuss-meta">书名、作者、版本等元数据的讨论还在接入（目前请在<Link className="underline" href={`/item/${q.book}`}>条目页</Link>反馈）。</p>
-                )}
+                {q.tab === 'meta' && <MetaDiscussion book={q.book} title={title} />}
                 <div hidden={q.tab === 'meta'}>
                 <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="来源">
                     {DISCUSS_SRC.map((s) => (
@@ -354,5 +392,13 @@ function BookView({ q }: { q: DiscussQuery }) {
 
 export default function DiscussContent() {
     const q = queryFromParams(useSearchParams());
+    if (q.board) {
+        return (
+            <div>
+                <div className="mx-auto max-w-[1200px] px-4 pt-4"><Link href="/discuss" className="text-[13px] underline" style={{ color: 'var(--color-ink-3)' }}>← 讨论区</Link></div>
+                <FeedbackPageContent />
+            </div>
+        );
+    }
     return q.book ? <BookView q={q} /> : <BookDirectory />;
 }

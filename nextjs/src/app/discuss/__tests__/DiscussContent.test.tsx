@@ -34,6 +34,7 @@ beforeEach(() => {
         const u = String(url);
         if (init?.body) { posts.push({ url: u, body: JSON.parse(init.body) }); return { ok: true, status: 200, json: async () => ({ success: true }) }; }
         if (u.startsWith('/api/discuss')) return { ok: true, status: 200, json: async () => LIST };
+        if (u.startsWith('/api/feedback')) return { ok: true, status: 200, json: async () => ({ success: true, items: [{ id: 'f1', type: 'bug', status: 'pending', content: '作者写错了', createdAt: '2026-12-01T00:00:00Z' }] }) };
         if (u.startsWith('/api/fixes')) return { ok: true, status: 200, json: async () => FIXES };
         return { ok: false, status: 404, json: async () => null };
     });
@@ -72,5 +73,20 @@ describe('讨论区书内页', () => {
         const agree = card.querySelector('button[aria-pressed]') as HTMLButtonElement;
         await act(async () => { fireEvent.click(agree); });
         await waitFor(() => expect(posts.some((p) => p.url === '/api/thread' && p.body.target === 'span~3:1:5~3:1:6~punct')).toBe(true));
+    });
+    it('元数据页签：按这本书读公开反馈', async () => {
+        search = 'book=96mid1ogzk&tab=meta';
+        render(<DiscussContent />);
+        expect(await screen.findByText('作者写错了')).toBeInTheDocument();
+        expect((global.fetch as jest.Mock).mock.calls.some((c) => String(c[0]).includes('resourceId=96mid1ogzk'))).toBe(true);
+        expect(screen.getByRole('button', { name: '提一条元数据反馈' })).toBeInTheDocument();
+        search = 'book=96mid1ogzk&vol=002';
+    });
+    it('版块讨论：board=1 时是通用反馈列表，带返回讨论区的链接', async () => {
+        search = 'board=1';
+        render(<DiscussContent />);
+        expect(screen.getByRole('link', { name: '← 讨论区' })).toHaveAttribute('href', '/discuss');
+        expect(await screen.findByText('作者写错了')).toBeInTheDocument();
+        search = 'book=96mid1ogzk&vol=002';
     });
 });
