@@ -147,11 +147,11 @@ describe('相关条目已失效（overview#359 P2-10）', () => {
         });
     });
 
-    it('页头有通往整册文字意见页 /feedback/text 的入口，带书号与册号（M11·B1）', async () => {
+    it('页头有通往讨论区 /discuss 的入口（12-10 起整册文字意见并入讨论区）', async () => {
         renderPage();
         await screen.findByText('（示例）希望能调行距');
-        const link = screen.getByRole('link', { name: '看《四库全书总目》第一册的读者意见 →' });
-        expect(link).toHaveAttribute('href', '/feedback/text?book=96mid1ogzk&vol=001');
+        const link = screen.getByRole('link', { name: '到讨论区看各书待审的字与读者意见 →' });
+        expect(link).toHaveAttribute('href', '/discuss');
         expect(screen.getByText(/对整理本正文的改字、段落、专名意见/)).toBeInTheDocument();
     });
 });

@@ -6,6 +6,8 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { createTextApi } from 'book-index-ui';
 import { chapterTitles, versionKeys, volTitle, pickFields, submitReview, candSourceWord, type Pick } from '@/lib/proofing';
 import { getAid } from '@/lib/aid';
+import CellCrop from '@/components/proof/CellCrop';
+import { useDiscussImages, type CellView } from '@/lib/useDiscussImages';
 import { useSource } from '@/components/common/SourceContext';
 import { getTransport } from '@/lib/transport';
 import {
@@ -27,19 +29,20 @@ async function getJson(qs: string): Promise<unknown | null> {
 }
 
 /** 一张条目卡：候选字直接点，投票当场提交（不再跳校对页） */
-function Card({ it, book }: { it: DiscussItem; book: string }) {
+function Card({ it, book, view }: { it: DiscussItem; book: string; view: CellView | null }) {
     const [sent, setSent] = useState('');
     const [err, setErr] = useState('');
     const [busy, setBusy] = useState(false);
     const [custom, setCustom] = useState('');
-    const cell = { c: it.c } as Parameters<typeof candSourceWord>[1];
+    const shown = view?.c || it.c;
+    const cell = { c: shown } as Parameters<typeof candSourceWord>[1];
     const cands = it.cands?.list ?? [];
     const send = async (choice: 'char' | 'unsure', ch?: string, pick?: Pick, label?: string) => {
         if (busy) return;
         setBusy(true); setErr('');
         const e = await submitReview({
             book, vol: it.vol, a: it.cell, item: it.id, ver: it.ver, ...(it.u !== undefined ? { u: it.u } : {}), choice, ...(ch ? { char: ch } : {}),
-            ...(it.c ? { shown: it.c } : {}), ...pickFields(pick, it.cands?.by),
+            ...(shown ? { shown } : {}), ...pickFields(pick, it.cands?.by),
         }, getAid(), undefined, undefined, 3000);
         setBusy(false);
         if (e) setErr(e); else setSent(label ?? ch ?? '');
@@ -47,7 +50,8 @@ function Card({ it, book }: { it: DiscussItem; book: string }) {
     return (
         <li className="rounded border p-3" style={{ ...line, backgroundColor: 'var(--color-raise)' }} data-testid="discuss-card">
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                {it.c && <span className="text-[22px]" style={{ fontFamily: 'var(--font-serif)' }}>{it.c}</span>}
+                {view?.src && view.crop && <CellCrop src={view.src} crop={view.crop} estimated={view.crop.estimated} size={96} />}
+                {shown && <span className="text-[22px]" title="机器读字" style={{ fontFamily: 'var(--font-serif)' }}>{shown}</span>}
                 <span className="text-[13px]" style={{ color: 'var(--color-ink-3)' }}>第 {volKey(it.vol)} 册 · {whereOf(it.cell)}</span>
                 <span className="text-[12px]" style={{ color: 'var(--color-ink-3)' }}>{DISCUSS_SRC.find((s) => s.id === it.source)?.label}</span>
                 <span className="text-[12px]" title={it.reasonHint}>{it.reasonLabel}</span>
@@ -100,7 +104,13 @@ function BookDirectory() {
     return (
         <main className="mx-auto max-w-[900px] px-4 py-6" data-testid="discuss-books">
             <h1 className="m-0 text-[24px]" style={{ fontFamily: 'var(--font-serif)' }}>讨论区</h1>
-            <p className="text-[14px]" style={{ color: 'var(--color-ink-3)' }}>按书进入。下面按待处理条目多少排；知道书号可直接输入。</p>
+            <section aria-label="版块" className="my-3">
+                <h2 className="m-0 text-[16px]">版块讨论</h2>
+                <p className="my-1 text-[13px]" style={{ color: 'var(--color-ink-3)' }}>想参与、功能建议、纠错等不针对某一本书的意见：</p>
+                <Link href="/feedback" className="inline-block rounded border px-3 py-1.5 text-[14px]" style={line} data-testid="discuss-boards">进入版块讨论 →</Link>
+            </section>
+            <h2 className="m-0 mt-4 text-[16px]">书籍讨论</h2>
+            <p className="text-[14px]" style={{ color: 'var(--color-ink-3)' }}>按书进入，下面按待处理条目多少排；知道书号可直接输入。</p>
             <form className="my-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); if (/^[0-9a-z]{4,24}$/.test(id.trim())) router.push(`/discuss?book=${id.trim()}`); }}>
                 <input value={id} onChange={(e) => setId(e.target.value)} placeholder="书号，如 d59f2870u874" aria-label="书号" className="w-[260px] rounded border px-2 py-1.5 text-[14px]" style={line} />
                 <button type="submit" className="rounded border px-3 py-1.5 text-[14px]" style={line}>进入</button>
@@ -167,6 +177,7 @@ function BookView({ q }: { q: DiscussQuery }) {
         const d = r ? parseDiscuss(r) : null;
         if (d) setMore((m) => [...m, ...d.items]);
     };
+    const viewOf = useDiscussImages(q.book, items.map((it) => it.vol), source);
     const volCount = (v: string) => data?.facets.vol[volKey(v)];
     return (
         <div className="mx-auto flex max-w-[1200px] gap-6 px-4 py-4" data-testid="discuss-book">
@@ -187,7 +198,15 @@ function BookView({ q }: { q: DiscussQuery }) {
             <main className="min-w-0 flex-1">
                 <div className="mb-1"><Link href="/discuss" className="text-[13px] underline" style={{ color: 'var(--color-ink-3)' }}>← 全部书</Link></div>
                 <h1 className="m-0 text-[24px]" style={{ fontFamily: 'var(--font-serif)' }}>{title || q.book}</h1>
-                <div className="mt-1 text-[13px]" style={{ color: 'var(--color-ink-3)' }}>文本讨论{q.vol ? ` · 第 ${volKey(q.vol)} 册` : ' · 全部册'}（元数据讨论稍后开放）</div>
+                <div className="mt-2 flex gap-2" role="tablist" aria-label="讨论类别">
+                    <button type="button" role="tab" aria-selected={q.tab !== 'meta'} style={chip(q.tab !== 'meta')} onClick={() => go({ tab: 'text' })}>文本讨论</button>
+                    <button type="button" role="tab" aria-selected={q.tab === 'meta'} style={chip(q.tab === 'meta')} onClick={() => go({ tab: 'meta' })}>元数据讨论</button>
+                    <span className="self-center text-[13px]" style={{ color: 'var(--color-ink-3)' }}>{q.tab !== 'meta' ? (q.vol ? `第 ${volKey(q.vol)} 册` : '全部册') : ''}</span>
+                </div>
+                {q.tab === 'meta' && (
+                    <p className="mt-4 text-[14px]" data-testid="discuss-meta">书名、作者、版本等元数据的讨论还在接入（目前请在<Link className="underline" href={`/item/${q.book}`}>条目页</Link>反馈）。</p>
+                )}
+                <div hidden={q.tab === 'meta'}>
                 <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="来源">
                     {DISCUSS_SRC.map((s) => (
                         <button key={s.id} type="button" style={chip(q.src === s.id)} onClick={() => go({ src: s.id })} data-testid={`discuss-src-${s.id}`}>
@@ -211,11 +230,12 @@ function BookView({ q }: { q: DiscussQuery }) {
                     {data === undefined && <li>读取中…</li>}
                     {data === null && <li role="alert">暂时读不到，请稍后再试。</li>}
                     {data && items.length === 0 && <li className="py-4" style={{ color: 'var(--color-ink-3)' }}>没有符合条件的条目。</li>}
-                    {items.map((it) => <Card key={it.id} it={it} book={q.book} />)}
+                    {items.map((it) => <Card key={it.id} it={it} book={q.book} view={viewOf(it.vol, it.cell)} />)}
                 </ul>
                 {data && items.length < data.total && (
                     <button type="button" onClick={loadMore} className="mt-3 rounded border px-4 py-1.5 text-[14px]" style={line} data-testid="discuss-more">加载更多（{items.length}/{data.total}）</button>
                 )}
+                </div>
             </main>
         </div>
     );
