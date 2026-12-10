@@ -133,6 +133,7 @@ function GroupRow({ t, g, book, vol, th, fetchImpl }: { t: SiteT; g: FixGroup; b
                 <a className="og-fx-where" href={cellHref(book, vol, { a: g.at, u: g.u, ...(g.u && g.ue ? { uEnd: g.ue } : {}) })}>
                     {where(t, g.at)}{g.end && g.end !== g.at ? ` ${where(t, g.end, 'charfix.list.toEnd')}` : ''}
                 </a>
+                {g.kind === 'char' && g.u !== undefined && <a className="og-fx-proof" href={`/proofing/${book}/${vol}?u=${g.u}`}>{t('charfix.list.toProofCell')}</a>}
             </div>
             {th.status && (
                 <p className={`og-fx-status og-fx-status-${th.status.state}`} data-testid="fix-status">

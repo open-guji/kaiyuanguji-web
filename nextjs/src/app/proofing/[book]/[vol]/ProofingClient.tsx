@@ -1205,6 +1205,16 @@ function Proofing({ book, vol, info = null }: { book: string; vol: string; info?
     }, [shown, cells, done, volOf]);
     const selectFromPageRef = useRef<(a: string) => void>(() => {});
 
+    // 从读者意见页带 ?u=<字格永久编号> 来：载入后滚到那一格（只做一次）
+    const uFocused = useRef(false);
+    useEffect(() => {
+        if (uFocused.current || !cells.length) return;
+        uFocused.current = true;
+        const u = Number(new URLSearchParams(window.location.search).get('u'));
+        const hit = Number.isInteger(u) && u > 0 ? cells.find(c => c.u === u) : undefined;
+        if (hit) goTo(hit.a);
+    }, [cells, goTo]);
+
     // 回应后跳到下一张还没回应的卡；后面都回应过了就留在原地
     const [advanceFrom, setAdvanceFrom] = useState<string | null>(null);
     useEffect(() => {
