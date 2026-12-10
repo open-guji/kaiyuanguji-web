@@ -223,7 +223,7 @@ export default function TextFixesContent({ fetchImpl }: { fetchImpl?: typeof fet
                     <div className="og-fx-page min-w-0 flex-1">
                         {!ok ? <p role="alert">{t('charfix.list.badParams')}</p> : (
                             <>
-                                <p className="og-fx-intro">{t('charfix.list.intro')}</p>
+                                <p className="og-fx-intro">{t('charfix.list.intro')} <a href={`/proofing/${book}/${vol}`}>{t('charfix.list.toProof')}</a></p>
                                 {raw === undefined && <p>{t('charfix.list.loading')}</p>}
                                 {raw === null && <p role="alert">{t('charfix.list.failed')}</p>}
                                 {raw && groups.length === 0 && <p>{t('charfix.list.empty')}</p>}
