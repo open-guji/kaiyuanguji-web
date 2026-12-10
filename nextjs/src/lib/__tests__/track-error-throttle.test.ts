@@ -66,3 +66,19 @@ test('POST：超限的资源错误回 200 但不写记录，JS 错误不受限',
     delete g.ERROR_KV;
   }
 });
+
+test('爬虫 UA 的上报直接丢弃，不写库', async () => {
+  const kv = memKv();
+  (globalThis as unknown as Record<string, unknown>).ERROR_KV = kv;
+  try {
+    for (const ua of ['Mozilla/5.0 AppleWebKit/537.36 (compatible; Reflectionbot/1.0; +https://reflection.ai/bot) Chrome/151', 'Mozilla/5.0 (compatible; meta-externalagent/1.1)', 'HeadlessChrome/120']) {
+      const res = await fn.onRequestPost({ request: new Request('https://www.openguji.com/api/track-error', { method: 'POST', headers: { 'user-agent': ua }, body: JSON.stringify({ kind: 'js', message: 'x' }) }), env: {} });
+      expect((await res.json()).dropped).toBe('bot-ua');
+    }
+    expect(kv.store.size).toBe(0);
+    const ok = await fn.onRequestPost({ request: new Request('https://www.openguji.com/api/track-error', { method: 'POST', headers: { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0) Chrome/154' }, body: JSON.stringify({ kind: 'js', message: 'x' }) }), env: {} });
+    expect((await ok.json()).success).toBe(true);
+  } finally {
+    delete (globalThis as unknown as Record<string, unknown>).ERROR_KV;
+  }
+});

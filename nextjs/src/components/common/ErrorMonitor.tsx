@@ -4,6 +4,27 @@ import { useEffect } from 'react';
 import { reportError } from '@/lib/error-report';
 
 /**
+ * 非 chunk 的资源失败（img/link）上报前先复核一次：用 HEAD 重新取这个资源，
+ * 能取到（2xx）说明是这个浏览器本身不加载（爬虫/无图模式/拦截插件），不是资源坏了，不上报。
+ * 12-09 前端错误页最大两类（logo-52.webp 2856 个 IP、章字体 .font.woff2 数百 IP）实测资源都是 200，
+ * 全是这类。取不到／非 2xx（含跨域不让读）照旧上报。
+ */
+function reportResourceFailure(message: string, resource: string): void {
+  const send = () => reportError({ kind: 'resource', message, resource });
+  if (!/^https?:\/\//.test(resource) || typeof fetch !== 'function') {
+    send();
+    return;
+  }
+  try {
+    fetch(resource, { method: 'HEAD', cache: 'no-store' })
+      .then((r) => { if (!r.ok) send(); })
+      .catch(send);
+  } catch {
+    send();
+  }
+}
+
+/**
  * 全局前端错误监听：未捕获异常、未处理的 Promise rejection、资源加载失败。
  * 渲染 null，仅挂监听。上报走 @/lib/error-report（失败静默）。
  */
@@ -43,11 +64,7 @@ export default function ErrorMonitor() {
             // sessionStorage 不可用时降级为普通上报
           }
         }
-        reportError({
-          kind: 'resource',
-          message: `资源加载失败: ${el.tagName.toLowerCase()}`,
-          resource,
-        });
+        reportResourceFailure(`资源加载失败: ${el.tagName.toLowerCase()}`, resource);
         return;
       }
       reportError({
