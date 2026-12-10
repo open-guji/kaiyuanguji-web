@@ -12,6 +12,8 @@ export const PAGE_SIZE = 30;
 export interface DiscussItem {
     id: string; ver: number; vol: string; cell: string; u?: number; state: string; src: string; reason?: string; at?: string;
     /** 卡片里要显示的字段（已解析） */
+    /** 条目下的讨论（Worker 只在有人表态或回复时带） */
+    th?: { agree: number; disagree: number; replies: { name: string; text: string; ts: number }[] };
     c: string; cands?: CandsField; /** 没有 cands/1 的老条目：由参校字、AI、上下文、字形库、相似字拼出的候选（点选按「相似字」记，不记名次） */ derived?: boolean; note?: string; reasonLabel: string; reasonHint: string; source: DiscussSrc;
 }
 export interface DiscussList {
@@ -43,6 +45,16 @@ const candsOf = (doc: Record<string, unknown>): { cands?: CandsField; derived?: 
     if (real) return { cands: real };
     const d = deriveCands(doc);
     return d ? { cands: d, derived: true } : {};
+};
+const thOf = (v: unknown): Pick<DiscussItem, 'th'> => {
+    const o = obj(v);
+    if (!o) return {};
+    const n = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) && x >= 0 ? x : 0);
+    const replies = (Array.isArray(o.replies) ? o.replies : []).flatMap((r) => {
+        const x = obj(r);
+        return x && typeof x.name === 'string' && typeof x.text === 'string' ? [{ name: x.name, text: x.text, ts: n(x.ts) }] : [];
+    });
+    return { th: { agree: n(o.agree), disagree: n(o.disagree), replies } };
 };
 const one = (v: unknown): string => (typeof v === 'string' && [...v].length === 1 ? v : '');
 /** 老条目没有 cands/1：按「参校 → AI → 上下文 → 字形库前三 → 相似字前三」拼候选，同字合并来源 */
@@ -76,6 +88,7 @@ export function parseDiscuss(raw: unknown): DiscussList | null {
             ...(typeof it.at === 'string' ? { at: it.at } : {}),
             c: typeof doc.c === 'string' ? doc.c : '', ...candsOf(doc),
             ...(typeof doc.note === 'string' && doc.note ? { note: doc.note.slice(0, 300) } : {}),
+            ...thOf(it.th),
             reasonLabel: spec.label, reasonHint: spec.hint, source: sourceOf(src, reason),
         });
     }

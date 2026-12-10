@@ -40,3 +40,14 @@ describe('老条目候选', () => {
         expect(it.cands!.list[0].src).toEqual(['ref', 'ctx', 'lib']);
     });
 });
+
+describe('条目下的讨论', () => {
+    it('解析 th：人数与回复，没有 th 就不带', () => {
+        const d = parseDiscuss({ items: [
+            { id: 'pi_000000000001', vol: '1', cell: '1:1:1', doc: {}, th: { agree: 2, disagree: 1, replies: [{ name: '甲', text: '己', ts: 4 }, { name: 1 }] } },
+            { id: 'pi_000000000002', vol: '1', cell: '1:1:2', doc: {} },
+        ] });
+        expect(d!.items[0].th).toEqual({ agree: 2, disagree: 1, replies: [{ name: '甲', text: '己', ts: 4 }] });
+        expect(d!.items[1].th).toBeUndefined();
+    });
+});

@@ -28,6 +28,9 @@ const RE_AID = /^[A-Za-z0-9_-]{8,64}$/;
 const CELL = String.raw`\d{1,6}:\d{1,4}:-?\d{1,4}[ab]?`;
 const SUBS = 'wrong|missing|extra|order|punct|para|heading|note|entity|other';
 export const RE_TARGET = new RegExp(String.raw`^(char|span|entity)~${CELL}~(${CELL})?~(${SUBS})?$`);
+// 讨论区（12-10）：针对一个待审条目的讨论，target＝`item~<条目 id>`
+const RE_ITEM_TARGET = /^item~pi_[0-9a-f]{12}$/;
+const RE_THREAD_TARGET = { test: (v) => RE_TARGET.test(v) || RE_ITEM_TARGET.test(v) };
 export const STANCES = ['agree', 'disagree', 'reply'];
 
 const RATE_OPTS = { max: 30, prefix: 'ratelimit:th:' };
@@ -48,7 +51,7 @@ export function validateThread(body) {
   const { book_id: book, volume, target, stance } = body;
   if (typeof book !== 'string' || !RE_BOOK.test(book)) return { error: 'book_id 无效', field: 'book_id' };
   if (typeof volume !== 'string' || !RE_VOL.test(volume)) return { error: 'volume 无效', field: 'volume' };
-  if (typeof target !== 'string' || !RE_TARGET.test(target)) return { error: 'target 无效', field: 'target' };
+  if (typeof target !== 'string' || !RE_THREAD_TARGET.test(target)) return { error: 'target 无效', field: 'target' };
   if (!STANCES.includes(stance)) return { error: 'stance 无效', field: 'stance' };
   if (typeof body.aid !== 'string' || !RE_AID.test(body.aid)) return { error: 'aid 无效' };
   if (stance !== 'reply') return { value: { book_id: book, volume, target, stance, aid: body.aid } };

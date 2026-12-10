@@ -6,6 +6,8 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { createTextApi } from 'book-index-ui';
 import { chapterTitles, versionKeys, volTitle, pickFields, submitReview, candSourceWord, type Pick } from '@/lib/proofing';
 import { getAid } from '@/lib/aid';
+import { NAME_MAX, REPLY_MAX, submitThread, type Stance } from '@/lib/fixes';
+import { useMember } from '@/lib/use-member';
 import CellCrop from '@/components/proof/CellCrop';
 import { useDiscussImages, type CellView } from '@/lib/useDiscussImages';
 import { useSource } from '@/components/common/SourceContext';
@@ -76,7 +78,73 @@ function Card({ it, book, view }: { it: DiscussItem; book: string; view: CellVie
                 </div>
             )}
             {err && <p className="mt-1 text-[12px]" style={{ color: 'var(--color-cinnabar, #b33)' }} role="alert">{err}</p>}
+            <Discussion it={it} book={book} />
         </li>
+    );
+}
+
+const NAME_KEY = 'kyg-th-name';
+const readName = () => { try { return localStorage.getItem(NAME_KEY) ?? ''; } catch { return ''; } };
+const stanceKey = (id: string) => `kyg-stance:item:${id}`;
+const readStance = (id: string): Stance | null => { try { const v = localStorage.getItem(stanceKey(id)); return v === 'agree' || v === 'disagree' ? v : null; } catch { return null; } };
+
+/** 条目下的讨论：同意／有不同看法（一人一票可改，数字当场变）与回复；回复匿名读者填称呼，登录会员用昵称。 */
+function Discussion({ it, book }: { it: DiscussItem; book: string }) {
+    const { state } = useMember();
+    const memberName = state.status === 'member' ? (state.member.nickname || state.member.code || '') : '';
+    const target = `item~${it.id}`;
+    const [stance, setStance] = useState<Stance | null>(null);
+    const [counts, setCounts] = useState({ a: it.th?.agree ?? 0, d: it.th?.disagree ?? 0 });
+    const [open, setOpen] = useState(false);
+    const [name, setName] = useState('');
+    const [text, setText] = useState('');
+    const [err, setErr] = useState('');
+    const [busy, setBusy] = useState(false);
+    const [mine, setMine] = useState<{ name: string; text: string }[]>([]);
+    useEffect(() => { setStance(readStance(it.id)); setName(readName()); }, [it.id]);
+    const msgs = { rate: '提交太频繁，请稍后再试', failed: (n: number) => `提交失败（${n}）`, network: '网络出错，请稍后再试' };
+    const vote = async (s: 'agree' | 'disagree') => {
+        if (busy || stance === s) return;
+        const prev = stance, before = counts;
+        setStance(s);
+        setCounts((c) => ({ a: c.a + (s === 'agree' ? 1 : 0) - (prev === 'agree' ? 1 : 0), d: c.d + (s === 'disagree' ? 1 : 0) - (prev === 'disagree' ? 1 : 0) }));
+        setBusy(true); setErr('');
+        const e = await submitThread({ book, volume: it.vol, target, stance: s }, msgs);
+        setBusy(false);
+        if (e) { setStance(prev); setCounts(before); setErr(e); return; }
+        try { localStorage.setItem(stanceKey(it.id), s); } catch { /* 存不了就算了 */ }
+    };
+    const who = memberName || name.trim();
+    const send = async () => {
+        if (busy || !who || !text.trim()) return;
+        setBusy(true); setErr('');
+        const e = await submitThread({ book, volume: it.vol, target, stance: 'reply', name: who, text: text.trim() }, msgs);
+        setBusy(false);
+        if (e) { setErr(e); return; }
+        if (!memberName) { try { localStorage.setItem(NAME_KEY, who); } catch { /* 存不了就算了 */ } }
+        setMine((m) => [...m, { name: who, text: text.trim() }]);
+        setText('');
+    };
+    const replies = [...(it.th?.replies ?? []), ...mine];
+    return (
+        <div className="mt-2 border-t pt-2 text-[13px]" style={line} data-testid="discuss-thread">
+            <div className="flex flex-wrap items-center gap-2">
+                <button type="button" disabled={busy} onClick={() => vote('agree')} aria-pressed={stance === 'agree'} style={chip(stance === 'agree')}>同意 {counts.a}</button>
+                <button type="button" disabled={busy} onClick={() => vote('disagree')} aria-pressed={stance === 'disagree'} style={chip(stance === 'disagree')}>有不同看法 {counts.d}</button>
+                <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} style={chip(false)}>回复 {replies.length}</button>
+            </div>
+            {open && (
+                <div className="mt-2">
+                    {replies.map((r, i) => <p key={i} className="my-1"><b>{r.name}</b>：{r.text}</p>)}
+                    <div className="mt-1 flex flex-wrap items-center gap-2">
+                        {!memberName && <input value={name} maxLength={NAME_MAX} onChange={(e) => setName(e.target.value)} placeholder="称呼" aria-label="称呼" className="w-[90px] rounded border px-2 py-1" style={line} />}
+                        <input value={text} maxLength={REPLY_MAX} onChange={(e) => setText(e.target.value)} placeholder="写回复" aria-label="回复内容" className="min-w-[200px] flex-1 rounded border px-2 py-1" style={line} />
+                        <button type="button" disabled={busy || !who || !text.trim()} onClick={send} className="rounded border px-2 py-1" style={line}>发送</button>
+                    </div>
+                </div>
+            )}
+            {err && <p className="mt-1 text-[12px]" style={{ color: 'var(--color-cinnabar, #b33)' }} role="alert">{err}</p>}
+        </div>
     );
 }
 
