@@ -9,6 +9,7 @@
  *   - 原页图：IIIF 放大档（原宽无损 WebP），地址见 lib/facsimile.ts；页序取 cord `pages[].canvas.seq`。
  * 本模块只读、不抛：缺失、坏 JSON、字段未知都返回空/null，页面照常。
  */
+import { classifyFail, logSubmitFailure, newReqId, withCode, type SubmitFailType } from './submit-log';
 import { parseReason, reasonSpec, type PendingReason } from './pendingReasons';
 import { adaptCharCord } from 'book-index-ui/core';
 import { parseProof, type ProofCandidate } from '@/lib/proof';
@@ -1188,22 +1189,29 @@ export function itemFields(cell: { item?: string; itemVer?: number; u?: number }
 
 export async function submitReview(draft: ReviewDraft, aid: string, fetchImpl: typeof fetch = fetch, retryDelayMs = 1500, timeoutMs?: number): Promise<string | null> {
     // 给了 timeoutMs（网页端 3 秒）：单次请求超时即算失败，不重试，由界面右下角提示
+    const req = newReqId();
+    const t0 = Date.now();
+    let tries = 0;
+    let fail: { type: SubmitFailType; status?: number } | null = null;
     const once = async (): Promise<{ err: string | null; retry: boolean }> => {
+        tries += 1;
         const ctl = timeoutMs ? new AbortController() : null;
         const timer = ctl ? setTimeout(() => ctl.abort(), timeoutMs) : null;
         try {
             const res = await fetchImpl(CELLREVIEW_API, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: { 'Content-Type': 'application/json', 'X-Req-Id': req },
                 body: JSON.stringify({ ...draft, aid }),
                 ...(ctl ? { signal: ctl.signal } : {}),
             });
             let body: { success?: boolean; error?: string } | null = null;
             try { body = await res.json(); } catch { /* 非 JSON：按状态码给文案 */ }
-            if (res.ok && body?.success !== false) return { err: null, retry: false };
+            if (res.ok && body?.success !== false) { fail = null; return { err: null, retry: false }; }
+            fail = { type: classifyFail({ status: res.status, badJson: res.ok && !body }), status: res.status };
             if (res.status === 429) return { err: '提交太频繁，请稍后再试', retry: false };
             return { err: body?.error || `提交失败（${res.status}）`, retry: res.status >= 500 };
         } catch {
+            fail = { type: classifyFail({ aborted: !!ctl?.signal.aborted, threw: true }) };
             return { err: ctl?.signal.aborted ? '超时（3 秒没回应）' : '网络出错，请稍后再试', retry: true };
         } finally {
             if (timer) clearTimeout(timer);
@@ -1215,6 +1223,10 @@ export async function submitReview(draft: ReviewDraft, aid: string, fetchImpl: t
     for (let i = 1; !timeoutMs && r.retry && i <= 2; i++) {
         await new Promise((resolve) => setTimeout(resolve, retryDelayMs * i));
         r = await once();
+    }
+    if (r.err && fail) {
+        const f = fail as { type: SubmitFailType; status?: number };
+        return withCode(r.err, logSubmitFailure({ action: 'cellreview', type: f.type, status: f.status, ms: Date.now() - t0, retries: tries - 1, req }));
     }
     return r.err;
 }

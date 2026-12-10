@@ -308,7 +308,9 @@ function cellInfo(v) {
 
 export async function onRequestPost(context) {
   const headers = getCorsHeaders(context.request);
-  const rid = Math.random().toString(36).slice(2, 10);
+  // 前端提交带 X-Req-Id（8 位小写十六进制）就沿用，前端失败日志（kind=submit 的 req）才能和这里的 rid 对上
+  const reqHdr = context.request.headers.get('x-req-id') || '';
+  const rid = /^[0-9a-f]{8}$/.test(reqHdr) ? reqHdr : Math.random().toString(36).slice(2, 10);
   const t0 = Date.now();
   let stage = 'parse';
   let info = {};
@@ -397,7 +399,7 @@ export function onRequestOptions(context) {
     headers: {
       'Access-Control-Allow-Origin': corsOrigin,
       'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Req-Id',
       'Access-Control-Max-Age': '86400',
     },
   });

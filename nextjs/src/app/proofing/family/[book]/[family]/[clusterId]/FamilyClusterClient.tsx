@@ -2,6 +2,7 @@
 // 形近字簇批量判：一票定一簇（页上展示的格，≤48）。点图把「这一格不是这个字」剔出去（excluded，不写事件、留待审），
 // 选一个 options，提交 → kind=cluster_vote，payload {choice, excluded:["册#u"…]}，cluster_id 原样带回。
 // 单字图（用户 12-08 定）：一律取整页书影（Commons 或 COS 整页），按 cord 坐标截取；不读簇页旁预切的小图（img 字段不再用）。
+import { classifyFail, logSubmitFailure, newReqId, withCode } from '@/lib/submit-log';
 import { useEffect, useMemo, useState } from 'react';
 import { createTextApi } from 'book-index-ui/core';
 import { PROOF_BASE, getAid, CELLREVIEW_API, alignFacsToCord, loadCord, resolveCrop, type CordIndex, type PendingCell } from '@/lib/proofing';
@@ -51,14 +52,20 @@ function Cluster({ doc, row, vols }: { doc: ClustersDoc; row: ClusterRow; vols: 
     const submit = async () => {
         if (!choice) return;
         setState('busy');
+        const req = newReqId();
+        const t0 = Date.now();
         try {
             const res = await fetch(CELLREVIEW_API, {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Req-Id': req },
                 body: JSON.stringify({ kind: 'cluster_vote', book: doc.book, family: doc.family, cluster_id: doc.cluster_id, cluster: row.key, choice, excluded: [...excl], aid: getAid() }),
             });
             const b = await res.json().catch(() => null) as { success?: boolean; error?: string } | null;
-            setState(res.ok && b?.success !== false ? 'done' : (b?.error || `提交失败（${res.status}）`));
-        } catch { setState('网络出错，请稍后再试'); }
+            if (res.ok && b?.success !== false) { setState('done'); return; }
+            const code = logSubmitFailure({ action: 'cluster_vote', type: classifyFail({ status: res.status, badJson: res.ok && !b }), status: res.status, ms: Date.now() - t0, req });
+            setState(withCode(b?.error || `提交失败（${res.status}）`, code));
+        } catch {
+            setState(withCode('网络出错，请稍后再试', logSubmitFailure({ action: 'cluster_vote', type: 'network', ms: Date.now() - t0, req })));
+        }
     };
     const err = state !== 'idle' && state !== 'busy' && state !== 'done' ? state : '';
     const kept = row.cells.length - excl.size;

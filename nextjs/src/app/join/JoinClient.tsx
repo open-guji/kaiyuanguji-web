@@ -1,5 +1,6 @@
 'use client';
 
+import { classifyFail, logSubmitFailure, newReqId } from '@/lib/submit-log';
 import { useEffect, useState } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { useSiteT, type SiteMessageKey } from '@/i18n';
@@ -48,12 +49,22 @@ export default function JoinClient() {
         if (!emailInput || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailInput)) throw new KeyedError('pages.join.invalidEmail');
         body.email = emailInput.trim().toLowerCase();
       }
-      const res = await fetch('/api/auth/join', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-      const j = await res.json();
+      const req = newReqId();
+      const t0 = Date.now();
+      let res: Response;
+      try {
+        res = await fetch('/api/auth/join', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Req-Id': req },
+          body: JSON.stringify(body),
+        });
+      } catch (netErr) {
+        logSubmitFailure({ action: 'join', type: 'network', ms: Date.now() - t0, req });
+        throw netErr;
+      }
+      const j = await res.json().catch(() => null);
+      if (!j || !j.success) logSubmitFailure({ action: 'join', type: classifyFail({ status: res.status, badJson: !j }), status: res.status, ms: Date.now() - t0, req });
+      if (!j) throw new KeyedError('pages.join.joinFailed');
       if (!j.success) throw j.error ? new Error(j.error) : new KeyedError('pages.join.joinFailed');
       router.push('/');
       router.refresh();

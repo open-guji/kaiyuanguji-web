@@ -787,6 +787,12 @@ async function kvPatch(kv, id, patch) {
 
 // --- 请求处理 ---
 
+/** 前端提交带的 X-Req-Id（8 位小写十六进制），失败日志里带上，和前端 kind=submit 的 req 对得上；不合格式记空 */
+function reqIdOf(request) {
+  const v = request.headers.get('x-req-id') || '';
+  return /^[0-9a-f]{8}$/.test(v) ? v : '-';
+}
+
 export async function onRequestPost(context) {
   const headers = getCorsHeaders(context.request);
 
@@ -938,7 +944,7 @@ export async function onRequestPost(context) {
       status: 200, headers,
     });
   } catch (e) {
-    console.error('Feedback POST error:', e);
+    console.error('Feedback POST error:', 'req=' + reqIdOf(context.request), e);
     return new Response(JSON.stringify({ success: false, error: e.message || '服务器错误' }), {
       status: 500, headers,
     });
@@ -1283,7 +1289,7 @@ export function onRequestOptions(context) {
     headers: {
       'Access-Control-Allow-Origin': corsOrigin,
       'Access-Control-Allow-Methods': 'GET, POST, PATCH, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Req-Id',
       'Access-Control-Max-Age': '86400',
     },
   });

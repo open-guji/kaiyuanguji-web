@@ -36,6 +36,12 @@ export function recordPageView(pathname: string, nav: Navigator): void {
   if (buf.length < MAX_BUFFER) buf.push(classifyPath(pathname));
 }
 
+/** 非页面访问的事件（如 submit_fail，id 是动作名）：只进同一个缓冲，不增加请求；闸同 recordPageView */
+export function recordEvent(k: string, id?: string): void {
+  if (!EV_URL || typeof window === 'undefined' || !shouldTrack(window.location.pathname, navigator)) return;
+  if (buf.length < MAX_BUFFER) buf.push(id && ID_RE.test(id) ? { k, id } : { k });
+}
+
 export function flush(nav: Navigator, url = EV_URL): void {
   if (!url || !buf.length) return;
   const events = buf;

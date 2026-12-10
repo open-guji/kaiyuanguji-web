@@ -19,7 +19,7 @@ const ALLOWED_ORIGINS = [
 const RECORD_TTL_SECONDS = 30 * 24 * 3600; // 30 天后自动过期，避免 KV 无限增长
 const MAX_MESSAGE = 1000;
 const MAX_STACK = 4000;
-const ALLOWED_KINDS = ['js', 'unhandledrejection', 'fetch', 'resource', 'react'];
+const ALLOWED_KINDS = ['js', 'unhandledrejection', 'fetch', 'resource', 'react', 'submit'];
 
 /**
  * 资源加载失败按「同一种错」限量入库（2026-11-27）。
@@ -271,11 +271,12 @@ export async function onRequestPost(context) {
     const id = generateId();
     const record = {
       id,
-      kind,                                   // js | unhandledrejection | fetch | resource | react
+      kind,                                   // js | unhandledrejection | fetch | resource | react | submit（提交失败）
       message,
       stack: clip(body.stack, MAX_STACK),
       pageUrl: clip(body.pageUrl, 500),
       source: clip(body.source, 300),         // file:line:col（JS 错误）
+      meta: clip(body.meta, 300),             // submit：JSON 一行（action／type／req／code／ms／online 等），不含正文与联系方式
       resource: clip(body.resource, 300),     // fetch 失败的资源 id/url
       status: typeof body.status === 'number' ? body.status : null,
       state: 'open',                          // 处理状态：open | resolved（与上面 HTTP status 区分）
