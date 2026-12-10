@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { createTextApi } from 'book-index-ui';
 import { chapterTitles, versionKeys, volTitle, pickFields, submitReview, candSourceWord, type Pick } from '@/lib/proofing';
 import { getAid } from '@/lib/aid';
-import { NAME_MAX, REPLY_MAX, submitThread, type Stance } from '@/lib/fixes';
+import { EMPTY_THREAD, NAME_MAX, REPLY_MAX, groupFixes, loadFixes, parsePublicFixes, parsePublicThreads, submitThread, type FixGroup, type FixThread, type Stance } from '@/lib/fixes';
 import { useMember } from '@/lib/use-member';
 import CellCrop from '@/components/proof/CellCrop';
 import { useDiscussImages, type CellView } from '@/lib/useDiscussImages';
@@ -78,7 +78,7 @@ function Card({ it, book, view }: { it: DiscussItem; book: string; view: CellVie
                 </div>
             )}
             {err && <p className="mt-1 text-[12px]" style={{ color: 'var(--color-cinnabar, #b33)' }} role="alert">{err}</p>}
-            <Discussion it={it} book={book} />
+            <Discussion id={it.id} vol={it.vol} target={`item~${it.id}`} th={it.th} book={book} />
         </li>
     );
 }
@@ -89,19 +89,18 @@ const stanceKey = (id: string) => `kyg-stance:item:${id}`;
 const readStance = (id: string): Stance | null => { try { const v = localStorage.getItem(stanceKey(id)); return v === 'agree' || v === 'disagree' ? v : null; } catch { return null; } };
 
 /** 条目下的讨论：同意／有不同看法（一人一票可改，数字当场变）与回复；回复匿名读者填称呼，登录会员用昵称。 */
-function Discussion({ it, book }: { it: DiscussItem; book: string }) {
+function Discussion({ id, vol, target, th, book }: { id: string; vol: string; target: string; th?: { agree: number; disagree: number; replies: { name: string; text: string }[] }; book: string }) {
     const { state } = useMember();
     const memberName = state.status === 'member' ? (state.member.nickname || state.member.code || '') : '';
-    const target = `item~${it.id}`;
     const [stance, setStance] = useState<Stance | null>(null);
-    const [counts, setCounts] = useState({ a: it.th?.agree ?? 0, d: it.th?.disagree ?? 0 });
+    const [counts, setCounts] = useState({ a: th?.agree ?? 0, d: th?.disagree ?? 0 });
     const [open, setOpen] = useState(false);
     const [name, setName] = useState('');
     const [text, setText] = useState('');
     const [err, setErr] = useState('');
     const [busy, setBusy] = useState(false);
     const [mine, setMine] = useState<{ name: string; text: string }[]>([]);
-    useEffect(() => { setStance(readStance(it.id)); setName(readName()); }, [it.id]);
+    useEffect(() => { setStance(readStance(id)); setName(readName()); }, [id]);
     const msgs = { rate: '提交太频繁，请稍后再试', failed: (n: number) => `提交失败（${n}）`, network: '网络出错，请稍后再试' };
     const vote = async (s: 'agree' | 'disagree') => {
         if (busy || stance === s) return;
@@ -109,23 +108,23 @@ function Discussion({ it, book }: { it: DiscussItem; book: string }) {
         setStance(s);
         setCounts((c) => ({ a: c.a + (s === 'agree' ? 1 : 0) - (prev === 'agree' ? 1 : 0), d: c.d + (s === 'disagree' ? 1 : 0) - (prev === 'disagree' ? 1 : 0) }));
         setBusy(true); setErr('');
-        const e = await submitThread({ book, volume: it.vol, target, stance: s }, msgs);
+        const e = await submitThread({ book, volume: vol, target, stance: s }, msgs);
         setBusy(false);
         if (e) { setStance(prev); setCounts(before); setErr(e); return; }
-        try { localStorage.setItem(stanceKey(it.id), s); } catch { /* 存不了就算了 */ }
+        try { localStorage.setItem(stanceKey(id), s); } catch { /* 存不了就算了 */ }
     };
     const who = memberName || name.trim();
     const send = async () => {
         if (busy || !who || !text.trim()) return;
         setBusy(true); setErr('');
-        const e = await submitThread({ book, volume: it.vol, target, stance: 'reply', name: who, text: text.trim() }, msgs);
+        const e = await submitThread({ book, volume: vol, target, stance: 'reply', name: who, text: text.trim() }, msgs);
         setBusy(false);
         if (e) { setErr(e); return; }
         if (!memberName) { try { localStorage.setItem(NAME_KEY, who); } catch { /* 存不了就算了 */ } }
         setMine((m) => [...m, { name: who, text: text.trim() }]);
         setText('');
     };
-    const replies = [...(it.th?.replies ?? []), ...mine];
+    const replies = [...(th?.replies ?? []), ...mine];
     return (
         <div className="mt-2 border-t pt-2 text-[13px]" style={line} data-testid="discuss-thread">
             <div className="flex flex-wrap items-center gap-2">
@@ -145,6 +144,48 @@ function Discussion({ it, book }: { it: DiscussItem; book: string }) {
             )}
             {err && <p className="mt-1 text-[12px]" style={{ color: 'var(--color-cinnabar, #b33)' }} role="alert">{err}</p>}
         </div>
+    );
+}
+
+const SUB_LABEL: Record<string, string> = { wrong: '改字', missing: '缺字', extra: '衍字', order: '次序', punct: '标点', para: '分段', heading: '标题', note: '注文', entity: '专名', other: '其他' };
+
+/** 读者提出的一段类意见（标点、分段、专名、缺多字）：还不是条目，先在讨论区里按册列出并可讨论（沿用读者意见页的讨论口径，target＝`kind~首格~末格~类别`） */
+function SpanSection({ book, vol }: { book: string; vol: string }) {
+    const [raw, setRaw] = useState<unknown | null | undefined>(undefined);
+    useEffect(() => {
+        let live = true;
+        setRaw(undefined);
+        loadFixes(book, vol).then((r) => { if (live) setRaw(r); });
+        return () => { live = false; };
+    }, [book, vol]);
+    const groups = useMemo(() => (raw ? groupFixes(parsePublicFixes(raw, vol)).filter((g) => g.kind !== 'char') : []), [raw, vol]);
+    const threads = useMemo(() => parsePublicThreads(raw, vol), [raw, vol]);
+    if (raw === undefined) return null;
+    return (
+        <section className="mt-6" data-testid="discuss-spans" aria-label="读者提出的一段类意见">
+            <h2 className="m-0 text-[16px]">读者提出的一段类意见 · 第 {volKey(vol)} 册</h2>
+            {raw === null && <p className="text-[13px]" style={{ color: 'var(--color-ink-3)' }}>暂时读不到。</p>}
+            {raw !== null && groups.length === 0 && <p className="text-[13px]" style={{ color: 'var(--color-ink-3)' }}>这一册还没有读者提出的标点、分段、专名或缺多字意见。</p>}
+            <ul className="m-0 mt-2 flex list-none flex-col gap-3 p-0">
+                {groups.map((g: FixGroup) => {
+                    const th: FixThread = threads.get(g.target) ?? EMPTY_THREAD;
+                    const first = g.items[0];
+                    return (
+                        <li key={g.key} className="rounded border p-3" style={{ ...line, backgroundColor: 'var(--color-raise)' }} data-testid="discuss-span-card">
+                            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-[13px]" style={{ color: 'var(--color-ink-3)' }}>
+                                <span>{whereOf(g.at)}{g.end ? ` 至 ${whereOf(g.end)}` : ''}</span>
+                                <span>{g.kind === 'entity' ? '专名' : SUB_LABEL[g.sub ?? 'other']}</span>
+                                <span>读者提出 · {g.people} 人</span>
+                                <Link className="ml-auto text-[12px] underline" href={`/proofing/${book}/${vol}${g.u !== undefined ? `?u=${g.u}` : ''}`}>看原图</Link>
+                            </div>
+                            <p className="my-1 text-[15px]">{first?.old ? <>原文「{first.old}」</> : null}{first?.new ? <> → 建议「{first.new}」</> : null}</p>
+                            {first?.note && <p className="my-1 text-[13px]" style={{ color: 'var(--color-ink-2)' }}>{first.note}</p>}
+                            <Discussion id={g.target} vol={vol} target={g.target} th={th} book={book} />
+                        </li>
+                    );
+                })}
+            </ul>
+        </section>
     );
 }
 
@@ -303,6 +344,8 @@ function BookView({ q }: { q: DiscussQuery }) {
                 {data && items.length < data.total && (
                     <button type="button" onClick={loadMore} className="mt-3 rounded border px-4 py-1.5 text-[14px]" style={line} data-testid="discuss-more">加载更多（{items.length}/{data.total}）</button>
                 )}
+                {q.vol && (q.src === 'all' || q.src === 'reader') && <SpanSection book={q.book} vol={q.vol} />}
+                {!q.vol && q.src === 'reader' && <p className="mt-3 text-[13px]" style={{ color: 'var(--color-ink-3)' }}>选一册，可查看读者提出的标点、分段、专名、缺多字意见。</p>}
                 </div>
             </main>
         </div>
