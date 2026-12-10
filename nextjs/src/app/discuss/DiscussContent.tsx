@@ -229,6 +229,39 @@ function MetaDiscussion({ book, title }: { book: string; title: string }) {
     );
 }
 
+const BOARDS: { id: string; label: string; hint: string }[] = [
+    { id: 'all', label: '全部板块', hint: '所有公开的意见' },
+    { id: 'suggestion', label: '功能建议', hint: '希望网站增加或改进的功能' },
+    { id: 'bug', label: '内容有误／功能问题', hint: '书名、作者等内容有误，或功能出了问题（带书的会同时出现在那本书的元数据讨论里）' },
+    { id: 'resource', label: '资源线索', hint: '可用的底本、影像、数据线索' },
+    { id: 'other', label: '其他', hint: '不属于以上几类' },
+];
+
+/** 板块讨论（原 /feedback）：左边板块，右边该板块的意见列表；「想参与」永不公开，不在其中 */
+function BoardView({ board }: { board: string }) {
+    const cur = BOARDS.find((b) => b.id === board) ?? BOARDS[0];
+    return (
+        <div className="mx-auto flex max-w-[1200px] gap-6 px-4 py-4" data-testid="discuss-board">
+            <nav aria-label="板块" className="hidden w-[220px] shrink-0 self-start border-r pr-3 lg:block" style={line}>
+                <div className="mb-2 text-[12px]" style={{ color: 'var(--color-ink-3)' }}><Link href="/discuss" className="underline">← 讨论区</Link></div>
+                <ul className="m-0 list-none p-0">
+                    {BOARDS.map((b) => (
+                        <li key={b.id}>
+                            <Link href={`/discuss?board=${b.id}`} aria-current={b.id === cur.id ? 'page' : undefined} className="block py-1 text-[14px]" style={{ fontWeight: b.id === cur.id ? 700 : 400 }}>{b.label}</Link>
+                        </li>
+                    ))}
+                </ul>
+            </nav>
+            <main className="min-w-0 flex-1">
+                <div className="mb-1 lg:hidden"><Link href="/discuss" className="text-[13px] underline" style={{ color: 'var(--color-ink-3)' }}>← 讨论区</Link></div>
+                <h1 className="m-0 text-[24px]" style={{ fontFamily: 'var(--font-serif)' }}>{cur.label}</h1>
+                <p className="mt-1 text-[13px]" style={{ color: 'var(--color-ink-3)' }}>{cur.hint}</p>
+                <FeedbackPageContent board={cur.id} />
+            </main>
+        </div>
+    );
+}
+
 function BookDirectory() {
     const router = useRouter();
     const { source } = useSource();
@@ -256,7 +289,7 @@ function BookDirectory() {
             <section aria-label="版块" className="my-3">
                 <h2 className="m-0 text-[16px]">版块讨论</h2>
                 <p className="my-1 text-[13px]" style={{ color: 'var(--color-ink-3)' }}>想参与、功能建议、纠错等不针对某一本书的意见：</p>
-                <Link href="/discuss?board=1" className="inline-block rounded border px-3 py-1.5 text-[14px]" style={line} data-testid="discuss-boards">进入版块讨论 →</Link>
+                <Link href="/discuss?board=all" className="inline-block rounded border px-3 py-1.5 text-[14px]" style={line} data-testid="discuss-boards">进入版块讨论 →</Link>
             </section>
             <h2 className="m-0 mt-4 text-[16px]">书籍讨论</h2>
             <p className="text-[14px]" style={{ color: 'var(--color-ink-3)' }}>按书进入，下面按待处理条目多少排；知道书号可直接输入。</p>
@@ -392,13 +425,6 @@ function BookView({ q }: { q: DiscussQuery }) {
 
 export default function DiscussContent() {
     const q = queryFromParams(useSearchParams());
-    if (q.board) {
-        return (
-            <div>
-                <div className="mx-auto max-w-[1200px] px-4 pt-4"><Link href="/discuss" className="text-[13px] underline" style={{ color: 'var(--color-ink-3)' }}>← 讨论区</Link></div>
-                <FeedbackPageContent />
-            </div>
-        );
-    }
+    if (q.board) return <BoardView board={q.board} />;
     return q.book ? <BookView q={q} /> : <BookDirectory />;
 }

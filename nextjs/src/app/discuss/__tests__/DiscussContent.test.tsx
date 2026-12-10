@@ -82,10 +82,12 @@ describe('讨论区书内页', () => {
         expect(screen.getByRole('button', { name: '提一条元数据反馈' })).toBeInTheDocument();
         search = 'book=96mid1ogzk&vol=002';
     });
-    it('版块讨论：board=1 时是通用反馈列表，带返回讨论区的链接', async () => {
-        search = 'board=1';
+    it('版块讨论：左边板块导航，右边该板块的意见；按类型筛', async () => {
+        search = 'board=bug';
         render(<DiscussContent />);
-        expect(screen.getByRole('link', { name: '← 讨论区' })).toHaveAttribute('href', '/discuss');
+        expect(screen.getAllByRole('link', { name: '← 讨论区' })[0]).toHaveAttribute('href', '/discuss');
+        expect(screen.getByRole('link', { name: '功能建议' })).toHaveAttribute('href', '/discuss?board=suggestion');
+        expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('内容有误／功能问题');
         expect(await screen.findByText('作者写错了')).toBeInTheDocument();
         search = 'book=96mid1ogzk&vol=002';
     });

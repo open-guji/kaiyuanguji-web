@@ -7,7 +7,7 @@ import { useFeedback } from '@/components/feedback/FeedbackProvider';
 import { useSource } from '@/components/common/SourceContext';
 import { getTransport } from '@/lib/transport';
 import type { DataSource } from '@/lib/constants';
-import { FEEDBACK_API, FEEDBACK_TYPES, normalizeResourceId, readMine } from '@/lib/feedback';
+import { FEEDBACK_API, FEEDBACK_TYPES, normalizeResourceId, readMine, type FeedbackKind } from '@/lib/feedback';
 import { useSiteT } from '@/i18n/use-site-t';
 import type { SiteMessageKey } from '@/i18n/translate';
 
@@ -91,14 +91,17 @@ function formatDate(iso: string): string {
  * 页头唯一的主按钮「写反馈」打开全站统一的弹窗；类型用文字页签筛选；列表不画卡片框，条与条之间一条淡线。
  * 默认只列没处理完的，页签右边勾「显示已处理」才把已结的也列出来。
  */
-export default function FeedbackPageContent() {
+export default function FeedbackPageContent({ board }: { board?: string } = {}) {
+    // 嵌在讨论区里时（给了 board）：类型由左边的板块导航定，不再自带页头和类型页签
+    const embedded = board !== undefined;
     const { open } = useFeedback();
     const t = useSiteT();
     const [items, setItems] = useState<FeedbackItem[]>([]);
     const [loading, setLoading] = useState(true);
     // 后端给的错误原文，或字典键（加载失败、网络错误：渲染时再取，跟随繁简切换）
     const [error, setError] = useState<{ text?: string; key?: SiteMessageKey } | null>(null);
-    const [filter, setFilter] = useState('');
+    const [filterState, setFilter] = useState('');
+    const filter = embedded ? (board === 'all' ? '' : board) : filterState;
     const [showDone, setShowDone] = useState(false);
     // 本机提交过的反馈 id（挂载后再读，避免 SSR 与客户端首屏不一致）
     const [mine, setMine] = useState<Set<string>>(new Set());
@@ -134,32 +137,32 @@ export default function FeedbackPageContent() {
     return (
         <div className="og-paper og-fb-page">
             <div className="og-fb-page-head">
-                <div>
+                {!embedded && <div>
                     <h1>{t('feedback.page.title')}</h1>
                     <p>{t('feedback.page.intro')}</p>
                     <p className="og-fb-text-entry">
                         {t('feedback.page.textEntry')}
                         <Link href="/discuss">{t('feedback.page.textEntryLink')}</Link>
                     </p>
-                </div>
+                </div>}
                 <button
                     type="button"
                     className="og-fb-submit"
                     aria-haspopup="dialog"
-                    onClick={() => open({ context: null, onSubmitted: () => { reloadMine(); setTimeout(() => load(true), 500); } })}
+                    onClick={() => open({ context: null, ...(embedded && ['bug', 'resource', 'suggestion'].includes(filter) ? { type: filter as FeedbackKind } : {}), onSubmitted: () => { reloadMine(); setTimeout(() => load(true), 500); } })}
                 >
                     {t('feedback.page.write')}
                 </button>
             </div>
 
             <div className="og-fb-filter">
-                <div className="og-fb-types" role="radiogroup" aria-label={t('feedback.page.filterLabel')}>
+                {!embedded && <div className="og-fb-types" role="radiogroup" aria-label={t('feedback.page.filterLabel')}>
                     {FILTERS.map((f) => (
                         <button key={f.value} type="button" role="radio" aria-checked={filter === f.value} onClick={() => setFilter(f.value)}>
                             {t(f.labelKey)}
                         </button>
                     ))}
-                </div>
+                </div>}
                 <label className="og-fb-show-done">
                     <input type="checkbox" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} />
                     {t('feedback.page.showDone')}
