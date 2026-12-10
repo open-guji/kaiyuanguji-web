@@ -41,7 +41,7 @@ const TARGETS: Target[] = [
     { name: '阅读首页', path: '/read', fullstackOnly: true },
     { name: '阅读页', path: `/read/${BOOK_ID}`, fullstackOnly: true },
     { name: '关于', path: '/about' },
-    { name: '反馈', path: '/feedback' },
+    { name: '讨论区', path: '/discuss?board=all' },
 ];
 
 async function setLocale(page: Page, locale: 'zh-Hans' | 'zh-Hant') {
