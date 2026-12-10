@@ -187,8 +187,10 @@ def canvas_commons_generic(table, page, entry=None, attribution=None):
     if not src or src.get('kind') != 'commons':
         return None
     file_url = commons_file_url(src)
-    if file_url and not file_url.lower().endswith('.djvu'):
-        return None   # PDF（脉经）：Commons 渲染的页带边距、比例与内嵌图不同（A20 12-08 实测 IoU 仅 0.70），核准前不挂
+    if file_url and not file_url.lower().endswith(('.djvu', '.pdf')):
+        return None
+    # PDF（脉经）：每页就是一整张内嵌图铺满、无边距，矩阵与 DjVu 同法（A20 12-08 对 pdfium 渲染核过 IoU 0.94–0.98、零偏移）。
+    # Commons 按 150dpi 渲 PDF，页面尺寸小的 PDF 缩略图会是放大的糊图；要清楚得把 PDF 页面尺寸设成原图像素÷150×72 pt 再传。
     n = source_page_no(page)
     p2s = page_to_source(page, entry)
     if not file_url or not n or not p2s:

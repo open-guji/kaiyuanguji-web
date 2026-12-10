@@ -111,3 +111,12 @@ class Generic(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class PdfSource(unittest.TestCase):
+    def test_pdf_page_gets_commons(self):
+        table = {'rev': 1, 'sources': [{'key': 's1', 'kind': 'commons', 'commons_url': 'https://upload.wikimedia.org/wikipedia/commons/e/ee/NAJDA-303-0050_%E8%84%88%E7%B5%8C2.pdf'}]}
+        page = {'seq': '0001b', 'page': 1, 'w': 1400, 'h': 2190, 'src': 's1:vol02_0001.jpg', 'sha256': 'x'}
+        c = cw.canvas_commons_generic(table, page)
+        self.assertTrue(c['url'].endswith('/page1-3840px-NAJDA-303-0050_%E8%84%88%E7%B5%8C2.pdf.jpg'))
+        self.assertAlmostEqual(c['matrix'][0], 1400 / 3840)
