@@ -242,6 +242,15 @@ export const PENDING_REASONS = {
         "hint": "参校本这一位没有字（漏字或引文异文），请核对",
         "ui": "pick"
     },
+    // R04 ref_none_solo：本页／本列没配参校本或参校本读不到（ref_by_design，align_ref ref_kind none／note「未配置整理本」「整理本读不到」、none_cols）、没有参校字，且不是旧人裁绑丢（human_unbound 仍归 X01）。原落 L04 lib_unrecognized 细分 no_ref（全唐文 12-10 看图 6/7 机器字清楚且对，不是库认不出）；放行靠看图第二路（12-10 Sheldon 口径：机器≥0.95＋图清楚＋另一模型盲读同字，先剔切分嫌疑格）
+    "ref_none_solo": {
+        "code": "R04",
+        "category": "reference",
+        "route": "llm",
+        "label": "无参校本·单证据",
+        "hint": "这一页（或这一列）没有参校本可对，机器字是唯一证据；看图确认机器字对不对",
+        "ui": "pick"
+    },
     // P01 ref_ocr_diff：Step6 align_ref 文本对位：识别字（字形库首位）与参校本 difflib 对位落在 replace 段（align_op=replace / why=replace_align）
     "ref_ocr_diff": {
         "code": "P01",
