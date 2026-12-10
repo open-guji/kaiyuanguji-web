@@ -45,11 +45,11 @@ describe('Navbar（N1 顶栏）', () => {
         );
     });
 
-    it('顶栏是 首页、目录、元数据、阅读、关于（9-30 反馈，overview#322），「阅读」指向阅读首页 /read', () => {
+    it('顶栏是 首页、目录、元数据、阅读、讨论区、关于（9-30 反馈，overview#322），「阅读」指向阅读首页 /read', () => {
         mockPath = '/catalog';
         render(<Navbar />);
         const nav = screen.getByRole('navigation', { name: '主导航' });
-        expect(within(nav).getAllByRole('link').map((a) => a.textContent)).toEqual(['首页', '目录', '元数据', '阅读', '关于']);
+        expect(within(nav).getAllByRole('link').map((a) => a.textContent)).toEqual(['首页', '目录', '元数据', '阅读', '讨论区', '关于']);
         expect(within(nav).getByRole('link', { name: '目录' })).toHaveAttribute('href', '/catalog');
         expect(within(nav).getByRole('link', { name: '目录' })).toHaveAttribute('aria-current', 'page');
         expect(within(nav).getByRole('link', { name: '元数据' })).toHaveAttribute('href', '/book-index');

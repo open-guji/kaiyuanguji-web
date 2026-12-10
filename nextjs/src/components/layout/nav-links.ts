@@ -23,6 +23,7 @@ export const PRIMARY_LINKS: ShellLink[] = [
   { labelKey: 'nav.links.catalog', href: '/catalog' },
   { labelKey: 'nav.links.bookIndex', href: '/book-index' },
   { labelKey: 'nav.links.read', href: '/read' },
+  { labelKey: 'nav.links.discuss', href: '/discuss' },
   { labelKey: 'nav.links.about', href: '/about' },
 ];
 
@@ -30,7 +31,6 @@ export const MORE_LINKS: ShellLink[] = [
   { labelKey: 'nav.links.assistant', href: '/assistant' },
   { labelKey: 'nav.links.roadmap', href: '/roadmap' },
   { labelKey: 'nav.links.tools', href: '/tools' },
-  { labelKey: 'nav.links.discuss', href: '/discuss' },
   { labelKey: 'nav.links.feedback', href: '/feedback' },
 ];
 
