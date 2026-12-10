@@ -9,7 +9,7 @@ import { SHOWABLE_RANGES, canShow, cpLabel, shownZi } from '../zi-display';
 
 /** zi-fonts.css、globals.css 里所有 @font-face 的 unicode-range（只取 U+3400 以上的汉字段）＋基本区（系统字体），合并相邻段 */
 function cssRanges(): [number, number][] {
-    const css = ['zi-fonts.css', 'globals.css'].map((f) => readFileSync(join(__dirname, '../../app', f), 'utf-8')).join('\n');
+    const css = ['zi-fonts.css', 'globals.css'].map((f) => readFileSync(join(__dirname, '../../../../app', f), 'utf-8')).join('\n');
     const out: [number, number][] = [[0x4e00, 0x9fff]];
     for (const m of css.matchAll(/unicode-range:\s*([^;}]+)[;}]/g)) {
         for (const part of m[1].split(',')) {

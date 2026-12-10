@@ -6,8 +6,8 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 jest.mock('book-index-ui', () => ({ useConvert: () => ({ convert: (s: string) => s }) }));
 const buildExport = jest.fn(async () => ({ filename: 'a.md', text: 'x' }));
 const saveText = jest.fn();
-jest.mock('@/lib/export/download', () => ({
-    ...jest.requireActual('@/lib/export/download'),
+jest.mock('@/features/read/lib/export/download', () => ({
+    ...jest.requireActual('@/features/read/lib/export/download'),
     buildExport: (...a: unknown[]) => (buildExport as (...x: unknown[]) => unknown)(...a),
     saveText: (...a: unknown[]) => saveText(...a),
 }));
@@ -17,8 +17,8 @@ const buildWholeBook = jest.fn(async (_req: unknown, _s: unknown, o: { onProgres
     return { filename: 'all.zip', blob: new Blob(['z']), count: 2, skipped: [] };
 });
 const saveBlob = jest.fn();
-jest.mock('@/lib/export/download-all', () => ({
-    ...jest.requireActual('@/lib/export/download-all'),
+jest.mock('@/features/read/lib/export/download-all', () => ({
+    ...jest.requireActual('@/features/read/lib/export/download-all'),
     buildWholeBook: (...a: unknown[]) => (buildWholeBook as (...x: unknown[]) => unknown)(...a),
     saveBlob: (...a: unknown[]) => saveBlob(...a),
 }));

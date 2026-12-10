@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { ReaderApi, ReaderPlugin } from 'book-index-ui/reader';
-import { formatCmp, parseCmp, type CompareTarget } from '@/lib/compare/url';
+import { formatCmp, parseCmp, type CompareTarget } from '@/features/read/lib/compare/url';
 import CompareOverlay from './CompareOverlay';
 import CompareSettings, { type CompareSource } from './CompareSettings';
 import { useCompare } from './useCompare';

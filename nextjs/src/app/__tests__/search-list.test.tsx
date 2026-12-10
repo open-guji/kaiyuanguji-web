@@ -18,9 +18,9 @@ jest.mock('@/components/layout/LayoutWrapper', () => ({ children }: { children: 
 jest.mock('@/components/common/SourceContext', () => ({ useSource: () => ({ source: 'cos' }) }));
 jest.mock('@/lib/transport', () => ({ getTransport: () => ({}), getSearchBaseUrl: async () => '' }));
 jest.mock('@/lib/search/client', () => ({ getSearchClient: () => ({ init: async () => {} }) }));
-jest.mock('@/lib/search/use-prefetch-search', () => ({ usePrefetchSearch: () => {} }));
+jest.mock('@/features/book-index/lib/search/use-prefetch-search', () => ({ usePrefetchSearch: () => {} }));
 jest.mock('@/lib/search/meili-storage', () => ({ isSearchDegraded: () => false, subscribeSearchDegraded: () => () => {} }));
-jest.mock('@/components/book-index/BookDetailContent', () => () => null);
+jest.mock('@/features/book-index/components/book-index/BookDetailContent', () => () => null);
 jest.mock('book-index-ui', () => {
     const actual = jest.requireActual('book-index-ui');
     return {

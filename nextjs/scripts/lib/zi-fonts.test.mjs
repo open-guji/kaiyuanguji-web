@@ -59,7 +59,7 @@ test('入库的 zi-fonts.css 与覆盖表、数据域名一致，块全在要兜
     const origin = JSON.parse(readFileSync(join(ROOT, 'config/hosts.json'), 'utf-8')).data;
     assert.ok(css.length > 300);
     cssDir(css, origin);
-    const ts = readFileSync(join(ROOT, 'nextjs/src/lib/zi-coverage.generated.ts'), 'utf-8');
+    const ts = readFileSync(join(ROOT, 'nextjs/src/features/proofing/lib/zi-coverage.generated.ts'), 'utf-8');
     assert.equal(ts, renderCoverageTs(css));
     for (const p of css) {
         for (const [lo, hi] of parseRange(p.range)) {

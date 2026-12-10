@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useConvert } from 'book-index-ui/common';
-import { availableFormats } from '@/lib/export/download';
+import { availableFormats } from '@/features/read/lib/export/download';
 import DownloadPanel, { type DownloadTarget } from './DownloadPanel';
 
 export { FORMAT_NOTE, GLYPH_NOTE, GLYPHS, HINT } from './DownloadPanel';

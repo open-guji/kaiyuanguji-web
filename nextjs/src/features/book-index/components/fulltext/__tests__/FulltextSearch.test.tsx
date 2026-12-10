@@ -3,10 +3,10 @@
  */
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import sample from '@/lib/fulltext/__fixtures__/sample_response.json';
-import FulltextSearch, { modeFromParam, searchHref } from '../FulltextSearch';
+import FulltextSearch, { modeFromParam, searchHref } from '@/components/fulltext/FulltextSearch';
 import FulltextCrossLink from '../FulltextCrossLink';
-import { safeSnippetHtml } from '../snippet';
-import { resetFulltextStatusCache } from '../use-fulltext-status';
+import { safeSnippetHtml } from '@/components/fulltext/snippet';
+import { resetFulltextStatusCache } from '@/components/fulltext/use-fulltext-status';
 
 const mockPush = jest.fn();
 const mockReplace = jest.fn();

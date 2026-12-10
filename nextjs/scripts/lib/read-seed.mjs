@@ -1,7 +1,7 @@
 /**
  * read-seed.mjs — 阅读页首屏种子 current/items/<id>/read-seed.json 的生成（overview#345 方案 B，数据侧）。
  *
- * 形状与读侧（src/lib/server/read-seed.ts parseReadSeed）一致：
+ * 形状与读侧（src/features/read/lib/server/read-seed.ts parseReadSeed）一致：
  *   { "v": 1, "manifest": {…公开 manifest…}, "primary": { "key": "<主版本 key>", "index": {…该版本 index.json…} } }
  *
  * 主版本的选法与阅读器相同：先按 readerManifest 隐藏整理本（有全文版时 kind=collated 不列），再取 key 为 default 的，没有就 versions[0]。

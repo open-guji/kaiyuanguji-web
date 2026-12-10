@@ -8,7 +8,7 @@ import { fakeApi } from '@/test-utils/reader-fake-api';
 
 jest.mock('book-index-ui', () => ({ useConvert: () => ({ convert: (s: string) => s }) }));
 const mockFont = jest.fn();
-jest.mock('@/lib/chapter-font', () => ({ ensureChapterFont: (...a: unknown[]) => mockFont(...a) }));
+jest.mock('@/features/read/lib/chapter-font', () => ({ ensureChapterFont: (...a: unknown[]) => mockFont(...a) }));
 
 import { downloadPlugin } from '../download-plugin';
 import { versionChipPlugin } from '../version-chip-plugin';

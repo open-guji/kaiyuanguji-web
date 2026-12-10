@@ -3,7 +3,7 @@
 import { useConvert } from 'book-index-ui/common';
 import { type IndexDetailData } from 'book-index-ui/core';
 import { useSiteT } from '@/i18n/use-site-t';
-import BidLink from './BidLink';
+import BidLink from '@/components/book-index/BidLink';
 
 /**
  * 官职页「历任者」、地名页「历任长官」。

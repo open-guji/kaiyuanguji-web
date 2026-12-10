@@ -9,7 +9,7 @@ import { loadFacsimile } from '@/lib/facsimile';
 import { getTransport } from '@/lib/transport';
 import { getJson } from '@/lib/text-file';
 import { useSource } from '@/components/common/SourceContext';
-import CellCrop from '@/components/proof/CellCrop';
+import CellCrop from '@/features/proofing/components/proof/CellCrop';
 
 export interface ClusterCell { book: string; key: string; u: number | string; img?: string }
 

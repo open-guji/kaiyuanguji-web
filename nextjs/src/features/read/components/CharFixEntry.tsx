@@ -4,7 +4,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import {
     ALT_MAX, BASIS_MAX, NOTE_MAX, canFixChar, isNewChar, reportableEntitiesAt, submitCharFix, submitEntityFix,
     type CharFixCtx, type CharFixEntity,
-} from '@/lib/charfix';
+} from '@/features/read/lib/charfix';
 import { useSiteT } from '@/i18n/use-site-t';
 import { fixesPageHref } from '@/lib/fixes';
 import type { SiteT } from '@/i18n/translate';

@@ -1,21 +1,21 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { SubmitQueue } from '@/lib/submit-queue';
+import { SubmitQueue } from '@/features/proofing/lib/submit-queue';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { createTextApi } from 'book-index-ui/core';
 import LayoutWrapper from '@/components/layout/LayoutWrapper';
 import ProofHeader, { type ProofBookInfo } from '@/components/proof/ProofHeader';
-import ProofToc from '@/components/proof/ProofToc';
+import ProofToc from '@/features/proofing/components/proof/ProofToc';
 import { readerPath } from '@/lib/reader-route';
 import { getTransport } from '@/lib/transport';
 import { useSource } from '@/components/common/SourceContext';
 import { getJson } from '@/lib/text-file';
 import { loadFacsimile } from '@/lib/facsimile';
 import { displayImageUrl } from '@/lib/commons-warp';
-import CellCrop, { readingTierOf } from '@/components/proof/CellCrop';
-import { canShow, cpLabel, puaShown, shownZi } from '@/lib/zi-display';
+import CellCrop, { readingTierOf } from '@/features/proofing/components/proof/CellCrop';
+import { canShow, cpLabel, puaShown, shownZi } from '@/features/proofing/lib/zi-display';
 import {
     isPlaceholder, isSegDefect, reasonGroupKey, reasonGroupLabel, actionGroupKey, actionGroupLabel, loadPendingDoc, contextAround, getAid, loadProofing, pageColOf, positionIndex, preselect, readDone, resolvePage, alignFacsToCord,
     refOpLabel, resolveCrop, cutConflict, type PendingSent, type SentMark, shownCandidates, candSourceWord, hardPairChoices, ctxWorthShowing, isDianHint, submitReview, itemFields, whyLabels, writeDone,

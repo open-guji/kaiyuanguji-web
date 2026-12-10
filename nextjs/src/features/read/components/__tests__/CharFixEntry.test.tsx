@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import CharFixEntry from '../CharFixEntry';
-import { collectEntities, entityFileVersion, entityIdsAt, isNewChar, reportableEntitiesAt, type CharFixCtx } from '@/lib/charfix';
+import { collectEntities, entityFileVersion, entityIdsAt, isNewChar, reportableEntitiesAt, type CharFixCtx } from '@/features/read/lib/charfix';
 import { LOCALE_STORAGE_KEY } from '@/lib/site-locale';
 
 const ctx: CharFixCtx = {

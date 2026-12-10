@@ -1,12 +1,12 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { CompareItem, CompareResult, SegResult } from '@/lib/compare/compare';
-import { buildDecorations, countByCat, itemByAnchor, stepItem, visibleItems, type CellDecoration } from '@/lib/compare/decorate';
-import { DEFAULT_COMPARE_PREFS, loadComparePrefs, saveComparePrefs, type ComparePrefs } from '@/lib/compare/prefs';
-import { runCompare } from '@/lib/compare/run';
-import { formatCmp, parseCmp, type CompareTarget } from '@/lib/compare/url';
-import type { BaseCell } from '@/lib/compare/volumes';
+import type { CompareItem, CompareResult, SegResult } from '@/features/read/lib/compare/compare';
+import { buildDecorations, countByCat, itemByAnchor, stepItem, visibleItems, type CellDecoration } from '@/features/read/lib/compare/decorate';
+import { DEFAULT_COMPARE_PREFS, loadComparePrefs, saveComparePrefs, type ComparePrefs } from '@/features/read/lib/compare/prefs';
+import { runCompare } from '@/features/read/lib/compare/run';
+import { formatCmp, parseCmp, type CompareTarget } from '@/features/read/lib/compare/url';
+import type { BaseCell } from '@/features/read/lib/compare/volumes';
 import type { CompareStatus } from './CompareSettings';
 
 // 没有结果时用固定的空值：引用每次都变会让依赖它们的修饰表不断重算，插件又据此叫阅读器刷新，形成死循环

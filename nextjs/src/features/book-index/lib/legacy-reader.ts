@@ -14,8 +14,8 @@
  * 所以不把对照表塞进中间件，只在请求时读一次该条目的 manifest（已在进程内缓存）按规则换算；
  * 条目没有 manifest（没有文本）返回 null，由调用方决定（跳条目页）。
  */
-import { hasReaderType, isTextKey, readerPath } from './reader-route';
-import { parseItemId } from './item-id';
+import { hasReaderType, isTextKey, readerPath } from '@/lib/reader-route';
+import { parseItemId } from '@/lib/item-id';
 
 export type LegacyKind = 'collated' | 'fulltext';
 

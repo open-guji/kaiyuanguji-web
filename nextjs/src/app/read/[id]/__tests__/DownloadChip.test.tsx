@@ -6,8 +6,8 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 jest.mock('book-index-ui', () => ({ useConvert: () => ({ convert: (s: string) => s }) }));
 const buildExport = jest.fn(async () => ({ filename: 'a.md', text: 'x' }));
 const saveText = jest.fn();
-jest.mock('@/lib/export/download', () => ({
-    ...jest.requireActual('@/lib/export/download'),
+jest.mock('@/features/read/lib/export/download', () => ({
+    ...jest.requireActual('@/features/read/lib/export/download'),
     buildExport: (...a: unknown[]) => (buildExport as (...x: unknown[]) => unknown)(...a),
     saveText: (...a: unknown[]) => saveText(...a),
 }));

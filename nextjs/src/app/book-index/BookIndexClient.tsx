@@ -11,9 +11,9 @@ import type { ResultTab } from 'book-index-ui/browse';
 import type { IndexEntry, SearchFilters } from 'book-index-ui/core';
 import { useSource } from '@/components/common/SourceContext';
 import { getTransport, getSearchBaseUrl } from '@/lib/transport';
-import FulltextCrossLink from '@/components/fulltext/FulltextCrossLink';
+import FulltextCrossLink from '@/features/book-index/components/fulltext/FulltextCrossLink';
 import { getSearchClient } from '@/lib/search/client';
-import { usePrefetchSearch } from '@/lib/search/use-prefetch-search';
+import { usePrefetchSearch } from '@/features/book-index/lib/search/use-prefetch-search';
 import { isSearchDegraded, subscribeSearchDegraded } from '@/lib/search/meili-storage';
 import dynamic from 'next/dynamic';
 import { entryHref } from '@/lib/item-id';
@@ -22,7 +22,7 @@ import { useSiteT } from '@/i18n/use-site-t';
 import styles from './page.module.css';
 
 // 详情视图（?id=）带着整个阅读器与详情页代码，只有点进条目才用；列表／首页不加载它（首屏 JS −约 150K）
-const BookDetailContent = dynamic(() => import('@/components/book-index/BookDetailContent'), { ssr: false });
+const BookDetailContent = dynamic(() => import('@/features/book-index/components/book-index/BookDetailContent'), { ssr: false });
 
 /** L1（搜索代理）故障、当前结果来自浏览器兜底（L2 轻量分片）时的提示 */
 function SearchDegradedNotice() {

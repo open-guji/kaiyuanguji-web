@@ -6,7 +6,7 @@
 import { getAid } from '@/lib/proofing';
 import { getSiteT, type SiteT } from '@/i18n/translate';
 import { isU, uField, uPairFields } from '@/lib/cell-u';
-import type { EditItem } from '@/lib/text-edit';
+import type { EditItem } from '@/features/read/lib/text-edit';
 
 export const CHARFIX_API = '/api/charfix';
 

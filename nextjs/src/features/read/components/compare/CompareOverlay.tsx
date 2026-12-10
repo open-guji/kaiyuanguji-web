@@ -1,8 +1,8 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import type { CompareItem } from '@/lib/compare/compare';
-import { CAT_NAME } from '@/lib/compare/decorate';
+import type { CompareItem } from '@/features/read/lib/compare/compare';
+import { CAT_NAME } from '@/features/read/lib/compare/decorate';
 import { CAT_COLOR } from './cat-colors';
 
 /**

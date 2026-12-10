@@ -9,7 +9,7 @@ import { permanentRedirect, redirect } from 'next/navigation';
 import { getCurrentJsonServer } from '@/lib/server/item-data';
 import { getManifestOrError } from '@/lib/server/reader-check';
 import { readerPath } from '@/lib/reader-route';
-import { legacyReaderTarget, parseLegacyReaderParams } from '@/lib/legacy-reader';
+import { legacyReaderTarget, parseLegacyReaderParams } from '@/features/book-index/lib/legacy-reader';
 
 export const dynamic = 'force-dynamic';
 

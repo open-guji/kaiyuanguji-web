@@ -1,8 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { submitTextEdit, type CharFixCtx } from '@/lib/charfix';
-import { diffChapter, EDIT_ITEMS_MAX, EDIT_TEXT_MAX, lineOf, paraText, tooLong, type EditItem, type EditPara } from '@/lib/text-edit';
+import { submitTextEdit, type CharFixCtx } from '@/features/read/lib/charfix';
+import { diffChapter, EDIT_ITEMS_MAX, EDIT_TEXT_MAX, lineOf, paraText, tooLong, type EditItem, type EditPara } from '@/features/read/lib/text-edit';
 import { fixesPageHref } from '@/lib/fixes';
 import type { SiteT } from '@/i18n/translate';
 

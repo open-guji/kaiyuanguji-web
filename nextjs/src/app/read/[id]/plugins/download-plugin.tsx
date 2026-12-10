@@ -2,7 +2,7 @@ import { useConvert } from 'book-index-ui/common';
 import { type ReaderPlugin } from 'book-index-ui/reader';
 import DownloadChip from '../DownloadChip';
 import DownloadPanel from '../DownloadPanel';
-import { availableFormats } from '@/lib/export/download';
+import { availableFormats } from '@/features/read/lib/export/download';
 import { originalMetaOf } from './chapter-meta';
 
 /** 设置抽屉里这一组的标题（按读者繁简偏好转） */

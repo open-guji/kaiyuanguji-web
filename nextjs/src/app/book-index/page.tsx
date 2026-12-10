@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { searchPageTitle } from '@/lib/search-title';
+import { searchPageTitle } from '@/features/book-index/lib/search-title';
 import BookIndexClient from './BookIndexClient';
 import { simplifyMetadata } from '@/lib/server/simplify';
 

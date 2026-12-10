@@ -12,7 +12,7 @@
  * 任何不对劲（seed 取不到、404、JSON 不合法、`v` 不认识、manifest.id 对不上、主版本与 manifest 里的不一致、
  * 要的是别的版本的 index）都**回退成原来的取数**，渲染结果与没有 seed 时逐字节一致（只是慢一点）。
  */
-import type { Manifest, TextIndexDoc } from './reader-check';
+import type { Manifest, TextIndexDoc } from '@/lib/server/reader-check';
 
 export const READ_SEED_VERSION = 1;
 

@@ -32,7 +32,7 @@ const TEXT_MAX = 200; // 专名原文
 const LIST_MAX = 256; // 管理读每页上限
 const ENTITY_IDS_MAX = 8;
 const SPAN_TEXT_MAX = 64; // 选中的原文、建议的改法
-const EDIT_TEXT_MAX = 200; // 编辑正文的一处：原文、改法（＝nextjs/src/lib/text-edit.ts EDIT_TEXT_MAX）
+const EDIT_TEXT_MAX = 200; // 编辑正文的一处：原文、改法（＝nextjs/src/features/read/lib/text-edit.ts EDIT_TEXT_MAX）
 const EDIT_ITEMS_MAX = 200; // 一次编辑最多几处（＝text-edit.ts EDIT_ITEMS_MAX）
 /** 走标点线的类别：带 punct_version */
 const PUNCT_SUBS = ['punct', 'para', 'heading'];
