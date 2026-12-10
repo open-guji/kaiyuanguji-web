@@ -202,7 +202,12 @@ export async function fetchFulltextStatus(
     const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs ?? FULLTEXT_STATUS_TIMEOUT_MS);
     try {
         const res = await f(`${opts.base ?? FULLTEXT_ENDPOINT}?op=status`, { signal: ctrl.signal, headers: { Accept: 'application/json' } });
-        if (!res.ok) return { enabled: false };
+        if (!res.ok) {
+            // 不读的响应体要主动丢掉：next start／静态预览没有这个接口，回的是整页 404 HTML，
+            // 体积一大浏览器就一直当它「还在传」，页面永远到不了 networkidle（e2e 因此整段超时）。
+            await res.body?.cancel().catch(() => {});
+            return { enabled: false };
+        }
         const j: unknown = await res.json();
         if (!j || typeof j !== 'object' || (j as { enabled?: unknown }).enabled !== true) {
             const reason = j && typeof j === 'object' && typeof (j as { reason?: unknown }).reason === 'string' ? (j as { reason: string }).reason : undefined;
