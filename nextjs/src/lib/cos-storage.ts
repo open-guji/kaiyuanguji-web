@@ -30,6 +30,7 @@ import { extractType } from 'book-index-ui';
 import type { IndexEntry } from 'book-index-ui';
 import { buildPromotionMap, PROMOTION_SHARD_KEY_LENGTH } from './promotions';
 import { reportError, setRelease } from './error-report';
+import { fetchRetry } from './fetch-retry';
 import { dataVersionKey, type LatestPointer } from './data-version';
 import { bookVersionShardKey, bookVersionShardUrl, parseBookVersionShard, type BookVersionShard } from './book-version';
 
@@ -247,7 +248,7 @@ let _h1RootDocPromise: Promise<H1RootDoc> | null = null;
 /** 指针本身短缓存（60–300s），不做 sessionStorage 之类的额外缓存，靠 HTTP 缓存本身。 */
 function resolveH1ManifestRoot(): Promise<H1ManifestRoot> {
     if (!_h1ManifestRootPromise) {
-        _h1ManifestRootPromise = fetch(`${getH1BaseUrl()}/manifest-root.json`, { cache: 'no-store' })
+        _h1ManifestRootPromise = fetchRetry(`${getH1BaseUrl()}/manifest-root.json`, { cache: 'no-store' })
             .then(r => {
                 if (!r.ok) throw new Error(`manifest-root.json HTTP ${r.status}`);
                 return r.json() as Promise<H1ManifestRoot>;
@@ -264,7 +265,7 @@ function resolveH1ManifestRoot(): Promise<H1ManifestRoot> {
 function resolveH1RootDoc(): Promise<H1RootDoc> {
     if (!_h1RootDocPromise) {
         _h1RootDocPromise = resolveH1ManifestRoot()
-            .then(pointer => fetch(`${getH1BaseUrl()}/roots/${pointer.root}`, { cache: 'force-cache' }))
+            .then(pointer => fetchRetry(`${getH1BaseUrl()}/roots/${pointer.root}`, { cache: 'force-cache' }))
             .then(r => {
                 if (!r.ok) throw new Error(`roots/<root> HTTP ${r.status}`);
                 return r.json() as Promise<H1RootDoc>;
@@ -300,10 +301,14 @@ async function resolveH1EntryHash(id: string): Promise<string | null> {
     const cacheKey = `${shardKey}.${shardHash}`;
     let shardPromise = _h1ShardCache.get(cacheKey);
     if (!shardPromise) {
-        shardPromise = fetch(`${getH1BaseUrl()}/manifest/${shardKey}.${shardHash}.json`, { cache: 'force-cache' })
+        shardPromise = fetchRetry(`${getH1BaseUrl()}/manifest/${shardKey}.${shardHash}.json`, { cache: 'force-cache' })
             .then(r => {
                 if (!r.ok) throw new Error(`manifest/${shardKey}.${shardHash}.json HTTP ${r.status}`);
                 return r.json() as Promise<Record<string, string>>;
+            })
+            .catch(err => {
+                _h1ShardCache.delete(cacheKey); // 失败不留在缓存里，下次重新取
+                throw err;
             });
         _h1ShardCache.set(cacheKey, shardPromise);
     }
@@ -358,7 +363,7 @@ async function lookupPromotionH1(id: string): Promise<{ promoted: string | null 
 /** 单次尝试：拿 hash 直接拼 URL 去取，不重试、不上报，调用方决定怎么处理结果。 */
 function fetchH1EntryOnce(canonicalId: string, hash: string): Promise<Response> {
     const url = `${getH1BaseUrl()}/entry/${encodeURIComponent(canonicalId)}.${hash}.json`;
-    return fetch(url, { cache: 'force-cache' });
+    return fetchRetry(url, { cache: 'force-cache' });
 }
 
 /**
@@ -399,6 +404,7 @@ async function fetchRawDetailH1(canonicalId: string): Promise<Record<string, unk
             }
             return res.json();
         })();
+        cached.catch(() => { _h1EntryCache.delete(canonicalId); });
         _h1EntryCache.set(canonicalId, cached);
     }
     return cached as Promise<Record<string, unknown> | null>;
@@ -815,7 +821,7 @@ export function createCosStorage(): IndexStorage {
         if (!cached) {
             cached = (async () => {
                 const url = await withCacheBust(`entry/${encodeURIComponent(canonicalId)}.json`);
-                const res = await fetch(url, { cache: 'force-cache' });
+                const res = await fetchRetry(url, { cache: 'force-cache' });
                 if (res.status === 404) {
                     // 多为坏链 / 引用了不存在的 ID；查看页可按 status=404 过滤掉看真错误
                     reportError({ kind: 'fetch', message: `entry 不存在 (404)`, resource: canonicalId, status: 404 });
@@ -827,6 +833,7 @@ export function createCosStorage(): IndexStorage {
                 }
                 return res.json();
             })();
+            cached.catch(() => { entryCache.delete(canonicalId); });
             entryCache.set(canonicalId, cached);
         }
         return cached as Promise<Record<string, unknown> | null>;
