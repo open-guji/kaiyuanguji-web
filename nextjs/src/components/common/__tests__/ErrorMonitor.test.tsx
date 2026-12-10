@@ -70,4 +70,31 @@ describe('ErrorMonitor chunk reload (15 甲类)', () => {
         window.dispatchEvent(event);
         expect(reloadMock).not.toHaveBeenCalled();
     });
+
+    it('非 chunk 资源失败：HEAD 复核能取到就不上报，取不到才上报', async () => {
+        const g = globalThis as unknown as { fetch: unknown };
+        const orig = g.fetch;
+        const fire = () => {
+            const { unmount } = render(<ErrorMonitor />);
+            const img = document.createElement('img');
+            // @ts-expect-error jsdom img src
+            img.src = 'https://www.openguji.com/images/logo-52.webp';
+            const event = new Event('error', { bubbles: true }) as ErrorEvent;
+            Object.defineProperty(event, 'target', { value: img, writable: false });
+            window.dispatchEvent(event);
+            unmount();
+        };
+        try {
+            g.fetch = jest.fn().mockResolvedValue({ ok: true });
+            fire();
+            await new Promise((r) => setTimeout(r, 0));
+            expect(report.reportError).not.toHaveBeenCalled();
+            g.fetch = jest.fn().mockResolvedValue({ ok: false, status: 404 });
+            fire();
+            await new Promise((r) => setTimeout(r, 0));
+            expect(report.reportError).toHaveBeenCalledTimes(1);
+        } finally {
+            g.fetch = orig;
+        }
+    });
 });

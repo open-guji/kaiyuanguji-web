@@ -56,8 +56,11 @@ function fingerprint(p: ErrorPayload): string {
  * 断言兜底，不靠这条上报链路，所以这里直接不发。
  * （Playwright / Selenium 下 navigator.webdriver === true，已实测。）
  */
+export const BOT_UA_RE = /bot\b|bot\/|spider|crawl|slurp|headless|webindexer|externalagent|facebookexternalhit|bytespider|gptbot|claudebot|perplexity|python-requests|curl\/|wget\//i;
+
 function isAutomated(): boolean {
   try {
+    if (BOT_UA_RE.test(navigator.userAgent || '')) return true; // 搜索/AI 爬虫会执行 JS 并上报，12-09 占资源类错误大头
     return navigator.webdriver === true;
   } catch {
     return false;

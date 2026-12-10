@@ -16,6 +16,8 @@ const ALLOWED_ORIGINS = [
   'http://localhost:5173',
 ];
 
+export const BOT_UA_RE = /bot\b|bot\/|spider|crawl|slurp|headless|webindexer|externalagent|facebookexternalhit|bytespider|gptbot|claudebot|perplexity|python-requests|curl\/|wget\//i;
+
 const RECORD_TTL_SECONDS = 30 * 24 * 3600; // 30 天后自动过期，避免 KV 无限增长
 const MAX_MESSAGE = 1000;
 const MAX_STACK = 4000;
@@ -260,6 +262,12 @@ export async function onRequestPost(context) {
       return new Response(JSON.stringify({ success: false, error: 'message 不能为空' }), {
         status: 400, headers,
       });
+    }
+
+    // 爬虫（Reflectionbot、meta-externalagent、meta-webindexer、HeadlessChrome 等）会执行页面 JS 并上报，
+    // 它们的资源/接口失败不代表读者体验。老版本前端不带这层过滤，所以服务端再兜一道。
+    if (BOT_UA_RE.test(context.request.headers.get('user-agent') || '')) {
+      return new Response(JSON.stringify({ success: true, dropped: 'bot-ua' }), { status: 200, headers });
     }
 
     const { ip, geo } = getClientMeta(context.request);
