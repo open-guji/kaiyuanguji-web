@@ -4,7 +4,7 @@
  * 带 ?v=<版本键>；404/403 ＝ 确定没有，返回 null；网络错与 5xx 抛错，不缓存成空页）。
  * 不读 Meili：没有单次 1000 条的上限，搜索机挂了阅读首页照样能开。
  */
-import { createCatalogFetcher } from '../catalog/catalog-data';
+import { createCatalogFetcher } from '../../lib/catalog-data';
 import { defaultItemDataBase } from '@/lib/server/item-data';
 import type { CatalogNode, ReadCard, ReadSections } from './read-route';
 

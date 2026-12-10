@@ -5,7 +5,7 @@ import { render } from '@testing-library/react';
 import { RECENT_IDS_STORAGE_KEY } from 'book-index-ui';
 
 jest.mock('@/components/common/BimLocaleProvider', () => ({ children }: { children: React.ReactNode }) => <>{children}</>);
-jest.mock('@/components/book-index/BookDetailContent', () => () => <div data-testid="detail" />);
+jest.mock('@/features/book-index/components/book-index/BookDetailContent', () => () => <div data-testid="detail" />);
 
 import ItemDetailClient from '../ItemDetailClient';
 

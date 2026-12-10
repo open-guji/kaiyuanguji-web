@@ -1,8 +1,8 @@
 'use client';
 
 import { useEffect, useId, useRef, useState } from 'react';
-import { NOTE_MAX, SPAN_SUBS, SPAN_TEXT_MAX, submitSpanFix, type CharFixCtx, type SpanSel, type SpanSub } from '@/lib/charfix';
-import { DialogFrame, useDialog } from '@/components/CharFixEntry';
+import { NOTE_MAX, SPAN_SUBS, SPAN_TEXT_MAX, submitSpanFix, type CharFixCtx, type SpanSel, type SpanSub } from '@/features/read/lib/charfix';
+import { DialogFrame, useDialog } from '@/features/read/components/CharFixEntry';
 import type { SiteT } from '@/i18n/translate';
 import { fixesPageHref } from '@/lib/fixes';
 

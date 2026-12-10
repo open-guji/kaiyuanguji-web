@@ -14,14 +14,14 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import LayoutWrapper from '@/components/layout/LayoutWrapper';
-import { getCatalogPageServer, getCatalogTreeServer } from './catalog-data';
+import { getCatalogPageServer, getCatalogTreeServer } from '../../lib/catalog-data';
 import {
     catalogDescription,
     catalogHref,
     catalogTitle,
     parseCatalogQuery,
     resolveCatalog,
-} from './catalog-route';
+} from '../../lib/catalog-route';
 import CatalogClient from './CatalogClient';
 import { simplifyMetadata } from '@/lib/server/simplify';
 import { getSiteT } from '@/i18n/translate';

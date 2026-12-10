@@ -4,7 +4,7 @@
  */
 import type { ReaderChapterCtx } from 'book-index-ui/reader';
 import { textVersionsOf, type TextVersions } from '../TextVersionChip';
-import type { ExportChapter } from '@/lib/export/download';
+import type { ExportChapter } from '@/features/read/lib/export/download';
 import { readerVersionName } from '@/lib/reader-route';
 
 export interface OriginalMeta {

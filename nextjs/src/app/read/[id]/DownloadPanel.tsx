@@ -11,8 +11,8 @@ import { useConvert } from 'book-index-ui/common';
 import {
     availableFormats, buildExport, saveText, FORMAT_LABEL, GLYPH_LABEL,
     type ExportChapter, type ExportFormat, type ExportGlyph,
-} from '@/lib/export/download';
-import { buildWholeBook, downloadableChapters, saveBlob } from '@/lib/export/download-all';
+} from '@/features/read/lib/export/download';
+import { buildWholeBook, downloadableChapters, saveBlob } from '@/features/read/lib/export/download-all';
 
 export interface DownloadTarget {
     id: string;

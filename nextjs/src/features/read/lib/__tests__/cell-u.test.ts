@@ -1,11 +1,11 @@
 /**
  * 字格永久编号 u（guji-char v0.6）：char.json 读 u、深链 ?u= 与 ?cell=、各处提交带 u、公开意见清单带 u。
  */
-import { anchorToU, collectU, parseCellLink, resolveCellLink, cellHref, uField, uPairFields, isU, U_MAX } from '../cell-u';
+import { anchorToU, collectU, parseCellLink, resolveCellLink, cellHref, uField, uPairFields, isU, U_MAX } from '@/lib/cell-u';
 import { collectEntities, submitCharFix, submitEntityFix, submitSpanFix, type CharFixCtx } from '../charfix';
-import { buildFeedbackBody } from '../feedback';
-import { itemFields, parseExtras } from '../proofing';
-import { groupFixes, parsePublicFixes } from '../fixes';
+import { buildFeedbackBody } from '@/lib/feedback';
+import { itemFields, parseExtras } from '@/lib/proofing';
+import { groupFixes, parsePublicFixes } from '@/lib/fixes';
 
 jest.mock('book-index-ui', () => ({ adaptCharCord: jest.fn() }));
 

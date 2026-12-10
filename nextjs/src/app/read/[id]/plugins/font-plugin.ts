@@ -1,5 +1,5 @@
 import type { ReaderPlugin } from 'book-index-ui/reader';
-import { ensureChapterFont } from '@/lib/chapter-font';
+import { ensureChapterFont } from '@/features/read/lib/chapter-font';
 
 /**
  * 站内换章：补这一章的生僻字子集字体（GUJI-701）。字体子集地址是本站 CDN，所以留在网站；

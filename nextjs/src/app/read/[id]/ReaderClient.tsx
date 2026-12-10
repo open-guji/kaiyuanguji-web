@@ -33,8 +33,8 @@ import { fulltextPlugin } from './plugins/fulltext-plugin';
 import { siteVersionPlugin } from './plugins/site-version-plugin';
 import { createSourceStore, sourcePlugin } from './plugins/source-plugin';
 import type { ReaderPlugin } from 'book-index-ui/reader';
-import { createCompareStore, useComparePlugin } from '@/components/compare/compare-plugin';
-import { useCompareTarget } from '@/components/compare/useCompare';
+import { createCompareStore, useComparePlugin } from '@/features/read/components/compare/compare-plugin';
+import { useCompareTarget } from '@/features/read/components/compare/useCompare';
 
 interface ReaderClientProps {
     id: string;

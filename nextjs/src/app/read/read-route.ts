@@ -9,7 +9,7 @@
  *   read/period/<key>/<page>.json   ReadCard[]     某年代段的可读条目，每页 READ_PAGE_SIZE 条
  * 不带参数＝首页；带 node＝该节点（含子孙）的作品分页；带 period＝该年代段的分页。node 与 period 不能同时给。
  */
-import { findNode, isValidNodeId, type CatalogNode } from '../catalog/catalog-route';
+import { findNode, isValidNodeId, type CatalogNode } from '../../lib/catalog-route';
 import { readerPath } from '@/lib/reader-route';
 import type { ReadSections } from 'book-index-ui/browse';
 import { getSiteT } from '@/i18n/translate';

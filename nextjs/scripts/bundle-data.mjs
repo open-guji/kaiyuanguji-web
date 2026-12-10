@@ -625,7 +625,7 @@ function bundleVersion() {
         productionCommitId,
         textCommitId,
         bundleDate: version.bundleDate,
-        // 首屏种子开关：只在 bundleL1 的 seed 循环全部跑完（无抛错）后才写，见 lib/read-seed.mjs、src/lib/server/read-seed.ts
+        // 首屏种子开关：只在 bundleL1 的 seed 循环全部跑完（无抛错）后才写，见 lib/read-seed.mjs、src/features/read/lib/server/read-seed.ts
         ...(readSeedReady ? { readSeed: READ_SEED_VERSION } : {}),
     };
     writeJson(LATEST_FILE, latest);

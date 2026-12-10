@@ -8,7 +8,7 @@
  * 系统字体（如文泉驿正黑）认领了码位却画方框的情形就没有了（需求文档扩 B 方框一条）。
  * 章的子集字体用同一字族后定义（chapter-font.ts），读者读正文时只下子集，不碰这里的分片。
  *
- * CSS 与 `src/lib/zi-coverage.generated.ts` 都由 `node scripts/zi-fonts.mjs gen` 生成并入库；部署时
+ * CSS 与 `src/features/proofing/lib/zi-coverage.generated.ts` 都由 `node scripts/zi-fonts.mjs gen` 生成并入库；部署时
  * `node scripts/zi-fonts.mjs sync` 先查 COS，缺块才现裁，现裁的结果必须与入库 CSS 逐条一致（对不上就失败），再传缺的块。
  */
 

@@ -2,7 +2,7 @@
 
 import { useSearchParams } from 'next/navigation';
 import ProofHeader, { type ProofBookInfo } from '@/components/proof/ProofHeader';
-import FixToc, { type FixTocEntry } from '@/components/proof/FixToc';
+import FixToc, { type FixTocEntry } from '@/features/feedback/components/proof/FixToc';
 import { createTextApi } from 'book-index-ui/core';
 import { chapterTitles, versionKeys, volTitle } from '@/lib/proofing';
 import { useMember } from '@/lib/use-member';

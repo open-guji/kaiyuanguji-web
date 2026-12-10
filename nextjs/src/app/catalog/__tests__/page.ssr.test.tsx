@@ -10,7 +10,7 @@ import type { ReactElement } from 'react';
 
 const mockTree = jest.fn<() => Promise<unknown>>();
 const mockPage = jest.fn<(node: string, page: number) => Promise<unknown>>();
-jest.mock('../catalog-data', () => ({
+jest.mock('@/lib/catalog-data', () => ({
     getCatalogTreeServer: () => mockTree(),
     getCatalogPageServer: (node: string, page: number) => mockPage(node, page),
 }));

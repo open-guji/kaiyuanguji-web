@@ -33,20 +33,20 @@ import { checkReader, isDuiduChapterMeta, type ReaderCheckResult } from '@/lib/s
 import { dataVersionKey, type LatestPointer } from '@/lib/data-version';
 import { summarizeItem } from '@/lib/server/item-summary';
 import { resolveItemRedirect } from '@/lib/server/item-redirect';
-import { legacyMarkdownName, markdownPagePath } from '@/lib/markdown-pages';
+import { legacyMarkdownName, markdownPagePath } from '@/features/read/lib/markdown-pages';
 import { chapterFallbackLabel, dedupeChapterLabel, parseReaderSegments, readerPath, readerTitle, readerVersionName, type ReaderSel } from '@/lib/reader-route';
 import ReaderClient from '../ReaderClient';
 import { preloadReader, SEED_TEXT_MAX } from '../preload';
 import { seedCallKey, type ReaderSeed } from '../reader-seed';
-import { leadParagraphs, leadText } from '@/lib/reader-lead';
+import { leadParagraphs, leadText } from '@/features/read/lib/reader-lead';
 import type { ReaderInitialChapter } from 'book-index-ui/reader';
 import { readTextsOf, type ReadTextRow } from '@/lib/read-texts';
 import { simplifyMetadata } from '@/lib/server/simplify';
-import { chapterFontCss, chapterFontMeta, isCssSafeUrl } from '@/lib/chapter-font';
+import { chapterFontCss, chapterFontMeta, isCssSafeUrl } from '@/features/read/lib/chapter-font';
 import { getSiteT } from '@/i18n/translate';
-import { startRenderTiming, serverTimingValue, timed, withHopTiming, type RenderTiming } from '@/lib/server/render-timing';
-import { withSpeculation, type SpeculativeGetter } from '@/lib/server/speculative-get';
-import { isReadSeedEnabled, loadReadSeed, withReadSeed } from '@/lib/server/read-seed';
+import { startRenderTiming, serverTimingValue, timed, withHopTiming, type RenderTiming } from '@/features/read/lib/server/render-timing';
+import { withSpeculation, type SpeculativeGetter } from '@/features/read/lib/server/speculative-get';
+import { isReadSeedEnabled, loadReadSeed, withReadSeed } from '@/features/read/lib/server/read-seed';
 
 // ISR（与条目页同一套，overview#322）：CDN 按 s-maxage 缓存 1 天（11-30 云函数额度用尽后由 1 小时放长），构建时一条都不预渲染。
 // 有了 generateStaticParams 页面就是 SSG／ISR：此后页面里一读 searchParams 就抛 DYNAMIC_SERVER_USAGE、全 500，

@@ -3,7 +3,7 @@
 import { Suspense, useEffect } from 'react';
 import { saveRecentId } from 'book-index-ui/core';
 import BimLocaleProvider from '@/components/common/BimLocaleProvider';
-import BookDetailContent from '@/components/book-index/BookDetailContent';
+import BookDetailContent from '@/features/book-index/components/book-index/BookDetailContent';
 
 /**
  * 条目页的客户端部分：与 /book-index?id= 挂同一个详情组件，行为不变（阅读器 UI 冻结）。

@@ -20,7 +20,7 @@ export FONTS_DIR=$PWD/fonts CV_FONTS=../open-guji-cv/fonts BOOK_TEXT=../book-tex
 
 | 脚本 | 做什么 | 产出 |
 |---|---|---|
-| `blocks.py` | 各区码位范围、网站现行判据（照抄 `nextjs/src/lib/zi-display.ts`） | 被别的脚本引用 |
+| `blocks.py` | 各区码位范围、网站现行判据（照抄 `nextjs/src/features/proofing/lib/zi-display.ts`） | 被别的脚本引用 |
 | `cover.py` | 各字体 cmap 按区计数 | `cmaps.pkl` |
 | `scan.py` | book-text 全部 `.md`：非基本区汉字、PUA、IDC 逐码位计数，按条目×版本 | `scan.pkl`（4 核约 45 秒） |
 | `scan2.py` | 组字式互斥分类：`:zi[…]` → CBETA `[…]` → `{…}` → `[A1B2]` → `&KR…;` → 裸 IDS（按 IDS 语法解析） | `pats.pkl` |

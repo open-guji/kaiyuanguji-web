@@ -3,7 +3,7 @@
  * zi-fonts.mjs — 扩展区生僻字静态分片（GUJI-721 第 2 步；说明见 scripts/lib/zi-fonts.mjs）。
  *
  *   node scripts/zi-fonts.mjs gen    换字体版本、改切法或改数据域名后跑：现裁分片，重写 src/app/zi-fonts.css
- *                                    与 src/lib/zi-coverage.generated.ts（两个都入库）。要 JIGMO_DIR、KYG_FONT_PYTHON
+ *                                    与 src/features/proofing/lib/zi-coverage.generated.ts（两个都入库）。要 JIGMO_DIR、KYG_FONT_PYTHON
  *                                    （ops/setup-chapter-fonts.sh 装的；本地也可以 npm pack fontpkg-jigmo 取 TTF）。
  *   node scripts/zi-fonts.mjs sync   部署时跑（deploy.yml）：入库 CSS 列的块 COS 上都有就什么也不做；缺了才装依赖、现裁、
  *                                    与入库 CSS 逐条对账（对不上就失败），再传缺的块（font/woff2，1 年 immutable）。
@@ -22,7 +22,7 @@ import { createCosOps, requireCosSdk, runQueue } from './lib/h1-sync-core.mjs';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, '../..');
 const CSS_FILE = join(ROOT, 'nextjs/src/app/zi-fonts.css');
-const COVERAGE_FILE = join(ROOT, 'nextjs/src/lib/zi-coverage.generated.ts');
+const COVERAGE_FILE = join(ROOT, 'nextjs/src/features/proofing/lib/zi-coverage.generated.ts');
 const DATA_ORIGIN = JSON.parse(readFileSync(join(ROOT, 'config/hosts.json'), 'utf-8')).data;
 
 function generate(outDir, { jigmoDir, python }) {

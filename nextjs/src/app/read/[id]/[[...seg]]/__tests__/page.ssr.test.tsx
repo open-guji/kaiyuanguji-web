@@ -6,7 +6,7 @@
  * overview#322：页面是 ISR、不读查询串（旧查询串的换算只在中间件），条目与 manifest 两条取数链并行。
  */
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
-import { resetReadSeedMiss } from '@/lib/server/read-seed';
+import { resetReadSeedMiss } from '@/features/read/lib/server/read-seed';
 import { seedCallKey } from '../../reader-seed';
 
 const mockGetCurrentJson = jest.fn<(rel: string) => Promise<unknown>>();

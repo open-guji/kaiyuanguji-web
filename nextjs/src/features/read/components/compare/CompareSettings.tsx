@@ -1,10 +1,10 @@
 'use client';
 
-import type { CompareItem, SegResult } from '@/lib/compare/compare';
-import type { DiffCat } from '@/lib/compare/classify';
-import { ALL_CATS } from '@/lib/compare/classify';
-import { CAT_NAME, countByCat } from '@/lib/compare/decorate';
-import type { ComparePrefs } from '@/lib/compare/prefs';
+import type { CompareItem, SegResult } from '@/features/read/lib/compare/compare';
+import type { DiffCat } from '@/features/read/lib/compare/classify';
+import { ALL_CATS } from '@/features/read/lib/compare/classify';
+import { CAT_NAME, countByCat } from '@/features/read/lib/compare/decorate';
+import type { ComparePrefs } from '@/features/read/lib/compare/prefs';
 import { CAT_COLOR } from './cat-colors';
 
 export type CompareStatus = 'idle' | 'loading' | 'ready' | 'error';

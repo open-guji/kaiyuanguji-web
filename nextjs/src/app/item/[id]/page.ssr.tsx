@@ -18,7 +18,7 @@ import { getItemServer, getPromotionServer, type ItemEntry } from '@/lib/server/
 import { summarizeItem, type ItemSummary } from '@/lib/server/item-summary';
 import { buildItemSeo, jsonLdScript, type ItemSeo } from '@/lib/server/item-seo';
 import { resolveItemRedirect } from '@/lib/server/item-redirect';
-import { seedForItem } from '@/lib/server/item-seed';
+import { seedForItem } from '@/features/book-index/lib/server/item-seed';
 import ItemDetailClient from './ItemDetailClient';
 import ItemSummaryView from './ItemSummaryView';
 import { simplifyMetadata } from '@/lib/server/simplify';

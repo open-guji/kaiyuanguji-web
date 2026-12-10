@@ -3,8 +3,8 @@
 import Link from 'next/link';
 import { useConvert } from 'book-index-ui/common';
 import { useSiteT } from '@/i18n/use-site-t';
-import { useFulltextStatus } from './use-fulltext-status';
-import { searchHref } from './FulltextSearch';
+import { useFulltextStatus } from '@/components/fulltext/use-fulltext-status';
+import { searchHref } from '@/components/fulltext/FulltextSearch';
 
 /** 书目检索结果页底下的入口：「在正文中搜「q」→」。正文搜索没开放时不渲染。 */
 export default function FulltextCrossLink({ q, fetchImpl }: { q: string; fetchImpl?: typeof fetch }) {
