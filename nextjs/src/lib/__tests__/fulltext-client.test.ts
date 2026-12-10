@@ -88,6 +88,12 @@ describe('fetchFulltextStatus（运行时开关）', () => {
     it('enabled:false 带 reason → 关并带 reason', async () => {
         expect(await fetchFulltextStatus(withFetch(async () => resp(200, { enabled: false, reason: '维护' })))).toEqual({ enabled: false, reason: '维护' });
     });
+    it('非 200 时丢掉响应体（否则大 404 页让浏览器永远到不了 networkidle）', async () => {
+        const cancel = jest.fn(async () => {});
+        const f = jest.fn(async () => ({ ok: false, status: 404, body: { cancel } }) as unknown as Response);
+        expect(await fetchFulltextStatus(withFetch(f))).toEqual({ enabled: false });
+        expect(cancel).toHaveBeenCalledTimes(1);
+    });
     it('任何失败都当关：非 200、坏 JSON、形状不对、网络错、超时', async () => {
         expect(await fetchFulltextStatus(withFetch(async () => resp(500, { enabled: true })))).toEqual({ enabled: false });
         expect(await fetchFulltextStatus(withFetch(async () => resp(200)))).toEqual({ enabled: false });
