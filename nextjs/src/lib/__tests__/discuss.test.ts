@@ -28,3 +28,15 @@ describe('discuss', () => {
         expect(apiSearch(q, 30)).toContain('offset=30');
     });
 });
+
+describe('老条目候选', () => {
+    it('没有 cands/1 时由参校、AI、上下文、字形库、相似字拼出，同字合并来源', () => {
+        const d = parseDiscuss({ items: [{ id: 'pi_000000000009', vol: '2', cell: '1:1:1', doc: {
+            ref: { c: '夫' }, ctx: { c: '夫' }, lib_top: [{ c: '天' }, { c: '夫' }], alt: [{ c: '夭' }],
+        } }] });
+        const it = d!.items[0];
+        expect(it.derived).toBe(true);
+        expect(it.cands!.list.map((x) => x.c)).toEqual(['夫', '天', '夭']);
+        expect(it.cands!.list[0].src).toEqual(['ref', 'ctx', 'lib']);
+    });
+});

@@ -12,7 +12,7 @@ export const PAGE_SIZE = 30;
 export interface DiscussItem {
     id: string; ver: number; vol: string; cell: string; u?: number; state: string; src: string; reason?: string; at?: string;
     /** 卡片里要显示的字段（已解析） */
-    c: string; cands?: CandsField; note?: string; reasonLabel: string; reasonHint: string; source: DiscussSrc;
+    c: string; cands?: CandsField; /** 没有 cands/1 的老条目：由参校字、AI、上下文、字形库、相似字拼出的候选（点选按「相似字」记，不记名次） */ derived?: boolean; note?: string; reasonLabel: string; reasonHint: string; source: DiscussSrc;
 }
 export interface DiscussList {
     total: number; offset: number; items: DiscussItem[];
@@ -38,6 +38,27 @@ export function whereOf(cell: string): string {
     return m ? `第 ${m[1]} 页 ${m[2]} 列 ${m[3]} 字` : cell;
 }
 
+const candsOf = (doc: Record<string, unknown>): { cands?: CandsField; derived?: boolean } => {
+    const real = parseCands(doc.cands);
+    if (real) return { cands: real };
+    const d = deriveCands(doc);
+    return d ? { cands: d, derived: true } : {};
+};
+const one = (v: unknown): string => (typeof v === 'string' && [...v].length === 1 ? v : '');
+/** 老条目没有 cands/1：按「参校 → AI → 上下文 → 字形库前三 → 相似字前三」拼候选，同字合并来源 */
+export function deriveCands(doc: Record<string, unknown>): CandsField | undefined {
+    const by = new Map<string, Set<string>>();
+    const add = (c: string, k: string) => { if (c) (by.get(c) ?? by.set(c, new Set()).get(c)!).add(k); };
+    add(one(obj(doc.ref)?.c), 'ref');
+    add(one(obj(doc.ai)?.c), 'ai');
+    add(one(obj(doc.ctx)?.c), 'ctx');
+    for (const x of (Array.isArray(doc.lib_top) ? doc.lib_top : []).slice(0, 3)) add(one(obj(x)?.c), 'lib');
+    for (const x of (Array.isArray(doc.alt) ? doc.alt : []).slice(0, 3)) add(one(obj(x)?.c), 'b');
+    if (!by.size) return undefined;
+    const list = [...by].slice(0, 8).map(([c, k]) => ({ c, src: [...k] }));
+    return { top: list.length, list };
+}
+
 export function parseDiscuss(raw: unknown): DiscussList | null {
     const o = obj(raw);
     if (!o || o.success === false || !Array.isArray(o.items)) return null;
@@ -53,7 +74,7 @@ export function parseDiscuss(raw: unknown): DiscussList | null {
             id: it.id, ver: typeof it.ver === 'number' ? it.ver : 1, vol: it.vol, cell: it.cell,
             ...(typeof it.u === 'number' ? { u: it.u } : {}), state: typeof it.state === 'string' ? it.state : 'open', src, reason,
             ...(typeof it.at === 'string' ? { at: it.at } : {}),
-            c: typeof doc.c === 'string' ? doc.c : '', cands: parseCands(doc.cands),
+            c: typeof doc.c === 'string' ? doc.c : '', ...candsOf(doc),
             ...(typeof doc.note === 'string' && doc.note ? { note: doc.note.slice(0, 300) } : {}),
             reasonLabel: spec.label, reasonHint: spec.hint, source: sourceOf(src, reason),
         });
