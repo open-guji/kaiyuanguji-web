@@ -128,6 +128,8 @@ interface CellRowProps {
     pendingSet: Set<string>;
     selected: boolean;
     onSelect: (a: string) => void;
+    /** 卡片底部的附加内容（讨论区在这里挂「同意／有不同看法／回复」） */
+    extra?: React.ReactNode;
 }
 
 // 向下取整：0.997 写 99%，不写成 100% 让人以为机器很有把握
@@ -424,7 +426,7 @@ function AltGrid({ alt, busy, picked: pickedChar, onPick }: {
     );
 }
 
-function CellRow({ cell, imageUrl, crop, pageOnly, done, failedErr, onSubmit, context, pendingSet, selected, onSelect }: CellRowProps) {
+function CellRow({ cell, imageUrl, crop, pageOnly, done, failedErr, onSubmit, context, pendingSet, selected, onSelect, extra }: CellRowProps) {
     const [custom, setCustom] = useState('');
     const [note, setNote] = useState('');
     const [busy, setBusy] = useState(false);
@@ -587,6 +589,7 @@ function CellRow({ cell, imageUrl, crop, pageOnly, done, failedErr, onSubmit, co
                 )}
             </fieldset>
             {(err || failedErr) && <div role="alert" data-testid="cell-error" style={{ color: '#c33' }}>{err ?? `刚才这一格没交上，已恢复为待审，请再点一次：${failedErr}`}</div>}
+            {extra}
         </li>
     );
 }
@@ -842,10 +845,18 @@ export default function ProofingClient(props: { book: string; vol: string; info?
     );
 }
 
+/**
+ * 嵌进讨论区（/discuss）的校对页：同一份代码，不再套站点外壳与页头；目录链接与册号规整后的跳转走 `hrefOf`。
+ * 讨论区自己有书名页头，这里只出「目录｜整页图｜卡片」。
+ */
+export function ProofingEmbedded(props: { book: string; vol: string; hrefOf: (vol: string) => string; renderExtra?: (cell: PendingCell) => React.ReactNode }) {
+    return <Proofing {...props} embedded />;
+}
+
 /** 合审页一次最多载入的待审格数（太多会又慢又卡） */
 const MERGED_CELL_LIMIT = 200;
 
-function Proofing({ book, vol, info = null }: { book: string; vol: string; info?: ProofingBookInfo | null }) {
+function Proofing({ book, vol, info = null, embedded = false, hrefOf, renderExtra }: { book: string; vol: string; info?: ProofingBookInfo | null; embedded?: boolean; hrefOf?: (vol: string) => string; renderExtra?: (cell: PendingCell) => React.ReactNode }) {
     const { source } = useSource();
     const transport = useMemo(() => getTransport(source), [source]);
     const merged = isAllVol(vol);
@@ -932,7 +943,7 @@ function Proofing({ book, vol, info = null }: { book: string; vol: string; info?
             // 地址里的册号位数与总表不同（/1、/01 而总表是 001）：换成总表的写法再载，投票、待审单都按同一个册号（用户 11-27 册号位数统一）
             const canon = merged ? vol : canonicalProofVol(index, book, vol);
             if (canon !== vol) {
-                if (!cancelled) routerRef.current.replace(`/proofing/${encodeURIComponent(book)}/${encodeURIComponent(canon)}${window.location.search}${window.location.hash}`);
+                if (!cancelled) routerRef.current.replace(hrefOf ? hrefOf(canon) : `/proofing/${encodeURIComponent(book)}/${encodeURIComponent(canon)}${window.location.search}${window.location.hash}`);
                 return;
             }
             const allVols = merged ? buildToc(index, book).filter(e => e.n > 0) : [];
@@ -1275,7 +1286,7 @@ function Proofing({ book, vol, info = null }: { book: string; vol: string; info?
     useEffect(() => {
         if (merged && capped && pendingMore === 0 && openLeft < 30) void loadMoreRef.current?.();
     }, [merged, capped, pendingMore, openLeft]);
-    const header = <ProofingHeader book={book} vol={vol} info={info} chapterTitle={chapterTitle} versionKey={versionKey} />;
+    const header = embedded ? null : <ProofingHeader book={book} vol={vol} info={info} chapterTitle={chapterTitle} versionKey={versionKey} />;
     const note = (t: string) => <>{header}<div className="mx-auto max-w-[1400px] px-4 py-8" style={{ color: 'var(--color-ink-2)' }}>{t}</div></>;
     if (state === 'loading') return note('加载中…');
     if (state === 'none') return note('这一章暂时没有待校对的字。');
@@ -1290,9 +1301,9 @@ function Proofing({ book, vol, info = null }: { book: string; vol: string; info?
         {header}
         <div className="mx-auto max-w-[1400px] px-4 py-6">
             <div className="xl:flex xl:items-start xl:gap-5">
-            <ProofToc book={book} vol={vol} toc={toc} live={liveLeft} onPickVol={merged ? jumpToVol : undefined} />
+            <ProofToc book={book} vol={vol} toc={toc} live={liveLeft} onPickVol={merged ? jumpToVol : undefined} hrefOf={hrefOf} />
             <div className="min-w-0 flex-1">
-            <ProofingIntro total={merged ? cells.length + unloadedLeft : cells.length} done={doneCount} />
+            {!embedded && <ProofingIntro total={merged ? cells.length + unloadedLeft : cells.length} done={doneCount} />}
             {toast && (
                 <div role="alert" data-testid="sync-failed" className="fixed bottom-4 right-4 z-50 flex max-w-[min(22rem,calc(100vw-2rem))] items-start gap-2 rounded-md px-3 py-2 text-[13px] shadow-lg"
                     style={{ border: '1px solid #e0b4b4', background: '#fdf3f3', color: '#a33' }}>
@@ -1364,7 +1375,7 @@ function Proofing({ book, vol, info = null }: { book: string; vol: string; info?
                                         <b>{tocTitle.get(v) ?? volTitle(v, info?.chapterTitle)}</b>
                                         <span className="text-[13px]" style={{ color: 'var(--color-ink-3)' }}>剩 {cells.filter(c => volOf(c) === v && !done[c.a]).length} 格</span>
                                     </li> : null;
-                                return <React.Fragment key={cell.a}>{head}<CellRow cell={cell} crop={crop} pageOnly={!crop && !!resolvePage(cell, vcord)} imageUrl={crop ? images.get(imgKey(v, crop.seq))?.hires ?? null : null} done={done[cell.a]} failedErr={failed[cell.a]} onSubmit={onSubmit}
+                                return <React.Fragment key={cell.a}>{head}<CellRow cell={cell} crop={crop} pageOnly={!crop && !!resolvePage(cell, vcord)} imageUrl={crop ? images.get(imgKey(v, crop.seq))?.hires ?? null : null} done={done[cell.a]} failedErr={failed[cell.a]} extra={renderExtra?.(cell)} onSubmit={onSubmit}
                                     context={info ? contextAround(info.order, info.pos, rawA(cell.a)) : null} pendingSet={info?.rawSet ?? EMPTY_SET} selected={cell.a === selected} onSelect={setSel} /></React.Fragment>;
                             })}
                         </ul>

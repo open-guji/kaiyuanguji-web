@@ -27,6 +27,11 @@ describe('/api/discuss', () => {
         expect(urls[0]).toContain('src=reader');
         expect(JSON.parse(await r.text()).success).toBe(true);
     });
+    it('threads=1：转 discuss-threads，只带 book', async () => {
+        await fn.onRequestGet(get(`book=${B}&threads=1&src=reader`));
+        expect(urls[0]).toContain('/v1/web/discuss-threads?');
+        expect(urls[0]).not.toContain('src=');
+    });
     it('无 book：转各书汇总', async () => {
         await fn.onRequestGet(get('limit=10'));
         expect(urls[0]).toContain('/v1/web/discuss-books?');
