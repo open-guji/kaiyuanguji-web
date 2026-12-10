@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react';
 import { reportError } from '@/lib/error-report';
+import { initSubmitLog } from '@/lib/submit-log';
 
 /**
  * 全局前端错误监听：未捕获异常、未处理的 Promise rejection、资源加载失败。
@@ -75,6 +76,7 @@ export default function ErrorMonitor() {
       });
     }
 
+    initSubmitLog(); // 补发上次断网时没发出去的提交失败日志
     window.addEventListener('error', onError, true); // 捕获阶段，才能拿到资源错误
     window.addEventListener('unhandledrejection', onRejection);
     return () => {

@@ -7,6 +7,7 @@
  *   - 章号 → pageUrl（阅读页地址本来就带章号 /read/<id>/<章>，提交时取当前地址即可）；
  *   - 选中的文字 → 拼在正文开头，形如「【原文】……」，与读者写的话空一行隔开。
  */
+import { classifyFail, logSubmitFailure, newReqId, withCode } from './submit-log';
 import { parseItemId, type ItemType } from './item-id';
 import { isU } from './cell-u';
 import { getSiteT, type SiteMessageKey, type SiteT } from '@/i18n/translate';
@@ -155,19 +156,23 @@ export const FEEDBACK_API = '/api/feedback';
 
 /** 出错时抛的 Error.message 给读者看：网络错与兜底文案走字典（t），后端给的 error 原样 */
 export async function submitFeedback(body: FeedbackBody, fetchImpl: typeof fetch = fetch, t: SiteT = HANS_T): Promise<string | undefined> {
+    const req = newReqId();
+    const t0 = Date.now();
     let res: Response;
     try {
         res = await fetchImpl(FEEDBACK_API, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', 'X-Req-Id': req },
             body: JSON.stringify(body),
         });
     } catch {
-        throw new Error(t('feedback.networkError'));
+        const code = logSubmitFailure({ action: 'feedback', type: classifyFail({ threw: true }), ms: Date.now() - t0, req });
+        throw new Error(withCode(t('feedback.networkError'), code));
     }
     if (!res.ok) {
         const err = await res.json().catch(() => null) as { error?: string } | null;
-        throw new Error(err?.error || t('feedback.submitFailed'));
+        const code = logSubmitFailure({ action: 'feedback', type: classifyFail({ status: res.status }), status: res.status, ms: Date.now() - t0, req });
+        throw new Error(withCode(err?.error || t('feedback.submitFailed'), code));
     }
     // 后端回 { success, id }；取不到 id 不算失败（「我的反馈」高亮只是锦上添花）
     const ok = await res.json().catch(() => null) as { id?: unknown } | null;
