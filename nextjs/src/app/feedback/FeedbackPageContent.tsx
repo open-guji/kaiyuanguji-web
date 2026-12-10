@@ -25,7 +25,7 @@ const STATUS_LABEL_KEY: Record<string, SiteMessageKey> = {
     duplicate: 'feedback.status.duplicate',
 };
 
-/** 认领块 → 文案 key（后端 ASSIGNEES，见 feedbackTriage.ts 对表测试） */
+/** 认领块 → 文案 key（取值与后端 edge-functions/api/feedback-classify.js 的 ASSIGNEES 一致） */
 const BLOCK_LABEL_KEY: Record<string, SiteMessageKey> = {
     catalog: 'feedback.page.blocks.catalog',
     web: 'feedback.page.blocks.web',
