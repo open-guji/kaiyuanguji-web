@@ -1,6 +1,7 @@
 /**
  * 讨论区 /discuss：书内页的条目卡（候选点选投票、同意／回复）与一段类读者意见。
  */
+import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import DiscussContent from '../DiscussContent';
 
@@ -17,10 +18,18 @@ jest.mock('@/lib/transport', () => ({
         getTextIndex: async () => ({ chapters: [{ file: '001.json', title: '經部總敘' }, { file: '002.json', title: '易類' }] }),
     }),
 }));
-jest.mock('@/lib/useDiscussImages', () => ({ useDiscussImages: () => () => null }));
+// 嵌入的原校对页本身有自己的测试；这里只验证讨论区给卡片挂上讨论、目录链接指回讨论区
+jest.mock('@/app/proofing/[book]/[vol]/ProofingClient', () => ({
+    ProofingEmbedded: (p: { book: string; vol: string; hrefOf: (v: string) => string; renderExtra: (c: { item?: string; vol?: string }) => React.ReactNode }) => (
+        <div data-testid="embedded-proofing" data-vol={p.vol} data-href={p.hrefOf('003')}>{p.renderExtra({ item: 'pi_0123456789ab', vol: '2' })}</div>
+    ),
+}));
 jest.mock('@/lib/use-member', () => ({ useMember: () => ({ state: { status: 'anon' } }) }));
 
-const LIST = {
+const LIST = { // /api/discuss?threads=1 的回包
+    success: true, book: '96mid1ogzk', items: { pi_0123456789ab: { agree: 2, disagree: 0, replies: [{ name: '甲', text: '我看是己', ts: 1 }] } },
+};
+const _OLD = {
     success: true, book: '96mid1ogzk', total: 1, offset: 0, limit: 30,
     items: [{ id: 'pi_0123456789ab', ver: 2, vol: '2', cell: '1:1:2', u: 7, state: 'open', src: 'pipeline', reason: 'hard_pair', doc: { cands: { v: 'cands/1', top: 2, list: [{ c: '已' }, { c: '己' }] } }, th: { agree: 2, disagree: 0, replies: [{ name: '甲', text: '我看是己', ts: 1 }] } }],
     facets: { src: { machine: 1 }, cat: { hard_pair: 1 }, vol: { '2': 1 } },
@@ -41,14 +50,12 @@ beforeEach(() => {
 });
 
 describe('讨论区书内页', () => {
-    it('点候选字直接投票，带条目 id、版本、u 与名次', async () => {
+    it('文本讨论＝嵌入原校对页，目录链接留在讨论区', async () => {
         render(<DiscussContent />);
-        const cand = (await screen.findAllByTestId('discuss-cand'))[1];
-        await act(async () => { fireEvent.click(cand); });
-        await waitFor(() => expect(posts.some((p) => p.url === '/api/cellreview')).toBe(true));
-        const body = posts.find((p) => p.url === '/api/cellreview')!.body;
-        expect(body).toMatchObject({ book: '96mid1ogzk', vol: '2', a: '1:1:2', item: 'pi_0123456789ab', ver: 2, u: 7, choice: 'char', char: '己', pick_src: 'cand', pick_rank: 2 });
-        expect(await screen.findByTestId('discuss-sent')).toHaveTextContent('已提交：己');
+        const emb = await screen.findByTestId('embedded-proofing');
+        expect(emb).toHaveAttribute('data-vol', '002');
+        expect(emb).toHaveAttribute('data-href', '/discuss?book=96mid1ogzk&vol=003');
+        expect((global.fetch as jest.Mock).mock.calls.some((c) => String(c[0]) === '/api/discuss?book=96mid1ogzk&threads=1')).toBe(true);
     });
     it('同意按钮当场加一并写 item~ 目标；回复要称呼', async () => {
         render(<DiscussContent />);

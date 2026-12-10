@@ -1,6 +1,7 @@
 // 讨论区读口（反馈与校对合并，12-10）：公开读，转 Worker /v1/web/discuss 与 /v1/web/discuss-books，边缘缓存 15 秒。
 //
 //   GET /api/discuss?book=<书>[&vol=&src=&cat=&state=&q=&offset=&limit=]   一本书的待审条目（机器、AI 自检、读者提出合一），带分面计数
+//   GET /api/discuss?book=<书>&threads=1  这本书里所有条目下的讨论（同意／不同看法人数与回复）
 //   GET /api/discuss?books=<id,id…>｜无 book  各书待处理汇总（按待处理数倒序，按页取）
 //
 // 参数在这里先校验一遍再转，Worker 读不到回 503、不缓存。写入仍走 /api/cellreview、/api/charfix。
@@ -27,7 +28,12 @@ export async function onRequestGet(context) {
   if (!int('offset', 1000000) || !int('limit', 100)) return bad(headers, 'offset／limit 无效');
   const book = sp.get('book') || '';
   let path = '/v1/web/discuss-books';
-  if (book) {
+  if (book && sp.get('threads') === '1') {
+    // 一本书里所有条目下的讨论（校对页卡片显示同意／回复数用）
+    path = '/v1/web/discuss-threads';
+    if (!RE_BOOK.test(book)) return bad(headers, 'book 无效');
+    out.set('book', book);
+  } else if (book) {
     path = '/v1/web/discuss';
     if (!RE_BOOK.test(book)) return bad(headers, 'book 无效');
     out.set('book', book);
