@@ -12,7 +12,7 @@ jest.mock('next/navigation', () => ({ usePathname: () => '/', useRouter: () => (
 
 import AboutPage from '../about/page';
 import PrivacyPage from '../privacy/page';
-import FeedbackPage from '../feedback/page';
+import FeedbackPageContent from '../feedback/FeedbackPageContent';
 import NotFound from '../not-found';
 
 // 反馈页挂载时会取列表；jsdom 没有 fetch，桩一个空列表
@@ -26,7 +26,7 @@ describe('暖纸色底（overview#267）', () => {
     it.each([
         ['关于', <AboutPage key="a" />],
         ['隐私', <PrivacyPage key="p" />],
-        ['反馈', <FeedbackPage key="f" />],
+        ['反馈（讨论区板块里）', <FeedbackPageContent key="f" board="all" />],
         ['404', <NotFound key="n" />],
     ])('%s页根元素带 og-paper', (_name, el) => {
         const { container } = render(el);
