@@ -77,6 +77,17 @@ describe('POST', () => {
 });
 
 describe('GET 管理读', () => {
+    it('讨论区：条目目标 item~pi_<12 位十六进制> 可表态与回复，别的写法 400', async () => {
+        const ok = { ...base, target: 'item~pi_0123456789ab' };
+        expect((await fn.onRequestPost(post({ ...ok, stance: 'agree' }))).status).toBe(200);
+        expect((await fn.onRequestPost(post({ ...ok, stance: 'reply', name: '甲', text: '我看是己字' }))).status).toBe(200);
+        expect(keysOf('tv:96mid1ogzk:002:item~pi_0123456789ab:')).toHaveLength(1);
+        expect(keysOf('tm:96mid1ogzk:002:item~pi_0123456789ab:')).toHaveLength(1);
+        for (const target of ['item~pi_xyz', 'item~pi_0123456789abc', 'item~0123456789ab', 'item~']) {
+            expect((await fn.onRequestPost(post({ ...base, target, stance: 'agree' }))).status).toBe(400);
+        }
+    });
+
     it('公开读 401；kind=vote／reply 按前缀列，可带册', async () => {
         await fn.onRequestPost(post({ ...base, stance: 'agree' }));
         await fn.onRequestPost(post({ ...base, stance: 'reply', name: '甲', text: 'x' }));
