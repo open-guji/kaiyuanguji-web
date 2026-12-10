@@ -47,7 +47,7 @@ function Card({ it, book }: { it: DiscussItem; book: string }) {
     return (
         <li className="rounded border p-3" style={{ ...line, backgroundColor: 'var(--color-raise)' }} data-testid="discuss-card">
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                <span className="text-[22px]" style={{ fontFamily: 'var(--font-serif)' }}>{it.c || '？'}</span>
+                {it.c && <span className="text-[22px]" style={{ fontFamily: 'var(--font-serif)' }}>{it.c}</span>}
                 <span className="text-[13px]" style={{ color: 'var(--color-ink-3)' }}>第 {volKey(it.vol)} 册 · {whereOf(it.cell)}</span>
                 <span className="text-[12px]" style={{ color: 'var(--color-ink-3)' }}>{DISCUSS_SRC.find((s) => s.id === it.source)?.label}</span>
                 <span className="text-[12px]" title={it.reasonHint}>{it.reasonLabel}</span>
@@ -59,7 +59,7 @@ function Card({ it, book }: { it: DiscussItem; book: string }) {
             ) : (
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                     {cands.slice(0, 8).map((cd, i) => (
-                        <button key={cd.c} type="button" disabled={busy} onClick={() => send('char', cd.c, { src: 'cand', rank: i + 1 })}
+                        <button key={cd.c} type="button" disabled={busy} onClick={() => send('char', cd.c, it.derived ? { src: 'alt' } : { src: 'cand', rank: i + 1 })}
                             className="rounded border px-2 py-1 text-center" style={line} data-testid="discuss-cand">
                             <div className="text-[20px]" style={{ fontFamily: 'var(--font-serif)' }}>{cd.c}</div>
                             <div className="text-[11px]" style={{ color: 'var(--color-ink-3)' }}>{candSourceWord({ c: cd.c, src: cd.src }, cell) || ' '}</div>
