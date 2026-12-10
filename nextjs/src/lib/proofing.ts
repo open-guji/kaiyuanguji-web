@@ -436,7 +436,7 @@ export const refOpLabel = (v: string): string => REF_OP_LABELS[v] ?? '';
  */
 export interface ShownCand { c: string; src?: string[]; score?: number }
 /** 候选按钮下面那个小词：这个字是谁给的（用户 11-27 定稿样稿：现字、参校、字形、图像、形近、上下文、AI 文意、上次人裁） */
-const SRC_WORD: Record<string, string> = { ref: '参校', a: '字形', c: '图像', b: '形近', ctx: '上下文', lib: '字形', prior: '上次人裁', ai: 'AI 文意' };
+const SRC_WORD: Record<string, string> = { ref: '参校', a: '字形', c: '图像', b: '形近', ctx: '上下文', lib: '字形', prior: '上次人裁', ai: 'AI 文意', reader: '读者' };
 export function candSourceWord(cd: ShownCand, cell: PendingCell): string {
     const w: string[] = [];
     if (cell.glyphOcr1?.c === cd.c) w.push('识别①');   // 单字识别首位（只加小标，不改次序、不预选）

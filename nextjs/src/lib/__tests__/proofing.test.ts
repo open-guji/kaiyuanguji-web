@@ -774,6 +774,11 @@ describe('cands/1 候选字线（CV3）', () => {
         expect(top.map(x => x.c)).toEqual(['太', '大']);
         expect(more.map(x => x.c)).toEqual(['夫']);
     });
+    it('读者提的字标「读者」；读者原因的卡归「其他/复审」', async () => {
+        const { actionGroupKey } = await import('../proofing');
+        expect(candSourceWord({ c: '提', src: ['reader'] }, { a: '1:1:1', c: '題' })).toBe('读者');
+        expect(actionGroupKey({ pendingReason: 'reader_report' })).toBe('other');
+    });
     it('来源小词：现字、参校、字形、图像…最多两个', () => {
         const cell = { a: '1:1:1', c: '大' };
         expect(candSourceWord({ c: '太', src: ['ref', 'a'] }, cell)).toBe('参校·字形');
