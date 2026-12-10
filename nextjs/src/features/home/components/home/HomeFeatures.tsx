@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { HOME_FEATURES, type HomeStatField } from './features';
-import { compactCount } from '@/lib/home-stats';
+import { compactCount } from '@/features/home/lib/home-stats';
 import { useSiteT } from '@/i18n/use-site-t';
 
 /**

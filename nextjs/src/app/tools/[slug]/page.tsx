@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import LayoutWrapper from '@/components/layout/LayoutWrapper';
-import ToolPlaceholder from '@/components/tools/ToolPlaceholder';
+import ToolPlaceholder from '@/features/tools/components/tools/ToolPlaceholder';
 import { TOOL_PAGES } from '@/lib/constants';
 
 interface ToolPageProps {

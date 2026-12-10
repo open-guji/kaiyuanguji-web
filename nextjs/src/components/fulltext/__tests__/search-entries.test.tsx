@@ -2,7 +2,7 @@
  * 正文搜索入口：首页大检索框、阅读页检索框各两个按钮（书目／正文）；正文搜索没开时只有原来的一个按钮。
  */
 import { render, screen, fireEvent, act } from '@testing-library/react';
-import HomeSearch from '@/components/home/HomeSearch';
+import HomeSearch from '@/features/home/components/home/HomeSearch';
 import ReadHome from '@/app/read/ReadHome';
 import sample from '@/lib/fulltext/__fixtures__/sample_response.json';
 import { resetFulltextStatusCache } from '../use-fulltext-status';

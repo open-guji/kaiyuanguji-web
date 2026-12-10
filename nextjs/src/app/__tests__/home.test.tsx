@@ -9,7 +9,7 @@ jest.mock('next/navigation', () => ({
 jest.mock('@/lib/server/item-data', () => ({ getCurrentJsonServer: jest.fn().mockResolvedValue(null) }));
 import HomePage from '../page';
 import { getCurrentJsonServer } from '@/lib/server/item-data';
-import { HOME_FEATURES } from '@/components/home/features';
+import { HOME_FEATURES } from '@/features/home/components/home/features';
 import { getSiteT } from '@/i18n/translate';
 
 // 首页文字在字典里（overview#337），测试按默认的简体取

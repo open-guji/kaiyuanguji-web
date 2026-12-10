@@ -2,7 +2,7 @@
  * 领域边界 lint（拆包评估 §四）：网站代码按领域放，领域之间不互相伸手。
  *
  * 目录约定：
- *   src/features/<领域>/   领域私有的组件、lib、测试（read、book-index、proofing、feedback）
+ *   src/features/<领域>/   领域私有的组件、lib、测试（read、book-index、proofing、feedback、home、tools、api）
  *   src/app/<路由>/        Next 路由，只做薄的一层；路由归属领域见下面 ROUTE_DOMAIN
  *   src/{components,lib,i18n,types}/   共享：被两个以上领域用到的才放这里
  *
@@ -29,6 +29,9 @@ const ROUTE_DOMAIN: Record<string, string> = {
     'book-index': 'book-index',
     search: 'book-index',
     account: 'account',
+    api: 'api',
+    tools: 'tools',
+    'page.tsx': 'home', // 首页 app/page.tsx
 };
 
 function walk(dir: string, out: string[] = []): string[] {
