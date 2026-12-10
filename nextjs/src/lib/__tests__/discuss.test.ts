@@ -1,0 +1,30 @@
+import { apiSearch, parseDiscuss, queryFromParams, queryToSearch, sourceOf, volKey, whereOf } from '../discuss';
+
+describe('discuss', () => {
+    it('来源分类与册号归一', () => {
+        expect(sourceOf('human:reader', 'reader_report')).toBe('reader');
+        expect(sourceOf('pipeline', 'vision_flagged')).toBe('ai');
+        expect(sourceOf('pipeline', 'x')).toBe('machine');
+        expect(volKey('004')).toBe('4');
+        expect(volKey('vol000')).toBe('0');
+        expect(whereOf('3:2:5a')).toBe('第 3 页 2 列 5 字');
+    });
+    it('解析列表：坏条目丢掉，候选走 cands/1', () => {
+        const d = parseDiscuss({ success: true, total: 2, items: [
+            { id: 'pi_000000000001', ver: 2, vol: '004', cell: '1:1:2', u: 7, state: 'open', src: 'human:reader', reason: 'reader_report', doc: { c: '己', cands: { v: 'cands/1', top: 2, list: [{ c: '已' }, { c: '巳' }] } } },
+            { id: 5 },
+        ], facets: { src: { reader: 1 }, cat: {}, vol: { '4': 2 } } });
+        expect(d?.items).toHaveLength(1);
+        expect(d?.items[0].source).toBe('reader');
+        expect(d?.items[0].cands?.list.map((x) => x.c)).toEqual(['已', '巳']);
+        expect(d?.facets.vol['4']).toBe(2);
+        expect(parseDiscuss({ success: false })).toBeNull();
+    });
+    it('查询串往返与非法参数回默认', () => {
+        const q = queryFromParams(new URLSearchParams('book=abcd1234&vol=004&src=ai&state=all&cat=x_y&q=曰'));
+        expect(queryToSearch(q)).toBe('book=abcd1234&vol=004&src=ai&cat=x_y&q=%E6%9B%B0&state=all');
+        const bad = queryFromParams(new URLSearchParams('book=!!&src=zz&state=zz'));
+        expect(bad).toMatchObject({ book: '', src: 'all', state: 'open' });
+        expect(apiSearch(q, 30)).toContain('offset=30');
+    });
+});

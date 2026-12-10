@@ -270,6 +270,21 @@ export async function readPendingLiveCounts(context, book) {
   } finally { clearTimeout(timer); }
 }
 
+/** 读 Worker 上一个公开读口（如 /v1/web/discuss）：`path` 以 /v1/web/ 开头，`params` 是已校验的查询参数；读不到返回 null。 */
+export async function readWorkerGet(context, path, params) {
+  const { base, token } = inboxBaseToken(context);
+  if (!token || !/^\/v1\/web\/[a-z-]+$/.test(path)) return null;
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 5000);
+  try {
+    const res = await fetch(`${base}${path}?${params}`, { headers: { Authorization: `Bearer ${token}` }, signal: ctl.signal });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  } finally { clearTimeout(timer); }
+}
+
 /** 读单键；没有返回 null。 */
 export async function readInboxOne(context, kind, key) {
   const page = await readInboxPage(context, { kind, prefix: key, limit: 20 });
