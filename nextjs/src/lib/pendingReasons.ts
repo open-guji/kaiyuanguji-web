@@ -296,6 +296,15 @@ export const PENDING_REASONS = {
         "hint": "上一单留下的格，请照书影核定",
         "ui": "pick"
     },
+    // X05 reader_report：不由管线判出；`guji pending readers` 把意见池里待定的读者改字意见开成条目（src=human:reader），直接写这个原因（反馈与校对合并 P2，2026-12-10）
+    "reader_report": {
+        "code": "X05",
+        "category": "review",
+        "route": "human",
+        "label": "读者提出",
+        "hint": "读者认为这里的字不对（卡上带读者建议的字），请照书影核定",
+        "ui": "pick"
+    },
     // A01 anchor_miss：收尾流水线按格级对照表（旧 ★main→新包）挪锚：旧格挂有标点／专名锚点，对照表里是「删」、IoU 低未配上，或挪过去后 auto_remap --cell-map 校验不过（字变了、专名被拆开）；写在新格（删的写在同页最近的新格）
     "anchor_miss": {
         "code": "A01",
