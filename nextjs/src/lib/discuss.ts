@@ -99,14 +99,14 @@ export function parseBooks(raw: unknown): BookRow[] {
 /** 去掉前导 0 的册号，与 Worker 分面里的写法对齐（`004` → `4`） */
 export const volKey = (vol: string) => vol.toLowerCase().replace(/^vol/, '').replace(/^0+(?=.)/, '');
 
-export interface DiscussQuery { book: string; vol: string; src: DiscussSrc; cat: string; q: string; state: DiscussState }
+export interface DiscussQuery { book: string; vol: string; src: DiscussSrc; cat: string; q: string; state: DiscussState; tab: 'text' | 'meta' }
 export function queryFromParams(p: URLSearchParams | null): DiscussQuery {
     const g = (k: string) => p?.get(k) ?? '';
     const src = g('src'); const st = g('state');
     return {
         book: /^[0-9a-z]{4,24}$/.test(g('book')) ? g('book') : '', vol: /^[A-Za-z0-9._-]{1,16}$/.test(g('vol')) ? g('vol') : '',
         src: (['machine', 'ai', 'reader'] as string[]).includes(src) ? src as DiscussSrc : 'all',
-        cat: /^[a-z_]{1,40}$/.test(g('cat')) ? g('cat') : '', q: g('q').slice(0, 40), state: st === 'done' || st === 'all' ? st : 'open',
+        cat: /^[a-z_]{1,40}$/.test(g('cat')) ? g('cat') : '', q: g('q').slice(0, 40), state: st === 'done' || st === 'all' ? st : 'open', tab: g('tab') === 'meta' ? 'meta' : 'text',
     };
 }
 export function queryToSearch(q: DiscussQuery): string {
@@ -117,10 +117,12 @@ export function queryToSearch(q: DiscussQuery): string {
     if (q.cat) p.set('cat', q.cat);
     if (q.q) p.set('q', q.q);
     if (q.state !== 'open') p.set('state', q.state);
+    if (q.tab === 'meta') p.set('tab', 'meta');
     return p.toString();
 }
 export const apiSearch = (q: DiscussQuery, offset: number) => {
     const p = new URLSearchParams(queryToSearch(q));
+    p.delete('tab');
     if (!q.vol) p.delete('vol');
     p.set('limit', String(PAGE_SIZE));
     if (offset) p.set('offset', String(offset));

@@ -25,6 +25,7 @@ export const nav = defineMessages({
         assistant: '整理平台',
         roadmap: '路線圖',
         tools: '小工具',
+        discuss: '討論區',
         feedback: '反饋',
     },
     locale: {
@@ -110,6 +111,7 @@ export const nav = defineMessages({
         assistant: '整理平台',
         roadmap: '路线图',
         tools: '小工具',
+        discuss: '讨论区',
         feedback: '反馈',
     },
     locale: {
