@@ -1,7 +1,7 @@
 // 魔法链接验证成功后的落点：把 Better Auth 的会话换成现有的 session JWT cookie（成员体系不变）。
-import { getAuth } from '@/lib/server/ba-auth.ssr';
-import { baEnabled, registrationOpen, siteOrigin } from '@/lib/server/ba-config.ssr';
-import { cleanNickname, decideMember, nextMember, readMember, safeNext, sessionCookie, signSession, writeMember } from '@/lib/server/ba-members.ssr';
+import { getAuth } from '@/features/api/lib/server/ba-auth.ssr';
+import { baEnabled, registrationOpen, siteOrigin } from '@/features/api/lib/server/ba-config.ssr';
+import { cleanNickname, decideMember, nextMember, readMember, safeNext, sessionCookie, signSession, writeMember } from '@/features/api/lib/server/ba-members.ssr';
 
 export const dynamic = 'force-dynamic';
 

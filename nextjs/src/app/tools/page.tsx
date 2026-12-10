@@ -3,7 +3,7 @@ import Link from 'next/link';
 import LayoutWrapper from '@/components/layout/LayoutWrapper';
 import { TOOL_PAGES } from '@/lib/constants';
 import { T } from '@/i18n';
-import { TOOL_GROUP_KEY, toolIntentKey, toolTitleKey } from '@/components/tools/tool-i18n';
+import { TOOL_GROUP_KEY, toolIntentKey, toolTitleKey } from '@/features/tools/components/tools/tool-i18n';
 
 export const metadata: Metadata = {
     title: '小工具',

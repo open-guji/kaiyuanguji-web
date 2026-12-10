@@ -18,7 +18,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import * as localData from '@/lib/local-data';
+import * as localData from '@/features/api/lib/local-data';
 
 function json(data: unknown, status = 200) {
     return NextResponse.json(data, { status });

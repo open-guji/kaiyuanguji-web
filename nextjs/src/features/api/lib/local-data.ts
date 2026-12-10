@@ -9,7 +9,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import { toSimplified } from './server/simplify';
+import { toSimplified } from '@/lib/server/simplify';
 
 // ── Types ──
 

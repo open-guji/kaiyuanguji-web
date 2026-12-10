@@ -1,6 +1,6 @@
 import { toNextJsHandler } from 'better-auth/next-js';
-import { getAuth } from '@/lib/server/ba-auth.ssr';
-import { baEnabled } from '@/lib/server/ba-config.ssr';
+import { getAuth } from '@/features/api/lib/server/ba-auth.ssr';
+import { baEnabled } from '@/features/api/lib/server/ba-config.ssr';
 
 export const dynamic = 'force-dynamic';
 const off = () => new Response('Not Found', { status: 404 });

@@ -1,11 +1,11 @@
 import Link from 'next/link';
 import LayoutWrapper from '@/components/layout/LayoutWrapper';
-import HomeSearch from '@/components/home/HomeSearch';
-import HomeFeatures from '@/components/home/HomeFeatures';
-import HomeOpen from '@/components/home/HomeOpen';
+import HomeSearch from '@/features/home/components/home/HomeSearch';
+import HomeFeatures from '@/features/home/components/home/HomeFeatures';
+import HomeOpen from '@/features/home/components/home/HomeOpen';
 import T from '@/i18n/T';
 import type { SiteMessageKey } from '@/i18n/translate';
-import type { HomeStatField } from '@/components/home/features';
+import type { HomeStatField } from '@/features/home/components/home/features';
 import { getCurrentJsonServer } from '@/lib/server/item-data';
 
 // 2026-09-29 设计稿 v3（overview#286）：眉题前加短横；检索框改成一体的方框（图标＋输入＋按钮）；
