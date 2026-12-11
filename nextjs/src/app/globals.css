@@ -2476,6 +2476,52 @@
     font-size: var(--fs-sm);
     white-space: pre-wrap;
   }
+  /* 读者追加的评论：与站方回复同一缩进样式，前面一行小字标「追加 · 日期」 */
+  .og-fb-comment {
+    margin: 8px 0 0;
+    padding-left: 12px;
+    box-shadow: inset 2px 0 0 var(--color-tint-2);
+    font-size: var(--fs-sm);
+    white-space: pre-wrap;
+  }
+  .og-fb-comment-tag {
+    display: block;
+    color: var(--color-ink-2);
+    font-size: var(--fs-xs);
+  }
+  /* 读者对自己反馈的操作：修改／追加评论／删除，文字按钮 */
+  .og-fb-own {
+    margin-top: 8px;
+    font-size: var(--fs-sm);
+  }
+  .og-fb-own-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 16px;
+  }
+  .og-fb-own-bar button {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--color-zhu);
+    font: inherit;
+    cursor: pointer;
+  }
+  .og-fb-own-bar button:hover:not(:disabled) {
+    text-decoration: underline;
+  }
+  .og-fb-own-bar button:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  .og-fb-own-form {
+    display: grid;
+    gap: 8px;
+  }
+  .og-fb-own-hint {
+    color: var(--color-ink-2);
+  }
 
   /* 条目页页脚的「这条有误？」：文字链接 */
   .og-fb-inline {

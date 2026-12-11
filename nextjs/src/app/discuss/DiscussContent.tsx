@@ -8,6 +8,7 @@ import { ProofingEmbedded } from '@/app/proofing/[book]/[vol]/ProofingClient';
 import { EMPTY_THREAD, NAME_MAX, REPLY_MAX, groupFixes, loadFixes, parsePublicFixes, parsePublicThreads, submitThread, type FixGroup, type FixThread, type Stance } from '@/lib/fixes';
 import { useMember } from '@/lib/use-member';
 import FeedbackPageContent from '@/app/feedback/FeedbackPageContent';
+import FeedbackExtras, { type OwnerFields } from '@/app/feedback/FeedbackOwnerActions';
 import { useFeedback } from '@/components/feedback/FeedbackProvider';
 import { FEEDBACK_API } from '@/lib/feedback';
 import { readerPath } from '@/lib/reader-route';
@@ -144,7 +145,7 @@ const FB_STATUS: Record<string, string> = { pending: '待处理', in_progress: '
 /** 元数据讨论：这本书（条目页）上提的反馈，按 resourceId 读公开反馈；新反馈走全站反馈弹窗并带上这本书 */
 function MetaDiscussion({ book, title }: { book: string; title: string }) {
     const { open } = useFeedback();
-    const [rows, setRows] = useState<{ id: string; type: string; status: string; content: string; reply?: string; createdAt?: string }[] | null | undefined>(undefined);
+    const [rows, setRows] = useState<(OwnerFields & { id: string; type: string; status: string; content: string; reply?: string; createdAt?: string })[] | null | undefined>(undefined);
     const load = useCallback((fresh = false) => {
         setRows(undefined);
         fetch(`${FEEDBACK_API}?limit=50&resourceId=${encodeURIComponent(book)}${fresh ? '&fresh=1' : ''}`)
@@ -178,9 +179,10 @@ function MetaDiscussion({ book, title }: { book: string; title: string }) {
             <ul className="m-0 flex list-none flex-col gap-3 p-0">
                 {shown.map((it) => (
                     <li key={it.id} className="rounded border p-3" style={{ ...line, backgroundColor: 'var(--color-raise)' }}>
-                        <div className="text-[12px]" style={{ color: 'var(--color-ink-3)' }}>{FB_TYPE[it.type] ?? it.type} · {FB_STATUS[it.status] ?? it.status}{it.createdAt ? ` · ${it.createdAt.slice(0, 10)}` : ''}</div>
+                        <div className="text-[12px]" style={{ color: 'var(--color-ink-3)' }}>{FB_TYPE[it.type] ?? it.type} · {FB_STATUS[it.status] ?? it.status}{it.createdAt ? ` · ${it.createdAt.slice(0, 10)}` : ''}{it.editedAt ? ' · 已修改' : ''}</div>
                         <p className="my-1 text-[14px]">{it.content}</p>
                         {it.reply && <p className="my-1 text-[13px]" style={{ color: 'var(--color-ink-2)' }}>回复：{it.reply}</p>}
+                        <FeedbackExtras item={it} onChanged={() => load(true)} />
                     </li>
                 ))}
             </ul>
