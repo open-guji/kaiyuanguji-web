@@ -263,6 +263,30 @@ describe('白名单与校验', () => {
     expect(upstreamCalls[0].headers['X-Forwarded-For']).toBe('203.0.113.7');
   });
 
+  test('筛选与排序：sort／period／year_from／year_to 校验后转发，不带就不传', async () => {
+    const q = uq();
+    expect((await search(q, '&sort=order&period=ming,song,song&year_from=-300&year_to=1500')).status).toBe(200);
+    const u = new URL(upstreamCalls[0].url);
+    expect(u.searchParams.get('sort')).toBe('order');
+    expect(u.searchParams.get('period')).toBe('song,ming');   // 去重并按时代轴排序
+    expect(u.searchParams.get('year_from')).toBe('-300');
+    expect(u.searchParams.get('year_to')).toBe('1500');
+    upstreamCalls.length = 0;
+    expect((await search(uq())).status).toBe(200);
+    const v = new URL(upstreamCalls[0].url);
+    for (const k of ['sort', 'period', 'year_from', 'year_to']) expect(v.searchParams.has(k)).toBe(false);
+  });
+
+  test.each([
+    ['sort=rank'], ['period=tang'], ['year_from=abc'], ['year_to=9999'], ['year_from=1500&year_to=1000'],
+  ])('筛选参数非法 %s → 400 bad_query，不打上游', async (qs) => {
+    upstreamCalls.length = 0;
+    const res = await search(uq(), `&${qs}`);
+    expect(res.status).toBe(400);
+    expect((await body(res)).error).toBe('bad_query');
+    expect(upstreamCalls).toHaveLength(0);
+  });
+
   test('mode=near（差一字）放行', async () => {
     const q = uq('學而時習');
     expect((await search(q, '&mode=near')).status).toBe(200);
