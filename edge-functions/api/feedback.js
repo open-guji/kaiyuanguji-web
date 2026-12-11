@@ -271,6 +271,21 @@ export async function readPendingLiveCounts(context, book) {
 }
 
 /** 读 Worker 上一个公开读口（如 /v1/web/discuss）：`path` 以 /v1/web/ 开头，`params` 是已校验的查询参数；读不到返回 null。 */
+/** 往 Worker 的 /v1/web/<名> 发一次 POST（JSON），返回 { status, data }；连不上 status=0。不重试：回复要用户自己再点，免得重复。 */
+export async function workerPost(context, path, body) {
+  const { base, token } = inboxBaseToken(context);
+  if (!token || !/^\/v1\/web\/[a-z-]+$/.test(path)) return { status: 0, data: null };
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 5000);
+  try {
+    const res = await fetch(`${base}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body), signal: ctl.signal });
+    let data = null;
+    try { data = await res.json(); } catch { /* 无正文 */ }
+    return { status: res.status, data };
+  } catch {
+    return { status: 0, data: null };
+  } finally { clearTimeout(timer); }
+}
 export async function readWorkerGet(context, path, params) {
   const { base, token } = inboxBaseToken(context);
   if (!token || !/^\/v1\/web\/[a-z-]+$/.test(path)) return null;

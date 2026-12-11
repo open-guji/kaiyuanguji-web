@@ -1,0 +1,71 @@
+/** 讨论回复（Worker discuss_reply 表，经 /api/discuss-reply）：加、改、删与本人凭据。凭据（editKey）只存在本机浏览器，服务端只存它的哈希。 */
+export const DISCUSS_REPLY_API = '/api/discuss-reply';
+
+export type ReplyRow = { id: string; name: string; member: string; text: string; ts: number; edited_ts: number | null };
+export type RefKind = 'item' | 'span' | 'feedback' | 'entity' | 'page';
+
+const KEYS = 'kyg-dr-keys';
+type KeyMap = Record<string, string>;
+const readKeys = (): KeyMap => { try { return JSON.parse(localStorage.getItem(KEYS) ?? '{}') as KeyMap; } catch { return {}; } };
+const writeKeys = (m: KeyMap) => { try { localStorage.setItem(KEYS, JSON.stringify(m)); } catch { /* 存不了就算了：只是以后不能改删 */ } };
+export const keyOf = (id: string): string => readKeys()[id] ?? '';
+export const forget = (id: string) => { const m = readKeys(); delete m[id]; writeKeys(m); };
+export const newEditKey = (): string => {
+    const b = new Uint8Array(16);
+    crypto.getRandomValues(b);
+    return [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+};
+
+/** 讨论目标（`item~pi_…`、`span~…`）→ 回复挂的对象 */
+export function refOf(target: string): { kind: RefKind; id: string } {
+    if (target.startsWith('item~')) return { kind: 'item', id: target.slice(5) };
+    if (target.startsWith('entity~')) return { kind: 'entity', id: target };
+    return { kind: 'span', id: target };
+}
+
+async function call(body: unknown): Promise<{ ok: boolean; status: number; error?: string; reply?: ReplyRow }> {
+    try {
+        const res = await fetch(DISCUSS_REPLY_API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        let out: { success?: boolean; error?: string; reply?: ReplyRow } | null = null;
+        try { out = await res.json(); } catch { /* 非 JSON */ }
+        return { ok: res.ok && out?.success !== false, status: res.status, error: out?.error, reply: out?.reply };
+    } catch {
+        return { ok: false, status: 0 };
+    }
+}
+const msg = (r: { status: number; error?: string }) => (r.status === 429 ? '提交太频繁，请稍后再试' : r.status === 0 ? '网络出错，请稍后再试' : r.error || `提交失败（${r.status}）`);
+
+export async function listReplies(kind: RefKind, id: string): Promise<ReplyRow[] | null> {
+    try {
+        const res = await fetch(`${DISCUSS_REPLY_API}?ref_kind=${kind}&ref_id=${encodeURIComponent(id)}`);
+        if (!res.ok) return null;
+        const j = (await res.json()) as { replies?: ReplyRow[] };
+        return Array.isArray(j.replies) ? j.replies : null;
+    } catch { return null; }
+}
+export async function replyCounts(kind: RefKind, book: string): Promise<Record<string, { n: number; replies: ReplyRow[] }> | null> {
+    try {
+        const res = await fetch(`${DISCUSS_REPLY_API}?ref_kind=${kind}&book=${encodeURIComponent(book)}`);
+        if (!res.ok) return null;
+        const j = (await res.json()) as { items?: Record<string, { n: number; replies: ReplyRow[] }> };
+        return j.items && typeof j.items === 'object' ? j.items : {};
+    } catch { return null; }
+}
+
+/** 加一条回复；成功返回 { reply }，失败返回 { error } */
+export async function addReply(d: { kind: RefKind; id: string; book: string; volume: string; name: string; text: string }): Promise<{ reply?: ReplyRow; error?: string }> {
+    const editKey = newEditKey();
+    const r = await call({ op: 'add', ref_kind: d.kind, ref_id: d.id, book_id: d.book, volume: d.volume, name: d.name, text: d.text, editKey });
+    if (!r.ok || !r.reply) return { error: msg(r) };
+    writeKeys({ ...readKeys(), [r.reply.id]: editKey });
+    return { reply: r.reply };
+}
+export async function editReply(id: string, text: string): Promise<string | null> {
+    const r = await call({ op: 'edit', id, text, editKey: keyOf(id) || undefined });
+    return r.ok ? null : msg(r);
+}
+export async function deleteReply(id: string): Promise<string | null> {
+    const r = await call({ op: 'delete', id, editKey: keyOf(id) || undefined });
+    if (r.ok) forget(id);
+    return r.ok ? null : msg(r);
+}

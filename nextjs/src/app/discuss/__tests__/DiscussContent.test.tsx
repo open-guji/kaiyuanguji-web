@@ -43,7 +43,12 @@ beforeEach(() => {
     resetActiveBooksCache();
     (global as unknown as { fetch: unknown }).fetch = jest.fn(async (url: string, init?: { body?: string }) => {
         const u = String(url);
-        if (init?.body) { posts.push({ url: u, body: JSON.parse(init.body) }); return { ok: true, status: 200, json: async () => ({ success: true }) }; }
+        if (init?.body) {
+            const body = JSON.parse(init.body);
+            posts.push({ url: u, body });
+            return { ok: true, status: 200, json: async () => ({ success: true, ...(u === '/api/discuss-reply' ? { reply: { id: 'dr_0123456789ab', name: body.name ?? '', member: '', text: body.text ?? '', ts: 1, edited_ts: null } } : {}) }) };
+        }
+        if (u.startsWith('/api/discuss-reply')) return { ok: true, status: 200, json: async () => ({ success: true, replies: [], items: {} }) };
         if (u.startsWith('/api/discuss')) return { ok: true, status: 200, json: async () => LIST };
         if (u.startsWith('/api/feedback')) return { ok: true, status: 200, json: async () => ({ success: true, items: [{ id: 'f1', type: 'bug', status: 'pending', content: '作者写错了', createdAt: '2026-12-01T00:00:00Z' }] }) };
         if (u.startsWith('/api/fixes')) return { ok: true, status: 200, json: async () => FIXES };
@@ -72,7 +77,28 @@ describe('讨论区书内页', () => {
         fireEvent.change(screen.getByLabelText('称呼'), { target: { value: '乙' } });
         fireEvent.change(screen.getByLabelText('回复内容'), { target: { value: '同意' } });
         await act(async () => { fireEvent.click(send); });
-        expect(posts.filter((p) => p.url === '/api/thread').pop()!.body).toMatchObject({ stance: 'reply', name: '乙', text: '同意' });
+        const sent = posts.filter((p) => p.url === '/api/discuss-reply').pop()!.body;
+        expect(sent).toMatchObject({ op: 'add', ref_kind: 'item', ref_id: 'pi_0123456789ab', book_id: '96mid1ogzk', volume: '2', name: '乙', text: '同意' });
+        expect(String(sent.editKey)).toMatch(/^[0-9a-f]{32}$/);
+        expect(posts.some((p) => p.url === '/api/thread' && p.body.stance === 'reply')).toBe(false);
+    });
+    it('自己发的回复可以改、删（凭据在本机）；别人的没有按钮', async () => {
+        render(<DiscussContent />);
+        fireEvent.click(await screen.findByRole('button', { name: /回复 1/ }));
+        fireEvent.change(screen.getByLabelText('称呼'), { target: { value: '乙' } });
+        fireEvent.change(screen.getByLabelText('回复内容'), { target: { value: '先写这个' } });
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: '发送' })); });
+        const mine = await screen.findByTestId('discuss-reply');
+        expect(mine).toHaveTextContent('先写这个');
+        fireEvent.click(screen.getByRole('button', { name: '改' }));
+        fireEvent.change(screen.getByLabelText('修改回复'), { target: { value: '改成这个' } });
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: '保存' })); });
+        expect(posts.find((p) => p.body.op === 'edit')!.body).toMatchObject({ id: 'dr_0123456789ab', text: '改成这个' });
+        expect(await screen.findByText(/改成这个/)).toBeInTheDocument();
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: '删' })); });
+        expect(posts.find((p) => p.body.op === 'delete')!.body).toMatchObject({ id: 'dr_0123456789ab' });
+        await waitFor(() => expect(screen.queryByTestId('discuss-reply')).toBeNull());
+        expect(screen.getByText(/我看是己/)).toBeInTheDocument();      // 旧存储里的回复仍显示，没有改删按钮
     });
     it('选了册时列出读者的一段类意见，可点同意写原来的 span 目标', async () => {
         render(<DiscussContent />);
