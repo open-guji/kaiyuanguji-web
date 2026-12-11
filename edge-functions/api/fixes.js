@@ -18,7 +18,7 @@ export const STATES = ['open', 'adopted', 'rejected', 'discussing'];
 const TEAM_NAME = '整理组';
 const REASON_MAX = 200;
 const RE_VERSION = /^[A-Za-z0-9._-]{1,16}$/;
-const CELL_ORDER = /^(\d+):(\d+):(-?\d+)([ab]?)$/;
+const CELL_ORDER = /^(\d+):(\d+):(-?\d+)([ab]{0,2})$/;
 
 const json = (headers, status, body) => new Response(JSON.stringify(body), { status, headers });
 const clean = (s) => (typeof s === 'string' && s ? desensitizeText(s) : undefined);

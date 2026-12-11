@@ -21,7 +21,7 @@ import type { SiteT } from '@/i18n/translate';
 const KINDS: FixKind[] = ['char', 'span', 'entity'];
 
 function where(t: SiteT, cell: string, key: 'charfix.list.where' | 'charfix.list.toEnd' = 'charfix.list.where') {
-    const [page, col, slot] = cell.replace(/[ab]$/, '').split(':');
+    const [page, col, slot] = cell.replace(/[ab]{1,2}$/, '').split(':');
     return t(key, { page, col, slot });
 }
 

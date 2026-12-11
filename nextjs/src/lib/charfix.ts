@@ -10,7 +10,7 @@ import type { EditItem } from '@/lib/text-edit';
 
 export const CHARFIX_API = '/api/charfix';
 
-export const CELL_RE = /^\d{1,6}:\d{1,4}:-?\d{1,4}[ab]?$/; // 含抬头字的 -1 格
+export const CELL_RE = /^\d{1,6}:\d{1,4}:-?\d{1,4}(?:[ab]{1,2})?$/; // 含抬头字的 -1 格
 /** 与接口同口径的版本号（text_version／entity_version）；对不上就当没有 */
 export const VERSION_RE = /^[A-Za-z0-9._-]{1,16}$/;
 const ENTITY_ID_RE = /^e\d{1,8}$/;
@@ -92,7 +92,7 @@ export function entityFileVersion(raw: unknown): string {
 
 function parseCell(a: string): { k: [number, number, number]; sub: string } | null {
     // 与 CELL_RE 同口径：抬头字的格序是 -1（GUJI-597 放宽了 CELL_RE，这里原先没跟上，点抬头字或碰到起于抬头字的专名就抛错、整个阅读器白屏）
-    const m = CELL_RE.test(a) ? /^(\d+):(\d+):(-?\d+)([ab]?)$/.exec(a) : null;
+    const m = CELL_RE.test(a) ? /^(\d+):(\d+):(-?\d+)([ab]{0,2})$/.exec(a) : null;
     if (!m) return null;
     return { k: [Number(m[1]), Number(m[2]), Number(m[3])], sub: m[4] };
 }

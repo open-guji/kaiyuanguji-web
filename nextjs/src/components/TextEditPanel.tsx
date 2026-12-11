@@ -24,7 +24,7 @@ function fit(el: HTMLTextAreaElement) {
 }
 
 function where(t: SiteT, a: string) {
-    const [page, col] = a.replace(/[ab]$/, '').split(':');
+    const [page, col] = a.replace(/[ab]{1,2}$/, '').split(':');
     return t('charfix.edit.where', { page, col });
 }
 

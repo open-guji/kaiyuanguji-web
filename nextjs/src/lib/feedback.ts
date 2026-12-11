@@ -143,7 +143,7 @@ export function buildFeedbackBody({ type, text, contact, context, pageUrl, subty
     if (c) body.contact = c;
     if (subtype) body.subtype = subtype;
     if (images?.length) body.images = images.slice(0, IMAGE_MAX_COUNT);
-    if (context?.cell && /^\d{1,6}:\d{1,4}:-?\d{1,4}[ab]?$/.test(context.cell)) body.cell = context.cell;
+    if (context?.cell && /^\d{1,6}:\d{1,4}:-?\d{1,4}(?:[ab]{1,2})?$/.test(context.cell)) body.cell = context.cell;
     if (isU(context?.u)) body.u = context!.u;
     return body;
 }

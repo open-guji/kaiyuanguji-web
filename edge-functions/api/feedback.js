@@ -107,7 +107,7 @@ function constantTimeEqual(a, b) {
 // 双写期：票、意见照旧按格位 a（或条目）落键，u 只是值里多带一个字段；中心库 web_inbox 由生成列 u 从 value 取出来建索引。
 // 单上／条目里没有 u 的（已作废格、老条目）不带，照收。
 export const U_MAX = 99_999_999;
-const RE_CELL_AT = /^\d{1,6}:\d{1,4}:-?\d{1,4}[ab]?$/; // 与 cellreview／charfix 同一格位口径
+const RE_CELL_AT = /^\d{1,6}:\d{1,4}:-?\d{1,4}(?:[ab]{1,2})?$/; // 与 cellreview／charfix 同一格位口径
 
 /** 可选的 u：缺省（undefined／null／''）返回 { value: undefined }；带了就须是 1..U_MAX 的整数 */
 export function optU(v, name = 'u') {

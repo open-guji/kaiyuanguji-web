@@ -11,7 +11,7 @@
 
 /** 与接口 edge-functions/api/feedback.js 的 U_MAX 同 */
 export const U_MAX = 99_999_999;
-const CELL_RE = /^\d{1,6}:\d{1,4}:-?\d{1,4}[ab]?$/; // ＝lib/charfix CELL_RE
+const CELL_RE = /^\d{1,6}:\d{1,4}:-?\d{1,4}(?:[ab]{1,2})?$/; // ＝lib/charfix CELL_RE
 
 export const isU = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= U_MAX;
 
