@@ -7,6 +7,7 @@
 //     **没配这个变量，读接口与 update 一律拒绝（503）**，见下面 checkViewAuth 的注释。
 //     只有 POST 上报是公开的——那是前端必须能匿名调的。
 import { d1Kv, sha256Hex } from './feedback.js';
+import { ratePass } from './ops-store.js';
 import { SITE_ORIGINS } from './hosts.js';
 
 const ALLOWED_ORIGINS = [
@@ -48,14 +49,8 @@ export function resourceFingerprint(kind, message, resource) {
 /** true＝这条可以入库；计数失败时放行（监控不能因计数坏了丢真错误）。 */
 export async function allowResourceReport(kv, fingerprint, nowS = Math.floor(Date.now() / 1000)) {
   try {
-    const key = RESOURCE_LIMIT_PREFIX + (await sha256Hex(fingerprint)).slice(0, 32);
-    const cur = (await kv.get(key, 'json')) || {};
-    let start = Number(cur.start) || 0;
-    let count = Number(cur.count) || 0;
-    if (!start || nowS - start >= RESOURCE_WINDOW_SECONDS) { start = nowS; count = 0; }
-    if (count >= RESOURCE_PER_HOUR) return false;
-    await kv.put(key, JSON.stringify({ start, count: count + 1 }), { expirationTtl: RESOURCE_WINDOW_SECONDS * 2 });
-    return true;
+    const r = await ratePass(kv, RESOURCE_LIMIT_PREFIX + (await sha256Hex(fingerprint)).slice(0, 32), { limit: RESOURCE_PER_HOUR, windowS: RESOURCE_WINDOW_SECONDS }, nowS);
+    return r.ok;
   } catch (e) {
     console.error('资源错误限量计数失败（放行）:', e);
     return true;
