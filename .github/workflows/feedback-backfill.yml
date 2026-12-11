@@ -1,0 +1,48 @@
+name: Feedback backfill (manual)
+
+# 反馈回填与对账（web_inbox 拆分第 2 步；代码在 ops/feedback-backfill.mjs，设计见项目文件 web_inbox第0步盘点与feedback表设计.md）。
+# 只能手动触发，默认 dry_run＝只读对账：只打印计数与反馈 id，不打印正文／联系方式；取消勾选才真写（幂等 upsert）。
+# 前置：Worker v0.1.19 已上线（/v1/web/feedback）。鉴权用 secrets.FEEDBACK_ADMIN_TOKEN（web 角色令牌，读写 feedback 表都够）。
+# reply／comments 不搬（走 discuss_reply，另行回填）；新表里有而 KV 里没有的只列 id，不自动删。
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: '只读，打印将做什么、不写（取消勾选才真写）'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: feedback-backfill
+  cancel-in-progress: false
+
+jobs:
+  run:
+    name: feedback-backfill${{ inputs.dry_run && '（dry_run）' || '（真跑）' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          # ≥22：ops 脚本直接引 edge-functions/api 下的 ESM 文件（仓库没有 "type": "module"）
+          node-version: '22'
+      - name: Unit tests (ops/feedback-backfill)
+        run: node --test ops/tests/feedback-backfill.test.mjs
+      - name: Run
+        env:
+          WEB_INBOX_TOKEN: ${{ secrets.FEEDBACK_ADMIN_TOKEN }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [ -z "$WEB_INBOX_TOKEN" ]; then
+            echo "❌ 仓库没配 secrets.FEEDBACK_ADMIN_TOKEN"; exit 1
+          fi
+          if [ "$DRY_RUN" = "true" ]; then
+            node ops/feedback-backfill.mjs
+          else
+            node ops/feedback-backfill.mjs --apply
+          fi

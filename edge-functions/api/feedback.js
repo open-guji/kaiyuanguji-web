@@ -35,6 +35,7 @@
 // type 白名单：bug｜resource｜suggestion｜contact｜other（contact＝想参与/联系我们，永远不公开）
 // status 白名单：pending｜in_progress｜resolved｜wontfix｜duplicate（duplicate 时应带 duplicateOf）
 
+import { feedbackStoreMode, withFeedbackMirror } from './feedback-store.js';
 import { classifyFeedback, legacyCategory, CATEGORIES, ASSIGNEES, SUBTYPES } from './feedback-classify.js';
 import { SITE_ORIGINS } from './hosts.js';
 
@@ -363,7 +364,9 @@ export function d1Kv(context, legacyName) {
 }
 
 function getKV(context) {
-  return d1Kv(context, 'FEEDBACK_KV');
+  // FEEDBACK_STORE=dual 时把 fb_ 记录同时镜像进 Worker 的 feedback 表（见 feedback-store.js）；缺省 kv＝原样
+  const { base, token } = inboxBaseToken(context);
+  return withFeedbackMirror(d1Kv(context, 'FEEDBACK_KV'), { mode: feedbackStoreMode(envVar(context, 'FEEDBACK_STORE')), base, token });
 }
 function getJwtSecret(context) {
   if (context && context.env && context.env.AUTH_JWT_SECRET) return context.env.AUTH_JWT_SECRET;
