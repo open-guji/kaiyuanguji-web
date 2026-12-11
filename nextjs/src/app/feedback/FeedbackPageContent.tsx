@@ -11,6 +11,7 @@ import FeedbackExtras, { type OwnerFields } from './FeedbackOwnerActions';
 import { FEEDBACK_API, FEEDBACK_TYPES, normalizeResourceId, readMine, type FeedbackKind } from '@/lib/feedback';
 import { useSiteT } from '@/i18n/use-site-t';
 import type { SiteMessageKey } from '@/i18n/translate';
+import { boardLabel, boardOf } from '@/lib/discuss-boards';
 
 const TYPE_LABEL_KEY: Record<string, SiteMessageKey> = {
     ...Object.fromEntries(FEEDBACK_TYPES.map((t) => [t.value, t.labelKey])),
@@ -103,7 +104,7 @@ export default function FeedbackPageContent({ board }: { board?: string } = {}) 
     // 后端给的错误原文，或字典键（加载失败、网络错误：渲染时再取，跟随繁简切换）
     const [error, setError] = useState<{ text?: string; key?: SiteMessageKey } | null>(null);
     const [filterState, setFilter] = useState('');
-    const filter = embedded ? (board === 'all' ? '' : board) : filterState;
+    const filter = embedded ? board : filterState;
     const [showDone, setShowDone] = useState(false);
     // 本机提交过的反馈 id（挂载后再读，避免 SSR 与客户端首屏不一致）
     const [mine, setMine] = useState<Set<string>>(new Set());
@@ -132,7 +133,7 @@ export default function FeedbackPageContent({ board }: { board?: string } = {}) 
     useEffect(() => { reloadMine(); }, [reloadMine]);
 
     const shown = useMemo(
-        () => items.filter((i) => (!filter || i.type === filter) && (showDone || !DONE_STATUSES.has(i.status))),
+        () => items.filter((i) => (!filter || (embedded ? boardOf(i.type) === filter : i.type === filter)) && (showDone || !DONE_STATUSES.has(i.status))),
         [items, filter, showDone],
     );
 
@@ -184,7 +185,7 @@ export default function FeedbackPageContent({ board }: { board?: string } = {}) 
                         return (
                             <li key={item.id} data-mine={mine.has(item.id) ? 'true' : undefined}>
                                 <div className="og-fb-meta">
-                                    <span className="og-fb-meta-type">{TYPE_LABEL_KEY[item.type] ? t(TYPE_LABEL_KEY[item.type]) : item.type}</span>
+                                    <span className="og-fb-meta-type">{embedded ? boardLabel(item.type) : TYPE_LABEL_KEY[item.type] ? t(TYPE_LABEL_KEY[item.type]) : item.type}</span>
                                     {mine.has(item.id) && <> · <span className="og-fb-mine">{t('feedback.page.mine')}</span></>}
                                     {rid && <> · <RelatedLink id={rid} /></>}
                                     {formatDate(item.createdAt) && <> · {formatDate(item.createdAt)}</>}

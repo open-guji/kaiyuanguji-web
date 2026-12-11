@@ -90,9 +90,9 @@ function BookIndexContent() {
     if (query.trim()) {
       const params = filtersToParams(filters);
       params.set('q', query.trim());
-      router.push(`/book-index?${params}`);
+      router.push(`/index?${params}`);
     } else {
-      router.push('/book-index');
+      router.push('/index');
     }
   }, [router, filters]);
 
@@ -102,7 +102,7 @@ function BookIndexContent() {
     const withoutSort = (f: SearchFilters) => filtersToParams({ ...f, sort: '' }).toString();
     if (withoutSort(next) !== withoutSort(filters)) params.delete('tab');
     params.delete('page');
-    router.push(`/book-index?${params}`, { scroll: false });
+    router.push(`/index?${params}`, { scroll: false });
   }, [router, searchParams, filters]);
 
   // 切页签、翻页只改地址里的 tab／page，不新增历史记录，也不发服务端请求：

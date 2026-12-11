@@ -26,10 +26,12 @@ describe('isCurrent', () => {
         expect(isCurrent('/tools/shuowen', '/tools')).toBe(true);
         expect(isCurrent('/toolkit', '/tools')).toBe(false);
     });
-    it('条目页 /item/<id> 归「元数据」（overview#337 B6），不连带别的入口', () => {
-        expect(isCurrent('/item/96kzii6z28', '/book-index')).toBe(true);
-        expect(isCurrent('/item', '/book-index')).toBe(true);
-        expect(isCurrent('/items', '/book-index')).toBe(false);
+    it('条目页 /item/<id>、/catalog、旧 /book-index 都归「目录」（/index），不连带别的入口', () => {
+        expect(isCurrent('/item/96kzii6z28', '/index')).toBe(true);
+        expect(isCurrent('/item', '/index')).toBe(true);
+        expect(isCurrent('/catalog', '/index')).toBe(true);
+        expect(isCurrent('/book-index', '/index')).toBe(true);
+        expect(isCurrent('/items', '/index')).toBe(false);
         expect(isCurrent('/item/96kzii6z28', '/read')).toBe(false);
         expect(isCurrent('/item/96kzii6z28', '/')).toBe(false);
     });
@@ -45,25 +47,24 @@ describe('Navbar（N1 顶栏）', () => {
         );
     });
 
-    it('顶栏是 首页、目录、元数据、阅读、字典、讨论区、关于（9-30 反馈，overview#322），「阅读」指向阅读首页 /read', () => {
+    it('顶栏是 首页、目录、阅读、字典、讨论区、关于（目录＝原目录＋元数据，12-11），「阅读」指向阅读首页 /read', () => {
         mockPath = '/catalog';
         render(<Navbar />);
         const nav = screen.getByRole('navigation', { name: '主导航' });
-        expect(within(nav).getAllByRole('link').map((a) => a.textContent)).toEqual(['首页', '目录', '元数据', '阅读', '字典', '讨论区', '关于']);
-        expect(within(nav).getByRole('link', { name: '目录' })).toHaveAttribute('href', '/catalog');
+        expect(within(nav).getAllByRole('link').map((a) => a.textContent)).toEqual(['首页', '目录', '阅读', '字典', '讨论区', '关于']);
+        expect(within(nav).getByRole('link', { name: '目录' })).toHaveAttribute('href', '/index');
         expect(within(nav).getByRole('link', { name: '目录' })).toHaveAttribute('aria-current', 'page');
-        expect(within(nav).getByRole('link', { name: '元数据' })).toHaveAttribute('href', '/book-index');
         expect(within(nav).getByRole('link', { name: '阅读' })).toHaveAttribute('href', '/read');
     });
 
     it('当前项用 aria-current 标记（样式是一条朱色下划线），且只有一个', () => {
-        mockPath = '/book-index';
+        mockPath = '/index';
         render(<Navbar />);
         const nav = screen.getByRole('navigation', { name: '主导航' });
         const current = within(nav)
             .getAllByRole('link')
             .filter((a) => a.getAttribute('aria-current') === 'page');
-        expect(current.map((a) => a.textContent)).toEqual(['元数据']);
+        expect(current.map((a) => a.textContent)).toEqual(['目录']);
     });
 
     it('右上角依次是 繁简、外观、反馈，没有 GitHub 图标（9-30 反馈）', () => {
@@ -113,7 +114,7 @@ describe('MobileDrawer', () => {
     it('抽屉与顶栏同步有「目录」', () => {
         mockPath = '/';
         render(<MobileDrawer isOpen onClose={() => {}} />);
-        expect(screen.getByRole('link', { name: '目录' })).toHaveAttribute('href', '/catalog');
+        expect(screen.getByRole('link', { name: '目录' })).toHaveAttribute('href', '/index');
     });
 
     it('打开后顶栏拿掉的入口仍能在「更多」里点到', () => {

@@ -483,10 +483,20 @@ test.describe('用户意见（overview#267、#322）：分支页有页脚、页�
         expect(decodeURI(r.headers()['location'] ?? '')).toMatch(/\/about#联系$/);
     });
 
-    test('顶栏搜索入口叫「元数据」（9-30 反馈，overview#322）', async ({ request }) => {
+    test('顶栏只有一个「目录」指向 /index，没有「元数据」（12-11：目录与元数据合并）', async ({ request }) => {
         const html = await (await request.get(`${TARGET}/about`, noFollow)).text();
-        expect(html).toMatch(/<a[^>]*href="\/book-index"[^>]*>元数据<\/a>/);
+        expect(html).toMatch(/<a[^>]*href="\/index"[^>]*>目录<\/a>/);
+        expect(html).not.toMatch(/<a[^>]*>元数据<\/a>/);
         expect(html).not.toContain('>古籍索引<');
+    });
+    test('/index 直接 200；旧 /book-index（无 id）308 到 /index，检索词带过去', async ({ request }) => {
+        expect((await request.get(`${TARGET}/index`, noFollow)).status()).toBe(200);
+        const r = await request.get(`${TARGET}/book-index?q=${encodeURIComponent('史記')}`, noFollow);
+        expect(r.status()).toBe(308);
+        expect(new URL(r.headers()['location'], TARGET).pathname + new URL(r.headers()['location'], TARGET).search).toBe(`/index?q=${encodeURIComponent('史記')}`);
+        const r2 = await request.get(`${TARGET}/book-index`, noFollow);
+        expect(r2.status()).toBe(308);
+        expect(new URL(r2.headers()['location'], TARGET).pathname).toBe('/index');
     });
 });
 
@@ -593,7 +603,7 @@ test.describe('站点自己的 404 页（overview#267 P2-4）', () => {
             // 页面调 notFound() 时 Next 先流出错误壳、内容走客户端渲染，首屏 HTML 里没有链接；
             // 三个入口只在未匹配路由（直接渲染 not-found）的 HTML 里断言
             if (path === '/no-such-page') {
-                for (const href of ['href="/"', 'href="/catalog"', 'href="/book-index"']) expect(html, `缺入口 ${href}`).toContain(href);
+                for (const href of ['href="/"', 'href="/catalog"', 'href="/index"']) expect(html, `缺入口 ${href}`).toContain(href);
             }
         });
     }

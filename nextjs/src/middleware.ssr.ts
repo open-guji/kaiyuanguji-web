@@ -140,9 +140,30 @@ function itemQueryRedirect(req: NextRequest): NextResponse {
     return res;
 }
 
+/**
+ * 12-11：顶栏「目录」「元数据」合并，元数据页（含检索结果）的地址改为 /index。
+ * 物理页在 app/index-home（Next 把 /index 当成 /，不能直接建 app/index），这里把 /index 改写过去，地址栏不变。
+ */
+export const META_HOME_PATH = '/index';
+const META_HOME_INTERNAL = '/index-home';
+const isMetaHomePath = (pathname: string) => pathname === META_HOME_PATH || pathname === `${META_HOME_PATH}/`;
+
+function metaHomeRewrite(req: NextRequest): NextResponse {
+    const url = req.nextUrl.clone();
+    url.pathname = META_HOME_INTERNAL;
+    return NextResponse.rewrite(url);
+}
+
 function bookIndexRedirect(req: NextRequest): NextResponse {
-    if (isInSite(req)) return NextResponse.next();
     const params = req.nextUrl.searchParams;
+    // 没有 id 的 /book-index 是旧的元数据首页／检索页：308 到 /index，查询串原样带过去（站内外一样，站内入口已改指 /index）。
+    // 带 id 的是旧详情地址，下面按原规矩处理。
+    if (!params.has('id')) {
+        const url = req.nextUrl.clone();
+        url.pathname = META_HOME_PATH;
+        return NextResponse.redirect(url, 308);
+    }
+    if (isInSite(req)) return NextResponse.next();
     const id = params.get('id') ?? '';
     if (parseItemId(id)?.status !== 'official') return NextResponse.next();
     // 只有 id 以外的参数全是详情状态白名单（tab／juan／page 等）时才带过去；有 q 等别的参数说明是列表页用法，放过
@@ -255,7 +276,7 @@ function sitemapRewrite(req: NextRequest): NextResponse {
 }
 
 const isHandledPath = (pathname: string) =>
-    pathname === '/book-index' || pathname === '/sitemap-index.xml' ||
+    pathname === '/book-index' || isMetaHomePath(pathname) || pathname === '/sitemap-index.xml' ||
     pathname.startsWith('/item/') || pathname.startsWith('/read/') || pathname.startsWith('/sitemaps/');
 
 export async function middleware(req: NextRequest): Promise<NextResponse> {
@@ -270,6 +291,7 @@ export async function middleware(req: NextRequest): Promise<NextResponse> {
     // matcher 末项为域名跳转放宽到了所有页面路径；下面的条目／阅读／sitemap 处理仍只管原来的那几类路径，别的直接放过
     if (!isHandledPath(req.nextUrl.pathname)) return NextResponse.next();
     if (req.nextUrl.pathname === '/sitemap-index.xml' || req.nextUrl.pathname.startsWith('/sitemaps/')) return sitemapRewrite(req);
+    if (isMetaHomePath(req.nextUrl.pathname)) return metaHomeRewrite(req);
     if (isReaderPath(req.nextUrl.pathname)) return (await readerPathRedirect(req)) ?? NextResponse.next();
     const reader = await readerRedirect(req);
     if (reader) return reader;

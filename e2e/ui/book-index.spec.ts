@@ -16,8 +16,9 @@ function eitherScript(traditional: string, simplified: string): RegExp {
 test.describe('首页', () => {
     test('正常加载且导航完整', async ({ page }) => {
         await page.goto(TARGET);
-        // 搜索入口原名「古籍索引」→「古籍元数据」（overview#267）→ 顶栏简称「元数据」（9-30 反馈，overview#322）
-        await expect(page.getByRole('link', { name: '元数据', exact: true }).first()).toBeVisible();
+        // 12-11：顶栏「目录」「元数据」合并成「目录」（/index）
+        await expect(page.getByRole('link', { name: '目录', exact: true }).first()).toHaveAttribute('href', '/index');
+        await expect(page.getByRole('link', { name: '元数据', exact: true })).toHaveCount(0);
         await expect(page.getByRole('link', { name: '古籍索引' })).toHaveCount(0);
     });
 
@@ -26,7 +27,7 @@ test.describe('首页', () => {
         await page.goto(TARGET);
         await page.getByRole('combobox', { name: '搜索古籍索引' }).fill('史記');
         await page.getByRole('button', { name: '搜索', exact: true }).click();
-        await expect(page).toHaveURL(/\/book-index\?q=/);
+        await expect(page).toHaveURL(/\/index\?q=/);
     });
 
     test('写明 CC BY-SA 4.0', async ({ page }) => {
@@ -75,7 +76,7 @@ test.describe('古籍索引页', () => {
     test('首页态：检索框、最近浏览、数据与授权，没有旧页签', async ({ page }) => {
         const errors: string[] = [];
         page.on('pageerror', (e) => errors.push(e.message));
-        await page.goto(`${TARGET}/book-index`);
+        await page.goto(`${TARGET}/index`);
         const form = page.getByRole('search');
         await expect(form.getByRole('combobox', { name: '检索古籍元数据' })).toBeVisible({ timeout: 30_000 });
         await expect(page.getByRole('complementary', { name: '最近浏览' })).toBeVisible();
@@ -87,15 +88,15 @@ test.describe('古籍索引页', () => {
     });
 
     test('首页态检索：提交表单落到结果页', async ({ page }) => {
-        await page.goto(`${TARGET}/book-index`);
+        await page.goto(`${TARGET}/index`);
         await page.getByRole('combobox', { name: '检索古籍元数据' }).fill('史記');
         await page.getByRole('button', { name: '检索', exact: true }).click();
-        await expect(page).toHaveURL(/\/book-index\?q=/);
+        await expect(page).toHaveURL(/\/index\?q=/);
     });
 
     test('首页态分区：历代史志书架进作品页，四部链到总目', async ({ page, request }) => {
         await requireMetaHomeData(request, '元数据首页分区');
-        await page.goto(`${TARGET}/book-index`);
+        await page.goto(`${TARGET}/index`);
         await expect(page.getByRole('heading', { level: 2, name: '历代史志' })).toBeVisible({ timeout: 30_000 });
         await expect(page.getByRole('heading', { level: 2, name: '四部' })).toBeVisible();
         await expect(page.getByRole('navigation', { name: '元数据首页分区' })).toBeVisible();
@@ -107,7 +108,7 @@ test.describe('古籍索引页', () => {
     for (const width of [390, 360]) {
         test(`首页态手机 ${width}px 不横向溢出`, async ({ page }) => {
             await page.setViewportSize({ width, height: 800 });
-            await page.goto(`${TARGET}/book-index`);
+            await page.goto(`${TARGET}/index`);
             await expect(page.getByRole('heading', { level: 2, name: '数据与授权' })).toBeVisible({ timeout: 30_000 });
             await page.waitForLoadState('networkidle').catch(() => {});
             const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
@@ -121,7 +122,7 @@ test.describe('古籍索引页', () => {
             const errors: string[] = [];
             page.on('pageerror', (e) => errors.push(e.message));
 
-            await page.goto(`${TARGET}/book-index?tab=${tab}`);
+            await page.goto(`${TARGET}/index?tab=${tab}`);
             await expect(page.getByRole('heading', { level: 2, name: '数据与授权' })).toBeVisible({ timeout: 30_000 });
 
             expect(errors, `tab=${tab} 出现 JS 异常`).toEqual([]);
@@ -218,7 +219,7 @@ test.describe('数据版本标识', () => {
         }
         const shortId = ids.join('|');
 
-        await page.goto(`${TARGET}/book-index`);
+        await page.goto(`${TARGET}/index`);
         await expect(
             page.getByText(new RegExp(`数据版本[:：]\\s*(${shortId})`)),
             `页面版本号与 latest.json 不符（应含 ${shortId}）——CDN 缓存或读错了源`,

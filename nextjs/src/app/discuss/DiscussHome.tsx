@@ -6,10 +6,10 @@ import Link from 'next/link';
 import { FEEDBACK_API, normalizeResourceId } from '@/lib/feedback';
 import { useFeedback } from '@/components/feedback/FeedbackProvider';
 import { useConvert } from 'book-index-ui';
+import { boardLabel, boardOf } from '@/lib/discuss-boards';
 import { useActiveBooks } from './useActiveBooks';
 
 const line = { borderColor: 'var(--color-tint-2)' };
-const TYPE: Record<string, string> = { bug: '内容有误', resource: '资源线索', suggestion: '功能建议', other: '其他' };
 
 export interface FbRow { id: string; type: string; status: string; content: string; resourceId?: string; createdAt?: string }
 export interface TimelineEvent { key: string; at: number; kind: 'feedback' | 'book'; fb?: FbRow; book?: string; open?: number; done?: number }
@@ -65,7 +65,7 @@ export default function DiscussHome() {
                             ) : (
                                 <div className="rounded border p-3 text-[14px]" style={{ ...line, backgroundColor: 'var(--color-raise)' }}>
                                     <div className="text-[12px]" style={{ color: 'var(--color-ink-3)' }}>
-                                        <Link href={`/discuss?board=${e.fb!.type}`} className="underline">{TYPE[e.fb!.type] ?? e.fb!.type}</Link>
+                                        <Link href={`/discuss?board=${boardOf(e.fb!.type)}`} className="underline">{boardLabel(e.fb!.type)}</Link>
                                         {rid && <> · <Link href={`/discuss?book=${rid}&tab=meta`} className="underline">{titles[rid] ? convert(titles[rid]) : '这本书的元数据讨论'}</Link></>}
                                     </div>
                                     <p className="og-fb-body my-1">{e.fb!.content.length > 140 ? `${e.fb!.content.slice(0, 140)}…` : e.fb!.content}</p>

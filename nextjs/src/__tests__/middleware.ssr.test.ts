@@ -65,13 +65,25 @@ describe('middleware.ssr：/book-index', () => {
             Object.defineProperty(URLSearchParams.prototype, Symbol.iterator, { configurable: true, writable: true, value: original });
         }
     });
+    it('没有 id 的 /book-index（旧元数据首页／检索页）→ 308 /index，查询串原样带过去，站内请求也跳', async () => {
+        expect(await run('/book-index')).toMatchObject({ status: 308, location: 'https://staging.kaiyuanguji.com/index' });
+        expect((await run('/book-index?q=%E5%8F%B2%E8%AE%B0&tab=work')).location).toBe('https://staging.kaiyuanguji.com/index?q=%E5%8F%B2%E8%AE%B0&tab=work');
+        expect((await run('/book-index', { referer: 'https://staging.kaiyuanguji.com/' })).status).toBe(308);
+    });
+    it('/index 改写到物理页 /index-home，不跳转（地址栏保持 /index）', async () => {
+        const { middleware } = await import('../middleware.ssr');
+        for (const path of ['/index', '/index/', '/index?q=%E5%8F%B2%E8%AE%B0']) {
+            const res = await middleware(new NextRequest(`https://staging.kaiyuanguji.com${path}`));
+            expect(res.status).toBe(200);
+            expect(res.headers.get('location')).toBeNull();
+            expect(res.headers.get('x-middleware-rewrite')).toMatch(/^https:\/\/staging\.kaiyuanguji\.com\/index-home\/?(\?q=.*)?$/);
+        }
+    });
     it.each([
-        '/book-index',
         '/book-index?id=d59f20aowb9c&q=史記', // 带列表参数：不是详情链接，放过
         '/book-index?id=1evgpgqsis9hc', // 草稿 id：交给客户端查升格表
         '/book-index?id=1evgpgqsis9hc&redirected_from=x',
         '/book-index?id=bad..id',
-        '/book-index?q=史記',
     ])('放过：%s', async (path) => {
         expect((await run(path)).location).toBeNull();
     });

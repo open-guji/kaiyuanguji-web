@@ -126,7 +126,7 @@ function Intro({ t }: { t: SiteT }) {
             <ul>
                 <li>{t('fulltext.intro.tips')}</li>
                 <li>{t('fulltext.intro.tipMode')}</li>
-                <li>{t('fulltext.intro.tipMeta')} <Link href="/book-index">{t('fulltext.intro.metaLink')}</Link>。</li>
+                <li>{t('fulltext.intro.tipMeta')} <Link href="/index">{t('fulltext.intro.metaLink')}</Link>。</li>
             </ul>
         </div>
     );

@@ -17,7 +17,8 @@ import { useSource } from '@/components/common/SourceContext';
 import { getTransport } from '@/lib/transport';
 import { useConvert } from 'book-index-ui';
 import { queryFromParams, queryToSearch, volKey, whereOf, type DiscussQuery } from '@/lib/discuss';
-import DiscussNav, { BOARDS } from './DiscussNav';
+import { BOARDS, boardLabel } from '@/lib/discuss-boards';
+import DiscussNav from './DiscussNav';
 import DiscussHome from './DiscussHome';
 import DiscussHistory from './DiscussHistory';
 
@@ -190,7 +191,6 @@ function SpanSection({ book, vol }: { book: string; vol: string }) {
     );
 }
 
-const FB_TYPE: Record<string, string> = { bug: '内容有误', resource: '资源线索', suggestion: '功能建议', other: '其他' };
 const FB_DONE = new Set(['resolved', 'wontfix', 'duplicate']);
 const FB_STATUS: Record<string, string> = { pending: '待处理', in_progress: '处理中', resolved: '已解决', wontfix: '不采纳', duplicate: '重复' };
 
@@ -231,7 +231,7 @@ function MetaDiscussion({ book, title }: { book: string; title: string }) {
             <ul className="m-0 flex list-none flex-col gap-3 p-0">
                 {shown.map((it) => (
                     <li key={it.id} className="rounded border p-3" style={{ ...line, backgroundColor: 'var(--color-raise)' }}>
-                        <div className="text-[12px]" style={{ color: 'var(--color-ink-3)' }}>{FB_TYPE[it.type] ?? it.type} · {FB_STATUS[it.status] ?? it.status}{it.createdAt ? ` · ${it.createdAt.slice(0, 10)}` : ''}{it.editedAt ? ' · 已修改' : ''}</div>
+                        <div className="text-[12px]" style={{ color: 'var(--color-ink-3)' }}>{boardLabel(it.type)} · {FB_STATUS[it.status] ?? it.status}{it.createdAt ? ` · ${it.createdAt.slice(0, 10)}` : ''}{it.editedAt ? ' · 已修改' : ''}</div>
                         <p className="my-1 text-[14px]">{it.content}</p>
                         {it.reply && <p className="my-1 text-[13px]" style={{ color: 'var(--color-ink-2)' }}>回复：{it.reply}</p>}
                         <FeedbackExtras item={it} onChanged={() => load(true)} />

@@ -1,5 +1,7 @@
 // 讨论历史（12-11）：/api/my-history 的类型与解析。登录会员自己提交过的判字、改字、条目讨论、反馈合成一条时间线。
 
+import { boardLabel, boardOf } from './discuss-boards';
+
 export type HistoryKind = 'vote' | 'fix' | 'stance' | 'reply' | 'feedback';
 export interface HistoryItem {
     t: HistoryKind; ts: number; book: string; vol: string;
@@ -40,7 +42,6 @@ export function parseHistory(raw: unknown): HistoryPage | null {
 
 const CHOICE: Record<string, string> = { cut: '切分有误', none: '都不是', unrec: '认不出', damaged: '残损', figure: '图形／符号' };
 const SUB: Record<string, string> = { wrong: '改字', missing: '缺字', extra: '衍字', order: '次序', punct: '标点', para: '分段', heading: '标题', note: '注文', entity: '专名', other: '其他' };
-const FB_TYPE: Record<string, string> = { bug: '内容有误', resource: '资源线索', suggestion: '功能建议', other: '其他' };
 const FB_STATUS: Record<string, string> = { pending: '待处理', in_progress: '处理中', resolved: '已解决', wontfix: '不采纳', duplicate: '重复' };
 const targetLabel = (t?: string) => (t?.startsWith('item~') ? '待审条目' : t?.startsWith('span~') ? '一段类意见' : '意见');
 
@@ -61,13 +62,13 @@ export function describe(it: HistoryItem): { tag: string; head: string; body: st
         case 'reply':
             return { tag: '讨论', head: `回复（${targetLabel(it.target)}）`, body: it.text ?? '' };
         default:
-            return { tag: '反馈', head: `${FB_TYPE[it.type ?? ''] ?? it.type ?? '反馈'} · ${FB_STATUS[it.status ?? ''] ?? it.status ?? ''}`, body: it.content ?? '' };
+            return { tag: '反馈', head: `${boardLabel(it.type)} · ${FB_STATUS[it.status ?? ''] ?? it.status ?? ''}`, body: it.content ?? '' };
     }
 }
 
 /** 点一条跳到哪：有书的去那本书的讨论（册内），书的反馈去元数据页签，没书的反馈去对应板块 */
 export function hrefOfHistory(it: HistoryItem): string {
-    if (it.t === 'feedback') return it.book ? `/discuss?book=${it.book}&tab=meta` : `/discuss?board=${it.type && FB_TYPE[it.type] ? it.type : 'all'}`;
+    if (it.t === 'feedback') return it.book ? `/discuss?book=${it.book}&tab=meta` : `/discuss?board=${boardOf(it.type)}`;
     if (!it.book) return '/discuss';
     return `/discuss?book=${it.book}${it.vol && /^[A-Za-z0-9._-]{1,16}$/.test(it.vol) ? `&vol=${it.vol}` : ''}`;
 }

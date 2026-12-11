@@ -16,7 +16,7 @@ test.beforeEach(async ({ request }) => {
 
 const CASES = [
     { label: '首页', path: '/', name: '搜索古籍索引' },
-    { label: '元数据首页', path: '/book-index', name: '检索古籍元数据' },
+    { label: '元数据首页', path: '/index', name: '检索古籍元数据' },
 ];
 
 for (const { label, path, name } of CASES) {
@@ -45,7 +45,7 @@ for (const { label, path, name } of CASES) {
             await box.press('Escape');
             await expect(page.getByRole('listbox')).toHaveCount(0);
             await box.press('Enter');
-            await expect(page).toHaveURL(/\/book-index\?q=/);
+            await expect(page).toHaveURL(/\/index\?q=/);
         });
     });
 }

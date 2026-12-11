@@ -9,6 +9,12 @@ export const bookIndex = defineMessages({
         search: '檢索',
         hint: '結果頁可按朝代、部類、資源、存佚篩選',
     },
+    // 「歷代史志」行右側的四部分類目錄入口卡（12-11：目錄與元數據合併）
+    catalogCard: {
+        title: '四部分類目錄',
+        summary: '{works} 部作品，分 {bu} 部 {classes} 類',
+        go: '進入',
+    },
     searchDegraded: '搜索服務暫時不可用，當前為簡易搜索（僅按書名、作者匹配），結果可能不全。',
     fulltext: {
         locateHint: '全文搜索：“{q}”',
@@ -67,6 +73,11 @@ export const bookIndex = defineMessages({
         searchPlaceholder: '书名、作者、版本，如：史记、苏轼',
         search: '检索',
         hint: '结果页可按朝代、部类、资源、存佚筛选',
+    },
+    catalogCard: {
+        title: '四部分类目录',
+        summary: '{works} 部作品，分 {bu} 部 {classes} 类',
+        go: '进入',
     },
     searchDegraded: '搜索服务暂时不可用，当前为简易搜索（仅按书名、作者匹配），结果可能不全。',
     fulltext: {

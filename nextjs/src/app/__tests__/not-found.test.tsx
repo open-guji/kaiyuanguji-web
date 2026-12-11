@@ -15,7 +15,7 @@ describe('站点 404 页（overview#267 P2-4）', () => {
     it('三个入口：回首页（唯一主按钮）、去古籍总目、去搜索', () => {
         render(<NotFound />);
         const links = screen.getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')]);
-        expect(links).toEqual([['回首页', '/'], ['去古籍总目', '/catalog'], ['去搜索', '/book-index']]);
+        expect(links).toEqual([['回首页', '/'], ['去古籍总目', '/catalog'], ['去搜索', '/index']]);
         expect(screen.queryAllByRole('button')).toHaveLength(0);
     });
 

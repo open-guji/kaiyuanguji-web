@@ -68,7 +68,7 @@ export default function ToolPlaceholder({ tool }: { tool: ToolPageInfo }) {
           <T k="pages.tools.placeholder.back" />
         </Link>
         <Link
-          href="/book-index"
+          href="/index"
           className="rounded-[var(--radius-pill)] border border-border bg-surface px-4 py-2 text-sm no-underline transition-colors hover:border-vermilion/40 hover:text-vermilion"
         >
           <T k="pages.tools.placeholder.toBookIndex" />

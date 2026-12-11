@@ -55,7 +55,7 @@ describe('首页（N1）', () => {
         render(await HomePage());
         fireEvent.change(screen.getByRole('combobox'), { target: { value: ' 史記 ' } });
         fireEvent.click(screen.getByRole('button', { name: '搜索' }));
-        expect(push).toHaveBeenCalledWith(`/book-index?q=${encodeURIComponent('史記')}`);
+        expect(push).toHaveBeenCalledWith(`/index?q=${encodeURIComponent('史記')}`);
     });
 
     it('只有「古籍元数据」「资源收集」标已上线，其余标规划中；六项标题照用户意见', async () => {
