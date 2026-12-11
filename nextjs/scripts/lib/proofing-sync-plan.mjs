@@ -60,8 +60,8 @@ export function normalizeRecord(r) {
 
 /** 坐标 页:列:格[ab] 按数值排，同格 a 在 b 前 */
 export function cellOrder(a, b) {
-    const pa = String(a).match(/^(\d+):(\d+):(-?\d+)([ab]?)$/);
-    const pb = String(b).match(/^(\d+):(\d+):(-?\d+)([ab]?)$/);
+    const pa = String(a).match(/^(\d+):(\d+):(-?\d+)([ab]{0,2})$/);
+    const pb = String(b).match(/^(\d+):(\d+):(-?\d+)([ab]{0,2})$/);
     if (!pa || !pb) return a < b ? -1 : a > b ? 1 : 0;
     for (let i = 1; i <= 3; i++) {
         const d = Number(pa[i]) - Number(pb[i]);

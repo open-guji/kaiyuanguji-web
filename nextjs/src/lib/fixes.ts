@@ -9,7 +9,7 @@ import { isU } from '@/lib/cell-u';
 
 // 不引 lib/proofing、lib/charfix：它们带着 book-index-ui，这页只是个列表，别拖大。下面几个常量与它们同口径
 const PROOF_BASE = process.env.NEXT_PUBLIC_PROOF_SPRITE_BASE || `${DATA_ORIGIN}/proof`; // ＝lib/proofing PROOF_BASE
-const CELL_RE = /^\d{1,6}:\d{1,4}:-?\d{1,4}[ab]?$/; // ＝lib/charfix CELL_RE（含抬头字的 -1 格）
+const CELL_RE = /^\d{1,6}:\d{1,4}:-?\d{1,4}(?:[ab]{1,2})?$/; // ＝lib/charfix CELL_RE（含抬头字的 -1 格）
 /** ＝lib/charfix SPAN_SUBS（接口 edge-functions/api/charfix.js 同序） */
 export const SPAN_SUBS = ['wrong', 'missing', 'extra', 'order', 'punct', 'para', 'heading', 'note', 'entity', 'other'] as const;
 export type SpanSub = (typeof SPAN_SUBS)[number];
@@ -132,8 +132,8 @@ export function parsePublicFixes(raw: unknown, vol: string): PublicFix[] {
 
 /** 格位 页:列:格[ab] 按数值排，同格 a 在 b 前 */
 export function cellCompare(a: string, b: string): number {
-    const pa = a.match(/^(\d+):(\d+):(-?\d+)([ab]?)$/);
-    const pb = b.match(/^(\d+):(\d+):(-?\d+)([ab]?)$/);
+    const pa = a.match(/^(\d+):(\d+):(-?\d+)([ab]{0,2})$/);
+    const pb = b.match(/^(\d+):(\d+):(-?\d+)([ab]{0,2})$/);
     if (!pa || !pb) return a < b ? -1 : a > b ? 1 : 0;
     for (let i = 1; i <= 3; i++) {
         const d = Number(pa[i]) - Number(pb[i]);

@@ -90,7 +90,7 @@ export function anchorFromHash(raw: string): string | null {
     let h = raw.replace(/^#/, '');
     try { h = decodeURIComponent(h); } catch { return null; }
     if (/^e=[\w-]+(,[\w-]+)*$/.test(h)) return h;
-    return /^\d+:\d+:-?\d+[ab]?(~\d+:\d+:-?\d+[ab]?)?$/.test(h) ? h : null;
+    return /^\d+:\d+:-?\d+(?:[ab]{1,2})?(~\d+:\d+:-?\d+(?:[ab]{1,2})?)?$/.test(h) ? h : null;
 }
 
 const NO_ROWS: ReadTextRow[] = [];

@@ -28,7 +28,7 @@ export default function SpanFixDialog({ t, ctx, span, onClose, fetchImpl }: Prop
     const titleId = useId();
     useEffect(() => { selRef.current?.focus(); }, []);
 
-    const [page, col, slot] = span.start.replace(/[ab]$/, '').split(':');
+    const [page, col, slot] = span.start.replace(/[ab]{1,2}$/, '').split(':');
     const nt = newText.trim();
     const n = note.trim();
     const same = !!nt && nt === span.text;
