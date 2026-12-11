@@ -1,6 +1,7 @@
 /**
  * 全站外壳的导航清单（N1，照样张）。
  *
+ * 12-11 Sheldon 定：加「字典」（/zi，汉字字典），放在阅读后面。
  * 顶栏只留主干入口：首页｜目录｜元数据｜阅读｜关于（用户 9-30 反馈改短，overview#322）。
  * 「阅读」（/read）是阅读首页，列出有整理本或全文的书（overview#267 第 16 项）。
  * 「古籍元数据」（/book-index，搜索入口）原名「古籍索引」，用户意见改名（overview#267）。
@@ -23,6 +24,7 @@ export const PRIMARY_LINKS: ShellLink[] = [
   { labelKey: 'nav.links.catalog', href: '/catalog' },
   { labelKey: 'nav.links.bookIndex', href: '/book-index' },
   { labelKey: 'nav.links.read', href: '/read' },
+  { labelKey: 'nav.links.zi', href: '/zi' },
   { labelKey: 'nav.links.discuss', href: '/discuss' },
   { labelKey: 'nav.links.about', href: '/about' },
 ];
