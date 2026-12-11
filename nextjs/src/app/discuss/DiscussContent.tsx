@@ -247,11 +247,13 @@ function BookView({ q }: { q: DiscussQuery }) {
     ) : null, [threads, q.book, q.vol]);
     return (
         <div className="mx-auto max-w-[1400px] px-4 py-4" data-testid="discuss-book">
-            <div className="mb-1"><Link href="/discuss" className="text-[13px] underline" style={{ color: 'var(--color-ink-3)' }}>← 讨论区</Link></div>
-            <h1 className="m-0 text-[24px]" style={{ fontFamily: 'var(--font-serif)' }}>{convert(title || q.book)}</h1>
-            <div className="mt-2 flex gap-2" role="tablist" aria-label="讨论类别">
-                <button type="button" role="tab" aria-selected={q.tab !== 'meta'} style={chip(q.tab !== 'meta')} onClick={() => go({ tab: 'text' })}>文本讨论</button>
-                <button type="button" role="tab" aria-selected={q.tab === 'meta'} style={chip(q.tab === 'meta')} onClick={() => go({ tab: 'meta' })}>元数据讨论</button>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2" data-testid="discuss-book-head">
+                <h1 className="m-0 text-[24px]" style={{ fontFamily: 'var(--font-serif)' }}>{convert(title || q.book)}</h1>
+                <div className="flex gap-2" role="tablist" aria-label="讨论类别">
+                    <button type="button" role="tab" aria-selected={q.tab !== 'meta'} style={chip(q.tab !== 'meta')} onClick={() => go({ tab: 'text' })}>文本讨论</button>
+                    <button type="button" role="tab" aria-selected={q.tab === 'meta'} style={chip(q.tab === 'meta')} onClick={() => go({ tab: 'meta' })}>元数据讨论</button>
+                </div>
+                <Link href="/discuss" className="ml-auto text-[13px] underline" style={{ color: 'var(--color-ink-3)' }}>← 讨论区</Link>
             </div>
             {q.tab === 'meta' && <MetaDiscussion book={q.book} title={title} />}
             {q.tab !== 'meta' && (
