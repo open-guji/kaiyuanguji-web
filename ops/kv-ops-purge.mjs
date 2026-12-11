@@ -1,0 +1,62 @@
+#!/usr/bin/env node
+/**
+ * 清掉 web_inbox（kind=kv）里已迁走的运维旧行（web_inbox 拆分第 3 步收尾，Sheldon 12-11 点头「可以删」）：
+ *   err_*（已进 app_log）、ratelimit:*、oauth_code_jti:*（短命数据，已改走 Worker 新表）。
+ * 不动：errsig_*、notify:feedback、ERROR_VIEW_TOKEN（还有别处在用，另议）。
+ * 安全闸：err_ 行只有「同 id 已在 app_log 里」才删，否则跳过并计数；默认 dry-run；日志只打计数。删之前须已有私有备份。
+ *
+ * 用法：WEB_INBOX_TOKEN=<web 或 main 令牌> node ops/kv-ops-purge.mjs [--apply]
+ */
+import { pathToFileURL } from 'node:url';
+
+export async function purge({ base, token, apply = false, fetchImpl = fetch, out = console.log }) {
+    const H = { Authorization: `Bearer ${token}`, 'User-Agent': 'kv-ops-purge/1' };
+    const getJson = async (url) => {
+        const r = await fetchImpl(url, { headers: H });
+        if (!r.ok) throw new Error(`GET ${url.replace(base, '')} → ${r.status}`);
+        return r.json();
+    };
+    const listKv = async (prefix) => {
+        const keys = [];
+        for (let after = 0; ;) {
+            const p = await getJson(`${base}/v1/web/inbox?${new URLSearchParams({ kind: 'kv', prefix, limit: '500', after: String(after) })}`);
+            keys.push(...(p.items || []).map((i) => i.key));
+            if (!p.hasMore) return keys;
+            after = p.next;
+        }
+    };
+    const inTable = new Set();
+    for (let before = ''; ;) {
+        const p = await getJson(`${base}/v1/web/ops?${new URLSearchParams({ what: 'log', limit: '500', ...(before ? { before } : {}) })}`);
+        for (const i of p.items) inTable.add(i.id);
+        if (!p.next) break;
+        before = p.next;
+    }
+    const errKeys = (await listKv('err_')).filter((k) => /^err_\d{13}_/.test(k));
+    const safeErr = errKeys.filter((k) => inTable.has(k));
+    const rl = await listKv('ratelimit:');
+    const jti = await listKv('oauth_code_jti:');
+    const todo = [...safeErr, ...rl, ...jti];
+    const res = { mode: apply ? 'apply' : 'dry-run', errRows: errKeys.length, errInTable: safeErr.length, errSkipped: errKeys.length - safeErr.length, ratelimitRows: rl.length, jtiRows: jti.length, deleted: 0, failed: 0 };
+    if (apply) {
+        let i = 0;
+        const worker = async () => {
+            while (i < todo.length) {
+                const key = todo[i++];
+                const r = await fetchImpl(`${base}/v1/web/inbox?${new URLSearchParams({ kind: 'kv', key })}`, { method: 'DELETE', headers: H });
+                if (r.ok) res.deleted += 1; else res.failed += 1;
+            }
+        };
+        await Promise.all(Array.from({ length: 8 }, worker));
+    }
+    out(JSON.stringify(res, null, 2));
+    return res;
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+    const token = process.env.WEB_INBOX_TOKEN;
+    if (!token) { console.error('没有令牌（WEB_INBOX_TOKEN）'); process.exit(1); }
+    const base = (process.env.WEB_INBOX_URL || 'https://data.open-guji.com').replace(/\/+$/, '');
+    const res = await purge({ base, token, apply: process.argv.includes('--apply') });
+    process.exit(res.failed ? 1 : 0);
+}
