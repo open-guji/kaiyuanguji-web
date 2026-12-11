@@ -3,23 +3,28 @@
 // 另有「都不是（输入）」「切分有问题」「看不清」。不预选、不显示机器分／倾向。键盘 1／2 选左右、3 都不是、4 切分、5 看不清。
 // 左右位置按 book:u 哈希定（可复现），票里记 order。票走 /api/cellreview kind=pick2，字一律原码位。
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { PROOF_BASE, getAid, submitReview, type ReviewChoice } from '@/lib/proofing';
+import { createTextApi } from 'book-index-ui';
+import { PROOF_BASE, getAid, submitReview, loadCord, resolveCrop, alignFacsToCord, type ReviewChoice, type PendingCell } from '@/lib/proofing';
+import { getTransport } from '@/lib/transport';
+import { getJson } from '@/lib/text-file';
+import { loadFacsimile } from '@/lib/facsimile';
 import { loadPageImage } from '@/components/proof/CellCrop';
 
 export interface Pick2Row {
     vol: string; a: string; u: number; ref_c: string; ch_c: string;
     cat?: string; pair?: string;
-    /** 整页书影地址（同校对页的页图，可带 #bimwarp=）与格框 [x,y,w,h]（页图坐标，按 canvasWidth 宽计） */
-    page_img: string; box: [number, number, number, number]; canvasWidth: number;
+    /** manager 出的备用框：[x0,y0,x1,y1]（页图坐标，canvasWidth 宽计）；正常以册的 cord 框为准，cord 取不到才用它（无页图则不能裁图） */
+    crop?: { box: [number, number, number, number]; canvasWidth: number };
 }
+/** 解析出来能画的一格：整页书影地址＋格框 [x,y,w,h]＋框所在坐标系的页宽 */
+export interface Pick2Crop { page_img: string; box: [number, number, number, number]; canvasWidth: number }
 /** 票的 choice 与 GM4 `guji pick2 votes` 一致：ref＝参校字；char＝机器字（带 char＝机器字本身）；other＝都不是并写字；split／unclear 只记票 */
 export type Pick2Choice = 'ref' | 'char' | 'other' | 'split' | 'unclear';
 
 export function parsePick2Rows(raw: unknown): Pick2Row[] | null {
     if (!Array.isArray(raw)) return null;
     return raw.filter((r): r is Pick2Row => !!r && typeof r.vol === 'string' && typeof r.a === 'string' && Number.isInteger(r.u)
-        && typeof r.ref_c === 'string' && typeof r.ch_c === 'string' && typeof r.page_img === 'string'
-        && Array.isArray(r.box) && r.box.length === 4 && r.box.every((n: unknown) => typeof n === 'number') && typeof r.canvasWidth === 'number');
+        && typeof r.ref_c === 'string' && typeof r.ch_c === 'string');
 }
 
 /** 类别 → 字对 → 册 → 格号；缺 cat／pair 的排最后 */
@@ -48,29 +53,78 @@ export function cropRectHalf(box: [number, number, number, number], canvasWidth:
     return [sx, sy, Math.max(1, ex - sx), Math.max(1, ey - sy)];
 }
 
-function BigCell({ row }: { row: Pick2Row }) {
+
+type VolCtx = { cord: Awaited<ReturnType<typeof loadCord>>; pages: Map<string, string> };
+const volCache = new Map<string, Promise<VolCtx>>();
+
+/** 一册的 cord（格框、页序）＋书影（页序→原图档地址），同册只取一次；取不到的部分留空，卡片退回 manager 给的备用框 */
+function loadVolCtx(book: string, vol: string): Promise<VolCtx> {
+    const k = `${book}|${vol}`;
+    let p = volCache.get(k);
+    if (!p) {
+        p = (async () => {
+            const api = createTextApi(getTransport());
+            const t = getTransport();
+            const deps = { getManifest: (id: string) => api.getManifest(id), getIndex: (id: string, key: string) => api.getIndex(id, key), getFile: (id: string, key: string, file: string) => getJson(t, id, key, file) };
+            const cord = await loadCord(deps, book, vol);
+            const pages = new Map<string, string>();
+            const facs = await loadFacsimile(book, cord?.iiifVol ?? vol).catch(() => null);
+            if (facs) for (const [seq, f] of alignFacsToCord(facs, cord)) pages.set(seq, f.hiresUrl ?? f.url);
+            return { cord, pages };
+        })();
+        volCache.set(k, p);
+        p.catch(() => volCache.delete(k));
+    }
+    return p;
+}
+
+/** 这一格的裁图信息：以册的 cord 框＋书影页图为准；cord 没有框时用 manager 的备用框（x0,y0,x1,y1 换成 x,y,w,h） */
+export function useCrop(book: string, row: Pick2Row): Pick2Crop | null | 'loading' {
+    const [crop, setCrop] = useState<Pick2Crop | null | 'loading'>('loading');
+    useEffect(() => {
+        let dead = false;
+        setCrop('loading');
+        loadVolCtx(book, row.vol).then(({ cord, pages }) => {
+            if (dead) return;
+            const c = resolveCrop({ a: row.a } as PendingCell, cord);
+            const img = c ? pages.get(c.seq) : undefined;
+            if (c && img && !c.estimated) return setCrop({ page_img: img, box: c.box, canvasWidth: c.canvasWidth });
+            if (row.crop && img) {
+                const [x0, y0, x1, y1] = row.crop.box;
+                return setCrop({ page_img: img, box: [x0, y0, x1 - x0, y1 - y0], canvasWidth: row.crop.canvasWidth });
+            }
+            setCrop(null);
+        }).catch(() => { if (!dead) setCrop(null); });
+        return () => { dead = true; };
+    }, [book, row]);
+    return crop;
+}
+
+function BigCell({ crop }: { crop: Pick2Crop | null | 'loading' }) {
     const [el, setEl] = useState<HTMLCanvasElement | null>(null);
     const [failed, setFailed] = useState(false);
     useEffect(() => {
-        if (!el) return;
+        if (!el || !crop || crop === 'loading') return;
         let dead = false;
-        loadPageImage(row.page_img).then((img) => {
+        loadPageImage(crop.page_img).then((img) => {
             if (dead) return;
             if (!img) return setFailed(true);
-            const [sx, sy, sw, sh] = cropRectHalf(row.box, row.canvasWidth, img.naturalWidth, img.naturalHeight);
+            const [sx, sy, sw, sh] = cropRectHalf(crop.box, crop.canvasWidth, img.naturalWidth, img.naturalHeight);
             const scale = Math.min(4, 240 / Math.max(sw, sh));
             el.width = Math.max(1, Math.round(sw * scale));
             el.height = Math.max(1, Math.round(sh * scale));
             el.getContext('2d')?.drawImage(img, sx, sy, sw, sh, 0, 0, el.width, el.height);
         });
         return () => { dead = true; };
-    }, [el, row]);
-    if (failed) return <div style={{ color: '#999', fontSize: 12 }}>原图加载失败</div>;
+    }, [el, crop]);
+    if (crop === 'loading') return <div style={{ color: '#999', fontSize: 12 }}>取图中…</div>;
+    if (!crop || failed) return <div style={{ color: '#999', fontSize: 12 }}>原图加载失败，可点「在阅读页看整页」对照</div>;
     return <canvas ref={setEl} aria-label="这一格的原图" style={{ maxHeight: 240, maxWidth: '100%', background: '#eee' }} />;
 }
 
 function Card({ book, row, order, onDone }: { book: string; row: Pick2Row; order: 'ref_left' | 'machine_left'; onDone: () => void }) {
     const [state, setState] = useState<'idle' | 'busy' | string>('idle');
+    const crop = useCrop(book, row);
     const [other, setOther] = useState(false);
     const [custom, setCustom] = useState('');
     const send = useCallback(async (choice: Pick2Choice, ch?: string) => {
@@ -113,7 +167,7 @@ function Card({ book, row, order, onDone }: { book: string; row: Pick2Row; order
                 册 {row.vol} · 格 {row.a}（u={row.u}）{row.pair ? ` · ${row.pair}` : ''}
                 {' '}<a href={`/read/${book}/${row.vol}?u=${row.u}`} target="_blank" rel="noreferrer" style={{ color: '#b45309' }}>在阅读页看整页</a>
             </div>
-            <div style={{ textAlign: 'center', margin: '8px 0 16px' }}><BigCell row={row} /></div>
+            <div style={{ textAlign: 'center', margin: '8px 0 16px' }}><BigCell crop={crop} /></div>
             <div style={{ display: 'flex', justifyContent: 'center', gap: 20 }}>
                 {order === 'ref_left' ? [refBtn, machBtn] : [machBtn, refBtn]}
             </div>

@@ -1,6 +1,6 @@
 import { cropRectHalf, parsePick2Rows, refOnLeft, sortPick2, type Pick2Row } from '../Pick2Client';
 
-const row = (o: Partial<Pick2Row>): Pick2Row => ({ vol: '01', a: '1', u: 1, ref_c: '甲', ch_c: '乙', page_img: 'x', box: [10, 20, 30, 40], canvasWidth: 100, ...o });
+const row = (o: Partial<Pick2Row>): Pick2Row => ({ vol: '01', a: '1', u: 1, ref_c: '甲', ch_c: '乙', ...o });
 
 describe('二选一卡', () => {
     test('parse 丢掉缺字段的行', () => {
