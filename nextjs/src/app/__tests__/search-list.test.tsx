@@ -51,7 +51,7 @@ describe('搜索页结果形态', () => {
             dynasty: ['清'], classification: [], hasImage: false, hasText: true, hasSiteText: false, hasCollated: false, loss: 'lost', sort: 'title:asc',
         });
         const url = new URL(String(push.mock.calls[0][0]), 'http://x');
-        expect(url.pathname).toBe('/book-index');
+        expect(url.pathname).toBe('/index');
         expect(url.searchParams.get('q')).toBe('史記');
         expect(url.searchParams.get('dy')).toBe('清');
         expect(url.searchParams.get('txt')).toBe('1');
@@ -66,7 +66,7 @@ describe('搜索页结果形态', () => {
         expect(u2.searchParams.get('dy')).toBe('漢,唐');
         push.mockClear();
         captured.props?.onQueryChange('  ');
-        expect(push).toHaveBeenCalledWith('/book-index');
+        expect(push).toHaveBeenCalledWith('/index');
     });
 });
 
@@ -86,12 +86,12 @@ describe('结果页签进地址（overview#359 P2-3）', () => {
 
     it('切页签：history.replaceState 改当前地址里的 tab（不走 router、不发 RSC），去掉 page；切回「全部」去掉 tab', () => {
         const spy = jest.spyOn(window.history, 'replaceState');
-        window.history.replaceState(null, '', `/book-index?${DEFAULT_QS}&page=3`);
+        window.history.replaceState(null, '', `/index?${DEFAULT_QS}&page=3`);
         spy.mockClear();
         render(<BookIndexPage />);
         captured.props?.onResultTabChange('collection');
         const u = new URL(String(spy.mock.calls[0][2]), 'http://x');
-        expect(u.pathname).toBe('/book-index');
+        expect(u.pathname).toBe('/index');
         expect(u.searchParams.get('tab')).toBe('collection');
         expect(u.searchParams.get('q')).toBe('史記');
         expect(u.searchParams.get('dy')).toBe('漢,唐');
@@ -133,7 +133,7 @@ describe('结果页码进地址', () => {
 
     it('翻页：replaceState 写 page，第 1 页去掉 page；其余参数不动', () => {
         const spy = jest.spyOn(window.history, 'replaceState');
-        window.history.replaceState(null, '', `/book-index?${DEFAULT_QS}&tab=work`);
+        window.history.replaceState(null, '', `/index?${DEFAULT_QS}&tab=work`);
         spy.mockClear();
         render(<BookIndexPage />);
         captured.props?.onResultPageChange(2);

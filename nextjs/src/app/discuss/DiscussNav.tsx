@@ -5,15 +5,9 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useConvert } from 'book-index-ui';
+import { BOARDS } from '@/lib/discuss-boards';
 import { useActiveBooks } from './useActiveBooks';
 
-export const BOARDS: { id: string; label: string; hint: string }[] = [
-    { id: 'all', label: '全部板块', hint: '所有公开的意见' },
-    { id: 'suggestion', label: '功能建议', hint: '希望网站增加或改进的功能' },
-    { id: 'bug', label: '内容有误／功能问题', hint: '书名、作者等内容有误，或功能出了问题（带书的会同时出现在那本书的元数据讨论里）' },
-    { id: 'resource', label: '资源线索', hint: '可用的底本、影像、数据线索' },
-    { id: 'other', label: '其他', hint: '不属于以上几类' },
-];
 
 const line = { borderColor: 'var(--color-tint-2)' };
 const SHOW = 10;

@@ -71,7 +71,7 @@ describe('阅读首页 page.ssr', () => {
     it('首页：ReadHomeView 各分区，搜索框、统计，链接都是真链接；史志书架不出（overview#322）', async () => {
         const h = await html({});
         expect(h).toMatch(/<h1[^>]*>阅读<\/h1>/); // 只给读屏
-        expect(h).toContain('action="/book-index"');
+        expect(h).toContain('action="/index"');
         expect(h).toContain('1,234');
         for (const t of ['推荐阅读', '专题', '名著与版本', '四部', '按年代', '单篇诗文']) expect(h).toContain(t);
         expect(h).toContain('href="/read/b1"');

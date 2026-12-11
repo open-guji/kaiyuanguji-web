@@ -36,7 +36,7 @@ describe('首页检索框', () => {
         fireEvent.click(textBtn);
         expect(mockPush).toHaveBeenLastCalledWith('/search?q=%E5%AD%A6%E8%80%8C%E6%97%B6%E4%B9%A0%E4%B9%8B');
         fireEvent.click(screen.getByRole('button', { name: '搜书目' }));
-        expect(mockPush).toHaveBeenLastCalledWith('/book-index?q=%E5%AD%A6%E8%80%8C%E6%97%B6%E4%B9%A0%E4%B9%8B');
+        expect(mockPush).toHaveBeenLastCalledWith('/index?q=%E5%AD%A6%E8%80%8C%E6%97%B6%E4%B9%A0%E4%B9%8B');
         expect(textBtn.getAttribute('formaction')).toBe('/search');
     });
     it('正文搜索关：只有原来的「搜索」', async () => {
@@ -56,7 +56,7 @@ describe('阅读页检索框', () => {
         expect(await screen.findByText('《論語注疏（武英殿本）》')).toBeTruthy();
         expect((screen.getByLabelText('在可读书中搜索') as HTMLInputElement).value).toBe('学而时习之');
         expect(screen.getByRole('button', { name: '搜正文' })).toBeTruthy();
-        expect(screen.getByRole('button', { name: '搜书目' }).getAttribute('formaction')).toBe('/book-index');
+        expect(screen.getByRole('button', { name: '搜书目' }).getAttribute('formaction')).toBe('/index');
         expect(screen.getByText(/返回阅读首页/).closest('a')!.getAttribute('href')).toBe('/read');
     });
     it('点「搜正文」留在阅读页（/read?q=），点「搜书目」去书目检索', async () => {
@@ -68,7 +68,7 @@ describe('阅读页检索框', () => {
         fireEvent.click(textBtn);
         expect(mockPush).toHaveBeenLastCalledWith('/read?q=%E5%A4%A9%E4%B8%8B');
         fireEvent.click(screen.getByRole('button', { name: '搜书目' }));
-        expect(mockPush).toHaveBeenLastCalledWith('/book-index?q=%E5%A4%A9%E4%B8%8B');
+        expect(mockPush).toHaveBeenLastCalledWith('/index?q=%E5%A4%A9%E4%B8%8B');
     });
     it('正文搜索关：带 q 也照常出首页，只有「搜索」一个按钮', async () => {
         setStatus(false);

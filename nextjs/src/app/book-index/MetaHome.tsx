@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * 元数据首页（/book-index 无检索词，overview#322 块 D）：页首检索框＋类型签｜最近浏览，下面是 book-index-ui 的 MetaHomeView 各分区。
+ * 元数据首页（/index，原 /book-index，无检索词，overview#322 块 D）：页首检索框＋类型签｜最近浏览，下面是 book-index-ui 的 MetaHomeView 各分区。
  * 取代原来的 HomePage 页签（推荐／目录／丛编／在线资源／反馈）和底部单独的数据版本行；数据版本并进「数据与授权」。
  *
  * 检索框是普通表单（GET /book-index?q=），关掉 JS 也能检索；提交后由 IndexBrowser 出结果。
@@ -18,6 +18,7 @@ import { CATALOG_ALL_ID, catalogHref } from '@/app/catalog/catalog-route';
 import { fetchMetaHome, formatDataVersion } from './meta-home-data';
 import { useSiteT } from '@/i18n/use-site-t';
 import SearchSuggest from '@/components/common/SearchSuggest';
+import ZhiCatalogCard from './ZhiCatalogCard';
 
 /** 数据仓库（CC BY-SA 4.0）。只提 book-index，不提 draft（9-30 反馈） */
 export const META_HOME_REPO_URL = 'https://github.com/open-guji/book-index';
@@ -43,7 +44,7 @@ function SearchHead() {
     const [q, setQ] = useState('');
     return (
         <>
-            <form role="search" action="/book-index" method="get" style={S.search} data-meta-search>
+            <form role="search" action="/index" method="get" style={S.search} data-meta-search>
                 <label htmlFor="meta-q" style={S.sr}>{t('bookIndex.meta.searchLabel')}</label>
                 <SearchSuggest
                     id="meta-q"
@@ -85,6 +86,7 @@ export default function MetaHome({ source, transport }: { source: DataSource; tr
     }, [source]);
     const version = useDataVersion(source);
     return (
+        <>
         <MetaHomeView
             sections={sections ?? EMPTY}
             head={<SearchHead />}
@@ -94,5 +96,7 @@ export default function MetaHome({ source, transport }: { source: DataSource; tr
             version={version ?? undefined}
             repoUrl={META_HOME_REPO_URL}
         />
+        <ZhiCatalogCard sections={sections} />
+        </>
     );
 }

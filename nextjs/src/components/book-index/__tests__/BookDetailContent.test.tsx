@@ -90,7 +90,7 @@ describe('BookDetailContent 接三栏组件', () => {
 
     it('左栏顶部放站内检索框，回退表单 GET 到搜索页', () => {
         const box = screen.getByRole('searchbox', { name: '检索古籍索引' });
-        expect(box.closest('form')).toHaveAttribute('action', '/book-index');
+        expect(box.closest('form')).toHaveAttribute('action', '/index');
     });
 
     it('「数字化」照旧作为 extraTabs 传入', () => {

@@ -189,7 +189,7 @@ export default function BookDetailContent({ id, initialDetail }: BookDetailConte
     }, []);
 
     const handleBack = useCallback(() => {
-        router.push('/book-index');
+        router.push('/index');
     }, [router]);
 
     // ── 源文件链接解析 ──

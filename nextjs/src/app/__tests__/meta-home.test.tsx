@@ -82,14 +82,14 @@ describe('meta-home-data', () => {
     });
 });
 
-describe('/book-index 首页态', () => {
+describe('/index 首页态（原 /book-index）', () => {
     beforeEach(() => { query = ''; localStorage.clear(); });
 
-    it('无检索词：检索框是 GET /book-index 表单，出元数据首页各分区，不出 IndexBrowser 与旧页签', async () => {
+    it('无检索词：检索框是 GET /index 表单，出元数据首页各分区，不出 IndexBrowser 与旧页签', async () => {
         mockFetch({ 'meta-home/sections.json': SECTIONS, 'version.json': { commitId: '501935e0123', commitDate: '2026-09-27T08:00:00Z' } });
         render(<BookIndexPage />);
         const form = screen.getByRole('search');
-        expect(form.getAttribute('action')).toBe('/book-index');
+        expect(form.getAttribute('action')).toBe('/index');
         expect(within(form).getByRole('combobox').getAttribute('name')).toBe('q');
         expect(screen.queryByTestId('browser')).toBeNull();
         await screen.findByRole('heading', { level: 2, name: '历代史志' });
@@ -111,12 +111,23 @@ describe('/book-index 首页态', () => {
         expect(screen.getByRole('link', { name: '进入目录 →' }).getAttribute('href')).toBe('/catalog?node=all');
     });
 
+    it('「历代史志」标题栏右侧有「四部分类目录」卡：作品数、部数、类数从数据实算，链接到 /catalog', async () => {
+        mockFetch({ 'meta-home/sections.json': SECTIONS });
+        render(<BookIndexPage />);
+        const card = await screen.findByRole('link', { name: /^四部分类目录/ });
+        expect(card.getAttribute('href')).toBe('/catalog');
+        // 13,065（经部）＋ 41,804（未分类）；1 部；children_total 10
+        expect(card.textContent).toContain('54,869 部作品，分 1 部 10 类');
+        expect(card.parentElement).toBe(document.getElementById('zhi')!.firstElementChild);
+    });
+
     it('取不到分区数据：只出检索框、最近浏览与授权说明', async () => {
         mockFetch({});
         render(<BookIndexPage />);
         expect(screen.getByRole('search')).toBeInTheDocument();
         await screen.findByText('还没有浏览记录。打开任一条目后会出现在这里。');
         expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['最近浏览', '数据与授权']);
+        expect(screen.queryByRole('link', { name: /四部分类目录/ })).toBeNull();
     });
 
     it('有检索词：照旧是 IndexBrowser 结果页', () => {

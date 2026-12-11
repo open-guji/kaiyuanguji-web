@@ -2,7 +2,7 @@
  * 讨论区 /discuss：书内页的条目卡（候选点选投票、同意／回复）与一段类读者意见。
  */
 import React from 'react';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import DiscussContent from '../DiscussContent';
 import { resetActiveBooksCache } from '../useActiveBooks';
 
@@ -95,9 +95,13 @@ describe('讨论区书内页', () => {
         search = 'board=bug';
         render(<DiscussContent />);
         expect(screen.getByRole('link', { name: '最近讨论' })).toHaveAttribute('href', '/discuss');
-        expect(screen.getByRole('link', { name: '内容有误／功能问题' })).toHaveAttribute('aria-current', 'page');
+        expect(screen.getByRole('link', { name: '问题反馈' })).toHaveAttribute('aria-current', 'page');
         expect(screen.getByRole('link', { name: '功能建议' })).toHaveAttribute('href', '/discuss?board=suggestion');
-        expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('内容有误／功能问题');
+        // 四个板块，顺序固定，没有「全部板块」
+        const boardLinks = within(screen.getByTestId('discuss-nav')).getAllByRole('link').filter((a) => (a.getAttribute('href') ?? '').startsWith('/discuss?board=') && a.getAttribute('href') !== '/discuss?board=history');
+        expect(boardLinks.map((a) => a.textContent)).toEqual(['功能建议', '资源信息', '问题反馈', '其他']);
+        expect(screen.queryByText('全部板块')).toBeNull();
+        expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('问题反馈');
         expect(await screen.findByText('作者写错了')).toBeInTheDocument();
         search = 'book=96mid1ogzk&vol=002';
     });

@@ -19,7 +19,6 @@ export const nav = defineMessages({
     links: {
         home: '首頁',
         catalog: '目錄',
-        bookIndex: '元數據',
         read: '閱讀',
         zi: '字典',
         about: '關於',
@@ -106,7 +105,6 @@ export const nav = defineMessages({
     links: {
         home: '首页',
         catalog: '目录',
-        bookIndex: '元数据',
         read: '阅读',
         zi: '字典',
         about: '关于',

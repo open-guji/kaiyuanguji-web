@@ -148,7 +148,7 @@ export const TOOL_PAGES: ToolPageInfo[] = [
 
 export const NAV_ITEMS: NavItem[] = [
   { label: "首页", href: "/" },
-  { label: "古籍索引", href: "/book-index" },
+  { label: "古籍索引", href: "/index" },
   { label: "整理平台", href: "/assistant" },
   {
     label: "路线图",

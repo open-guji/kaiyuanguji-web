@@ -5,7 +5,7 @@ import FeedbackRedirect from './FeedbackRedirect';
 export const metadata: Metadata = {
   title: '用户反馈',
   description: '查看开源古籍项目的用户反馈与处理进展。',
-  alternates: { canonical: '/discuss?board=all' },
+  alternates: { canonical: '/discuss' },
   robots: { index: false },
 };
 

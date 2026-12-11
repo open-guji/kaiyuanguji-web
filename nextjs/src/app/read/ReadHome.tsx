@@ -89,18 +89,18 @@ function SearchBox({ initial = '' }: { initial?: string }) {
         clicked.current = null;
         const v = q.trim();
         if (kind === 'text') router.push(v ? searchHref(v, 'plain', null, '/read') : '/read');
-        else router.push(v ? `/book-index?q=${encodeURIComponent(v)}` : '/book-index');
+        else router.push(v ? `/index?q=${encodeURIComponent(v)}` : '/index');
     };
     return (
         <>
-            <form role="search" action={text ? '/read' : '/book-index'} method="get" style={S.search} onSubmit={submit} data-read-search>
+            <form role="search" action={text ? '/read' : '/index'} method="get" style={S.search} onSubmit={submit} data-read-search>
                 <label htmlFor="read-q" style={S.sr}>{t('readHome.searchLabel')}</label>
                 <input
                     id="read-q" name="q" type="search" value={q} onChange={(e) => setQ(e.target.value)}
                     placeholder={text ? t('readHome.placeholderBoth') : t('readHome.searchPlaceholder')} style={S.searchInput}
                 />
                 {text && <button type="submit" data-kind="text" formAction="/read" onClick={() => { clicked.current = 'text'; }} style={S.searchBtn} title={t('readHome.searchTextHint')}>{t('readHome.searchText')}</button>}
-                <button type="submit" data-kind="meta" formAction="/book-index" onClick={() => { clicked.current = 'meta'; }} style={text ? S.searchBtn2 : S.searchBtn} title={text ? t('readHome.searchMetaHint') : undefined}>
+                <button type="submit" data-kind="meta" formAction="/index" onClick={() => { clicked.current = 'meta'; }} style={text ? S.searchBtn2 : S.searchBtn} title={text ? t('readHome.searchMetaHint') : undefined}>
                     {text ? t('readHome.searchMeta') : t('readHome.search')}
                 </button>
             </form>

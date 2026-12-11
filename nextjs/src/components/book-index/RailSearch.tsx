@@ -17,11 +17,11 @@ export default function RailSearch() {
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
         const q = query.trim();
-        router.push(q ? `/book-index?q=${encodeURIComponent(q)}` : '/book-index');
+        router.push(q ? `/index?q=${encodeURIComponent(q)}` : '/index');
     };
 
     return (
-        <form className={styles.form} action="/book-index" method="get" role="search" onSubmit={handleSubmit}>
+        <form className={styles.form} action="/index" method="get" role="search" onSubmit={handleSubmit}>
             <svg className={styles.icon} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
                 <circle cx="11" cy="11" r="7" />
                 <path d="m20 20-3.5-3.5" strokeLinecap="round" />
