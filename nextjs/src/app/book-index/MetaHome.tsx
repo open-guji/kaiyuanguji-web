@@ -15,7 +15,7 @@ import type { DataSource } from '@/lib/constants';
 import { COS_BASE } from '@/lib/cos-storage';
 import { entryHref } from '@/lib/item-id';
 import { CATALOG_ALL_ID, catalogHref } from '@/app/catalog/catalog-route';
-import { fetchMetaHome, formatDataVersion } from './meta-home-data';
+import { applySiteStats, fetchMetaHome, formatDataVersion } from './meta-home-data';
 import { useSiteT } from '@/i18n/use-site-t';
 import SearchSuggest from '@/components/common/SearchSuggest';
 import ZhiCatalogCard from './ZhiCatalogCard';
@@ -90,7 +90,7 @@ export default function MetaHome({ source, transport }: { source: DataSource; tr
     return (
         <>
         <MetaHomeView
-            sections={sections ?? EMPTY}
+            sections={applySiteStats(sections, siteStats) ?? EMPTY}
             head={<SearchHead />}
             transport={transport}
             links={{ item: entryHref, node: (id) => catalogHref(id) }}
