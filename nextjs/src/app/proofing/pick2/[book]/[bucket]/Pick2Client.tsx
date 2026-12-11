@@ -42,14 +42,14 @@ export function refOnLeft(book: string, vol: string, u: number): boolean {
 
 export const cp = (c: string): string => `U+${(c.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}`;
 
-/** 裁出这一格：高方向上下各外扩半个格高，宽方向只取格宽（不带邻字） */
+/** 裁出这一格：高方向上下各外扩半个格高，宽方向左右各外扩格宽的 12%（框是紧框，不外扩会切掉笔画；仍不带邻字） */
 export function cropRectHalf(box: [number, number, number, number], canvasWidth: number, imgW: number, imgH: number): [number, number, number, number] {
     const f = imgW / canvasWidth;
     const [x, y, w, h] = box;
     const sy = Math.max(0, (y - h / 2) * f);
     const ey = Math.min(imgH, (y + h + h / 2) * f);
-    const sx = Math.max(0, x * f);
-    const ex = Math.min(imgW, (x + w) * f);
+    const sx = Math.max(0, (x - w * 0.12) * f);
+    const ex = Math.min(imgW, (x + w + w * 0.12) * f);
     return [sx, sy, Math.max(1, ex - sx), Math.max(1, ey - sy)];
 }
 
