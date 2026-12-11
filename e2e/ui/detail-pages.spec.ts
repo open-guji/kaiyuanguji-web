@@ -295,7 +295,7 @@ test.describe('详情页版式', () => {
         const box = page.getByRole('searchbox', { name: '检索古籍索引' });
         await box.fill('論語');
         await box.press('Enter');
-        await expect(page).toHaveURL(/\/book-index\?q=/, { timeout: 30_000 });
+        await expect(page).toHaveURL(/\/index\?q=/, { timeout: 30_000 });
     });
 
     test('窄屏下表格降级为两行布局且不横向溢出', async ({ page }) => {
