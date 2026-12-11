@@ -5,8 +5,8 @@ import DiscussContent from './DiscussContent';
 
 // 讨论区（12-10）：机器待审、AI 自检、读者提出的字合在一处，当场处理。/discuss?book=<书>[&vol=&src=&cat=&q=&state=]
 export const metadata: Metadata = {
-    title: '討論區',
-    description: '按書查看待審的字：機器、AI 自檢與讀者提出的，可直接投票。',
+    title: '讨论区',
+    description: '按书查看待审的字：机器、AI 自检与读者提出的，可直接投票。',
     robots: { index: false },
 };
 

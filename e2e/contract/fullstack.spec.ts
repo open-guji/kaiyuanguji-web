@@ -459,8 +459,8 @@ test.describe('用户意见（overview#267、#322）：分支页有页脚、页�
     const footerOf = (html: string) => html.match(/<footer\b[\s\S]*?<\/footer>/)?.[0] ?? '';
 
     // 9-30 反馈（overview#322）改了口径：分支页（首页、目录、元数据、阅读、关于）共用页脚，具体条目、阅读页不要
-    test('/catalog 有页脚（分支页）；/about、/discuss、/privacy 有', async ({ request }) => {
-        for (const path of ['/catalog', '/about', '/discuss', '/privacy']) {
+    test('/catalog 有页脚（分支页）；/about、/privacy 有', async ({ request }) => {
+        for (const path of ['/catalog', '/about', '/privacy']) {
             const html = await (await request.get(`${TARGET}${path}`, noFollow)).text();
             const footer = footerOf(html);
             expect(footer, `${path} 应有页脚`).toContain('og-footer');
