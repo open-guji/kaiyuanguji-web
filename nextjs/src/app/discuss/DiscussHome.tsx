@@ -5,6 +5,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { FEEDBACK_API, normalizeResourceId } from '@/lib/feedback';
 import { useFeedback } from '@/components/feedback/FeedbackProvider';
+import { useConvert } from 'book-index-ui';
 import { useActiveBooks } from './useActiveBooks';
 
 const line = { borderColor: 'var(--color-tint-2)' };
@@ -28,6 +29,7 @@ const day = (at: number) => new Date(at).toISOString().slice(0, 10);
 export default function DiscussHome() {
     const { open } = useFeedback();
     const { rows, titles } = useActiveBooks();
+    const { convert } = useConvert();
     const [fbs, setFbs] = useState<FbRow[] | null | undefined>(undefined);
     useEffect(() => {
         let live = true;
@@ -57,16 +59,16 @@ export default function DiscussHome() {
                             {head && <div className="mb-1 text-[12px]" style={{ color: 'var(--color-ink-3)' }}>{d}</div>}
                             {e.kind === 'book' ? (
                                 <div className="text-[14px]">
-                                    <Link href={`/discuss?book=${e.book}`} className="text-[15px]">{titles[e.book!] || e.book}</Link>
+                                    <Link href={`/discuss?book=${e.book}`} className="text-[15px]">{convert(titles[e.book!] || e.book!)}</Link>
                                     <span className="ml-3 text-[13px]" style={{ color: 'var(--color-ink-3)' }}>有新进展 · 待处理 {e.open} · 已处理 {e.done}</span>
                                 </div>
                             ) : (
                                 <div className="rounded border p-3 text-[14px]" style={{ ...line, backgroundColor: 'var(--color-raise)' }}>
                                     <div className="text-[12px]" style={{ color: 'var(--color-ink-3)' }}>
                                         <Link href={`/discuss?board=${e.fb!.type}`} className="underline">{TYPE[e.fb!.type] ?? e.fb!.type}</Link>
-                                        {rid && <> · <Link href={`/discuss?book=${rid}&tab=meta`} className="underline">{titles[rid] || '这本书的元数据讨论'}</Link></>}
+                                        {rid && <> · <Link href={`/discuss?book=${rid}&tab=meta`} className="underline">{titles[rid] ? convert(titles[rid]) : '这本书的元数据讨论'}</Link></>}
                                     </div>
-                                    <p className="my-1">{e.fb!.content.length > 140 ? `${e.fb!.content.slice(0, 140)}…` : e.fb!.content}</p>
+                                    <p className="og-fb-body my-1">{e.fb!.content.length > 140 ? `${e.fb!.content.slice(0, 140)}…` : e.fb!.content}</p>
                                 </div>
                             )}
                         </li>

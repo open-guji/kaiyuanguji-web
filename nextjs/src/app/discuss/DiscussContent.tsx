@@ -13,6 +13,7 @@ import { FEEDBACK_API } from '@/lib/feedback';
 import { readerPath } from '@/lib/reader-route';
 import { useSource } from '@/components/common/SourceContext';
 import { getTransport } from '@/lib/transport';
+import { useConvert } from 'book-index-ui';
 import { queryFromParams, queryToSearch, volKey, whereOf, type DiscussQuery } from '@/lib/discuss';
 import DiscussNav, { BOARDS } from './DiscussNav';
 import DiscussHome from './DiscussHome';
@@ -232,6 +233,7 @@ function BookView({ q }: { q: DiscussQuery }) {
     const router = useRouter();
     const { source } = useSource();
     const [title, setTitle] = useState('');
+    const { convert } = useConvert();
     const threads = useItemThreads(q.book);
     const go = useCallback((patch: Partial<DiscussQuery>) => router.replace(`/discuss?${queryToSearch({ ...q, ...patch })}`), [router, q]);
     useEffect(() => {
@@ -246,7 +248,7 @@ function BookView({ q }: { q: DiscussQuery }) {
     return (
         <div className="mx-auto max-w-[1400px] px-4 py-4" data-testid="discuss-book">
             <div className="mb-1"><Link href="/discuss" className="text-[13px] underline" style={{ color: 'var(--color-ink-3)' }}>← 讨论区</Link></div>
-            <h1 className="m-0 text-[24px]" style={{ fontFamily: 'var(--font-serif)' }}>{title || q.book}</h1>
+            <h1 className="m-0 text-[24px]" style={{ fontFamily: 'var(--font-serif)' }}>{convert(title || q.book)}</h1>
             <div className="mt-2 flex gap-2" role="tablist" aria-label="讨论类别">
                 <button type="button" role="tab" aria-selected={q.tab !== 'meta'} style={chip(q.tab !== 'meta')} onClick={() => go({ tab: 'text' })}>文本讨论</button>
                 <button type="button" role="tab" aria-selected={q.tab === 'meta'} style={chip(q.tab === 'meta')} onClick={() => go({ tab: 'meta' })}>元数据讨论</button>

@@ -1,6 +1,7 @@
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import LayoutWrapper from '@/components/layout/LayoutWrapper';
+import BimLocaleProvider from '@/components/common/BimLocaleProvider';
 import DiscussContent from './DiscussContent';
 
 // 讨论区（12-10）：机器待审、AI 自检、读者提出的字合在一处，当场处理。/discuss?book=<书>[&vol=&src=&cat=&q=&state=]
@@ -14,7 +15,9 @@ export default function DiscussPage() {
     return (
         <LayoutWrapper hideFooter>
             <Suspense fallback={null}>
-                <DiscussContent />
+                <BimLocaleProvider>
+                    <DiscussContent />
+                </BimLocaleProvider>
             </Suspense>
         </LayoutWrapper>
     );
