@@ -23,7 +23,7 @@ jest.mock('book-index-ui', () => {
 });
 
 import BookIndexPage from '../book-index/BookIndexClient';
-import { applyStatsFloor, fetchMetaHome, formatDataVersion, metaHomeUrl, normalizeMetaHome, STATS_FLOOR } from '../book-index/meta-home-data';
+import { applySiteStats, applyStatsFloor, fetchMetaHome, formatDataVersion, metaHomeUrl, normalizeMetaHome, STATS_FLOOR } from '../book-index/meta-home-data';
 
 const SECTIONS = {
     counts: { works: 95055, books: 20899, collections: 84, entities: 30994 },
@@ -79,6 +79,18 @@ describe('meta-home-data', () => {
         expect(formatDataVersion({ commitId: '501935e0123', commitDate: '2026-09-27T08:00:00Z' })).toBe('501935e · 2026-09-27');
         expect(formatDataVersion({ commitId: 'unknown' })).toBeNull();
         expect(formatDataVersion(null)).toBeNull();
+    });
+});
+
+describe('applySiteStats', () => {
+    it('数字以全站统计为准：作品只数书，单篇另列；没有全站统计原样返回', () => {
+        const base = normalizeMetaHome(SECTIONS)!;
+        expect(applySiteStats(base, null)).toBe(base);
+        const site = { works: { books: 7, pieces: 5, total: 12, bySubtype: { article: 2, poem: 3 } }, editions: 9, collections: 1, entities: 4, resources: { hasText: 6, hasImage: 8 }, loss: null, catalog: { bu: [], unclassified: 0 }, text: null };
+        const s = applySiteStats(base, site)!;
+        expect(s.counts).toEqual({ works: 7, books: 9, collections: 1, entities: 4 });
+        expect(s.stats).toMatchObject({ works: 7, books: 9, has_text: 6, has_image: 8, article: 2, poem: 3 });
+        expect(s.stats.loss).toEqual(base.stats.loss);
     });
 });
 

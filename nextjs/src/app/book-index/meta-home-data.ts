@@ -10,6 +10,7 @@
 import type { MetaHomeSections } from 'book-index-ui';
 import type { DataSource } from '@/lib/constants';
 import { COS_BASE, resolveCosVersion } from '@/lib/cos-storage';
+import type { SiteStats } from '@/lib/site-stats/types';
 
 export const META_HOME_PATH = 'meta-home/sections.json';
 
@@ -94,4 +95,26 @@ export function formatDataVersion(v: { commitId?: string; commitDate?: string } 
     const d = v.commitDate ? new Date(v.commitDate) : null;
     const date = d && !Number.isNaN(d.getTime()) ? d.toISOString().slice(0, 10) : '';
     return date ? `${short} · ${date}` : short;
+}
+
+/**
+ * 用全站统计（lib/site-stats）覆盖分区数据里的数字：类型签与「数据规模」的数都以它为准，
+ * 作品只数书（单篇的文、诗词在「数据规模」里另有 article／poem 两项），存佚也取它。没有全站统计原样返回。
+ */
+export function applySiteStats(s: MetaHomeSections | null, site: SiteStats | null): MetaHomeSections | null {
+    if (!s || !site) return s;
+    const counts = { works: site.works.books, books: site.editions, collections: site.collections, entities: site.entities };
+    return {
+        ...s,
+        counts,
+        stats: {
+            ...s.stats,
+            ...counts,
+            has_image: site.resources.hasImage,
+            has_text: site.resources.hasText,
+            article: site.works.bySubtype.article ?? 0,
+            poem: site.works.bySubtype.poem ?? 0,
+            loss: site.loss ?? s.stats.loss,
+        },
+    };
 }
