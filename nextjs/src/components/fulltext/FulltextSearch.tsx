@@ -163,7 +163,7 @@ function FilterBar({ filters, q, mode, book, basePath, t }: { filters: FulltextF
                 <span>{t('fulltext.period')}</span>
                 <select value={filters.period ?? ''} onChange={(e) => go({ ...filters, period: e.target.value || null })}>
                     <option value="">{t('fulltext.periodAny')}</option>
-                    {FULLTEXT_PERIODS.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
+                    {FULLTEXT_PERIODS.map((p) => <option key={p.key} value={p.key}>{t(`fulltext.periodName.${p.key}` as Parameters<SiteT>[0])}</option>)}
                 </select>
             </label>
             <span className={s.filterItem}>
