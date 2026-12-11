@@ -18,7 +18,7 @@ export const PAGES: ShotPage[] = [
     { name: 'home', title: '首页', path: '/' },
     { name: 'catalog', title: '古籍总目（經部）', path: '/catalog' },
     { name: 'catalog-unclassified', title: '古籍总目·未分类', path: '/catalog?node=unclassified' },
-    { name: 'search', title: '搜索：史記', path: `/book-index?q=${encodeURIComponent('史記')}` },
+    { name: 'search', title: '搜索：史記', path: `/index?q=${encodeURIComponent('史記')}` },
     { name: 'work-shiji', title: 'Work：史記', path: `/item/${ANCHORS.work.id}` },
     { name: 'book-chengjia', title: 'Book：程甲本', path: '/item/96kzkdm8e8' },
     { name: 'collection-juzhen', title: 'Collection：武英殿聚珍版叢書', path: '/item/8rlcsybg2hhf' },
