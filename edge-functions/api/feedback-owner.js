@@ -12,6 +12,7 @@
 //   · 追加评论：每条 ≤500 字，一条反馈最多 20 条，公开显示在这条反馈下面（脱敏口径同正文）。
 //   · 删除：整条删掉（连同截图），不留痕。
 //   · 按 IP 限速，与提交反馈的名额分开。
+// 前端：nextjs/src/app/feedback/FeedbackOwnerActions.tsx（本机记着 editKey 才出按钮）；文档 docs/读者反馈.md §5d。
 // 站方看到的变化：记录多 editedAt／comments；站方回复 reply、状态、认领等字段这里一律不碰。
 
 import {
