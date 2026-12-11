@@ -25,6 +25,7 @@ describe('fulltext-client', () => {
         const u = buildFulltextUrl({ q: '學 而&x', mode: 'exact', limit: 20.7, books: ['abc12345', 'def67890'], cursor: 'c1' });
         expect(u).toBe('/api/fulltext?q=%E5%AD%B8+%E8%80%8C%26x&mode=exact&books=abc12345%2Cdef67890&limit=20&cursor=c1');
         expect(buildFulltextUrl({ q: 'a', mode: 'plain', group: 'none' })).toBe('/api/fulltext?q=a&group=none');
+        expect(buildFulltextUrl({ q: 'a', period: ['song', 'ming'], year_from: -300, year_to: 1500.9 })).toBe('/api/fulltext?q=a&period=song%2Cming&year_from=-300&year_to=1500');
     });
     it('平铺响应包成一组；阅读页链接只取本站路径', async () => {
         const flat = { ...sample, groups: undefined, hits: sample.groups[0].hits.map((h) => ({ ...h, title: '某書' })) };

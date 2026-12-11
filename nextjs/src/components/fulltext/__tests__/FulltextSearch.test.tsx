@@ -3,7 +3,7 @@
  */
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import sample from '@/lib/fulltext/__fixtures__/sample_response.json';
-import FulltextSearch, { modeFromParam, searchHref } from '../FulltextSearch';
+import FulltextSearch, { modeFromParam, searchHref, filtersFromParams } from '../FulltextSearch';
 import FulltextCrossLink from '../FulltextCrossLink';
 import { safeSnippetHtml } from '../snippet';
 import { resetFulltextStatusCache } from '../use-fulltext-status';
@@ -40,6 +40,14 @@ describe('地址与片段', () => {
         expect(modeFromParam('near')).toBe('near');
         expect(searchHref('學而', 'plain')).toBe('/search?q=%E5%AD%B8%E8%80%8C');
         expect(searchHref('學而', 'exact', 'abc12345')).toBe('/search?q=%E5%AD%B8%E8%80%8C&mode=exact&book=abc12345');
+        expect(searchHref('學而', 'plain', null, '/search', { period: 'song', year_from: -300, year_to: null })).toBe('/search?q=%E5%AD%B8%E8%80%8C&period=song&year_from=-300');
+    });
+
+    test('filtersFromParams：未知时代、非法或颠倒的年份当没填', () => {
+        const g = (o: Record<string, string>) => filtersFromParams(new URLSearchParams(o));
+        expect(g({ period: 'song', year_from: '-300', year_to: '1500' })).toEqual({ period: 'song', year_from: -300, year_to: 1500 });
+        expect(g({ period: 'tang', year_from: 'x', year_to: '9999' })).toEqual({ period: null, year_from: null, year_to: null });
+        expect(g({ year_from: '1500', year_to: '1000' })).toEqual({ period: null, year_from: null, year_to: null });
     });
     it('引擎已转义的 &lt; &gt; 只转一次；<…> 是双行小注，换成小字 span', () => {
         expect(safeSnippetHtml('春秋&lt;禮&amp;運&gt;<mark>天下</mark>')).toBe('春秋<span class="note">禮&amp;運</span><mark>天下</mark>');
