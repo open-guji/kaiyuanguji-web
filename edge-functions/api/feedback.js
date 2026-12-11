@@ -35,7 +35,7 @@
 // type 白名单：bug｜resource｜suggestion｜contact｜other（contact＝想参与/联系我们，永远不公开）
 // status 白名单：pending｜in_progress｜resolved｜wontfix｜duplicate（duplicate 时应带 duplicateOf）
 
-import { feedbackStoreMode, withFeedbackD1 } from './feedback-store.js';
+import { withFeedbackD1 } from './feedback-store.js';
 import { classifyFeedback, legacyCategory, CATEGORIES, ASSIGNEES, SUBTYPES } from './feedback-classify.js';
 import { SITE_ORIGINS } from './hosts.js';
 
@@ -364,9 +364,12 @@ export function d1Kv(context, legacyName) {
 }
 
 function getKV(context) {
-  // FEEDBACK_STORE=d1 时 fb_／fbimg: 两类键改读写 Worker 的 feedback 表（见 feedback-store.js）；缺省 kv＝原样
+  // fb_／fbimg: 两类键固定读写 Worker 的 feedback 表（见 feedback-store.js），其它键（限速、成员…）走 KV 替身。
+  // 单测里有内存 KV 替身时直接用替身（同 d1Kv 的口径），不走 Worker。
+  const stub = testKvStub(context, 'FEEDBACK_KV');
+  if (stub) return stub;
   const { base, token } = inboxBaseToken(context);
-  return withFeedbackD1(d1Kv(context, 'FEEDBACK_KV'), { mode: feedbackStoreMode(envVar(context, 'FEEDBACK_STORE')), base, token, sha256Hex });
+  return withFeedbackD1(d1Kv(context, 'FEEDBACK_KV'), { base, token, sha256Hex });
 }
 function getJwtSecret(context) {
   if (context && context.env && context.env.AUTH_JWT_SECRET) return context.env.AUTH_JWT_SECRET;
