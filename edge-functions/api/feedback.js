@@ -35,6 +35,7 @@
 // type 白名单：bug｜resource｜suggestion｜contact｜other（contact＝想参与/联系我们，永远不公开）
 // status 白名单：pending｜in_progress｜resolved｜wontfix｜duplicate（duplicate 时应带 duplicateOf）
 
+import { opsMethods, ratePass } from './ops-store.js';
 import { withFeedbackD1 } from './feedback-store.js';
 import { classifyFeedback, legacyCategory, CATEGORIES, ASSIGNEES, SUBTYPES } from './feedback-classify.js';
 import { SITE_ORIGINS } from './hosts.js';
@@ -340,7 +341,9 @@ export function d1Kv(context, legacyName) {
   const stub = testKvStub(context, legacyName);
   if (stub) return stub;
   const live = (row) => row && row.value && typeof row.value.s === 'string' && !(row.value.exp && row.value.exp < Date.now());
+  const { base, token } = inboxBaseToken(context);
   return {
+    ...opsMethods({ base, token }),
     async get(key, type) {
       const row = await readInboxOne(context, 'kv', kvEnc(key));
       if (!live(row)) return null;
@@ -549,16 +552,7 @@ async function checkRateLimit(kv, request, cost = 1) {
   }
   const nowS = Math.floor(Date.now() / 1000);
   try {
-    const key = RATE_LIMIT_PREFIX + (await sha256Hex(ip));
-    const cur = (await kv.get(key, 'json')) || {};
-    let start = Number(cur.start) || 0;
-    let count = Number(cur.count) || 0;
-    if (!start || nowS - start >= RATE_LIMIT_WINDOW_SECONDS) { start = nowS; count = 0; }
-    if (count + cost > RATE_LIMIT_MAX) {
-      return { ok: false, retryAfter: Math.max(1, start + RATE_LIMIT_WINDOW_SECONDS - nowS) };
-    }
-    await kv.put(key, JSON.stringify({ start, count: count + cost }), { expirationTtl: RATE_LIMIT_WINDOW_SECONDS * 2 });
-    return { ok: true };
+    return await ratePass(kv, RATE_LIMIT_PREFIX + (await sha256Hex(ip)), { limit: RATE_LIMIT_MAX, windowS: RATE_LIMIT_WINDOW_SECONDS, cost });
   } catch (e) {
     console.error('反馈限速计数失败（放行）:', e);
     return { ok: true };

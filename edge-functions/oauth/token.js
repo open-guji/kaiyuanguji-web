@@ -30,6 +30,7 @@
 //   printf '%s' "kyg-oauth-id-token:collate" | openssl dgst -sha256 -hmac "$OAUTH_ID_TOKEN_SECRET"
 // 取输出的十六进制部分）。这样 A 客户端手里的密钥伪造不了发给 B 的 id_token；aud 仍照旧填。
 import { d1Kv } from '../api/feedback.js';
+import { claimJti } from '../api/ops-store.js';
 import { OAUTH_ISSUER } from '../api/hosts.js';
 
 function getEnvVar(context, name) {
@@ -211,14 +212,12 @@ export async function onRequestPost(context) {
     return errorResponse(400, 'invalid_grant');
   }
 
-  const jtiKey = `oauth_code_jti:${payload.jti}`;
-  let usedAlready = null;
-  try { usedAlready = await kv.get(jtiKey); } catch { usedAlready = null; }
-  if (usedAlready) {
+  let first = true; // 查不了（Worker 不可达）按未用过放行，同旧口径：code 本身 60 秒过期＋PKCE，重放窗口很小
+  try { first = await claimJti(kv, payload.jti, JTI_TTL_SECONDS); } catch (e) { console.error('oauth token: jti 记录失败（放行）:', e); }
+  if (!first) {
     console.error('oauth token: code 已被使用过（jti 重放）');
     return errorResponse(400, 'invalid_grant');
   }
-  await kv.put(jtiKey, '1', { expirationTtl: JTI_TTL_SECONDS });
 
   const email = payload.sub;
   let member = null;

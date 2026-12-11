@@ -31,6 +31,7 @@ import {
   getCorsHeaders, ALLOWED_ORIGINS, checkAdminAuth, checkMemberCookie, bearerToken, getClientIp, sha256Hex, submitterVoter, writeInboxStrict, readInboxPage,
   optU, optUPair, U_MAX, getLastWriteDiag,
 } from './feedback.js';
+import { ratePass } from './ops-store.js';
 
 export { optU, optUPair, U_MAX };
 
@@ -235,16 +236,7 @@ export async function checkRateLimit(kv, request, { max = RATE_LIMIT_MAX, prefix
   if (!ip) return { ok: true }; // 取不到 IP 不限速（同 feedback.js：不把取不到 IP 的人挤进同一个名额）
   const nowS = Math.floor(Date.now() / 1000);
   try {
-    const key = prefix + (await sha256Hex(ip));
-    const cur = (await kv.get(key, 'json')) || {};
-    let start = Number(cur.start) || 0;
-    let count = Number(cur.count) || 0;
-    if (!start || nowS - start >= RATE_LIMIT_WINDOW_SECONDS) { start = nowS; count = 0; }
-    if (count >= max) {
-      return { ok: false, retryAfter: Math.max(1, start + RATE_LIMIT_WINDOW_SECONDS - nowS) };
-    }
-    await kv.put(key, JSON.stringify({ start, count: count + 1 }), { expirationTtl: RATE_LIMIT_WINDOW_SECONDS * 2 });
-    return { ok: true };
+    return await ratePass(kv, prefix + (await sha256Hex(ip)), { limit: max, windowS: RATE_LIMIT_WINDOW_SECONDS });
   } catch (e) {
     console.error('精校限速计数失败（放行）:', e);
     return { ok: true };
