@@ -44,6 +44,10 @@ describe('POST', () => {
         expect(JSON.stringify(w.body)).not.toContain(KEY);
         expect((await r.json()).reply.id).toBe('dr_0123456789ab');
     });
+    it('匿名回复不带 staff；前端自称 staff 不算', async () => {
+        await fn.onRequestPost(post({ ...add, staff: true }));
+        expect(calls.find((c) => c.url.endsWith('/v1/web/discuss-reply'))!.body!.staff).toBe(false);
+    });
     it('改、删：带 id 与哈希；Worker 回 403／404 时给中文提示', async () => {
         expect((await fn.onRequestPost(post({ op: 'edit', id: 'dr_0123456789ab', text: '改了', editKey: KEY }))).status).toBe(200);
         expect((await fn.onRequestPost(post({ op: 'delete', id: 'dr_0123456789ab', editKey: KEY }))).status).toBe(200);

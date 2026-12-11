@@ -116,7 +116,7 @@ function Discussion({ id, vol, target, th, book, rn = 0 }: { id: string; vol: st
                     {rows === null && <p className="my-1" style={{ color: 'var(--color-ink-3)' }}>读取中…</p>}
                     {(rows ?? []).map((r) => (
                         <p key={r.id} className="my-1" data-testid="discuss-reply">
-                            <b>{r.name}</b>：
+                            <b>{r.name}</b>{r.staff && <span className="ml-1 rounded border px-1 text-[11px]" style={line}>站方</span>}：
                             {editing?.id === r.id ? (
                                 <>
                                     <input value={editing.text} maxLength={REPLY_MAX} onChange={(e) => setEditing({ id: r.id, text: e.target.value })} aria-label="修改回复" className="min-w-[200px] rounded border px-2 py-1" style={line} />
