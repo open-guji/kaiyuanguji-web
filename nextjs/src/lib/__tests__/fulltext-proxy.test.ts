@@ -277,6 +277,29 @@ describe('白名单与校验', () => {
     for (const k of ['sort', 'period', 'year_from', 'year_to']) expect(v.searchParams.has(k)).toBe(false);
   });
 
+  test('书目筛选与标题检索：author／title／target=headings 校验后转发，不带就不传', async () => {
+    const q = uq();
+    expect((await search(q, `&author=${encodeURIComponent(' 朱熹 ')}&title=${encodeURIComponent('論語')}&target=headings`)).status).toBe(200);
+    const u = new URL(upstreamCalls[0].url);
+    expect(u.searchParams.get('author')).toBe('朱熹');
+    expect(u.searchParams.get('title')).toBe('論語');
+    expect(u.searchParams.get('target')).toBe('headings');
+    upstreamCalls.length = 0;
+    expect((await search(uq(), '&author=&target=passages')).status).toBe(200);
+    const v = new URL(upstreamCalls[0].url);
+    for (const k of ['author', 'title', 'target']) expect(v.searchParams.has(k)).toBe(false);
+  });
+
+  test.each([
+    ['target=sections'], [`title=${'字'.repeat(65)}`], [`author=${'字'.repeat(65)}`],
+  ])('书目参数非法 %s → 400 bad_query，不打上游', async (qs) => {
+    upstreamCalls.length = 0;
+    const res = await search(uq(), `&${qs}`);
+    expect(res.status).toBe(400);
+    expect((await body(res)).error).toBe('bad_query');
+    expect(upstreamCalls).toHaveLength(0);
+  });
+
   test.each([
     ['sort=rank'], ['period=tang'], ['year_from=abc'], ['year_to=9999'], ['year_from=1500&year_to=1000'],
   ])('筛选参数非法 %s → 400 bad_query，不打上游', async (qs) => {

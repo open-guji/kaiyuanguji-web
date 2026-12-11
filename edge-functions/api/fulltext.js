@@ -20,6 +20,7 @@
 //         group     book|none        limit 1..50        per_book 1..20
 //         books     书 id 逗号分隔，最多 20 个（「本书内搜索」用）      cursor  上游给的不透明游标，原样传
 //         sort default|order   period 12 个时代键逗号分隔   year_from／year_to 整数 −3000…2100（引擎 0.5.0 起，规范 §4.1／§4.6）
+//         author／title 书目筛选（≤64 字，引擎 0.8.0 起，§4.8）   target passages|headings（引擎 0.9.0 起，§4.9）
 //       不合法 → 400 { error: 'bad_query', message }。
 //   GET /api/fulltext?op=fetch&id=<段落 id>&context=0..3
 //       → 上游 /v1/fetch（规范 4.3），看上下文用。
@@ -255,6 +256,17 @@ function parseSearchParams(sp) {
   if (from !== null && to !== null && from > to) throw new BadQuery('year_from 不能大于 year_to');
   if (from !== null) p.set('year_from', String(from));
   if (to !== null) p.set('year_to', String(to));
+  // 引擎 0.8.0／0.9.0 起：author／title 按书筛（题名、作者含这串字，≤64 字，规范 §4.8）；target=headings 只搜标题段（§4.9）。
+  // 空值不传；响应里的 catalog／books／hit.path／section 原样透传
+  for (const k of ['author', 'title']) {
+    const v = (sp.get(k) || '').trim();
+    if (!v) continue;
+    if (Array.from(v).length > 64) throw new BadQuery(`${k} 最多 64 字`);
+    p.set(k, v);
+  }
+  const target = sp.get('target') || '';
+  if (target && target !== 'passages' && target !== 'headings') throw new BadQuery('target 取值只能是 passages 或 headings');
+  if (target === 'headings') p.set('target', 'headings');
   return p.toString();
 }
 
