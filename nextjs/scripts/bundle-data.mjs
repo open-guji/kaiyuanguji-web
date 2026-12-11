@@ -36,6 +36,7 @@ import { execSync } from 'child_process';
 import { bundleCatalog } from './build-catalog-index.mjs';
 import { bundleRead } from './build-read-index.mjs';
 import { bundleMetaHome } from './build-meta-home.mjs';
+import { bundleSiteStats } from './build-site-stats.mjs';
 import { assertDerivedDir, derivedDir, derivedPath, indexDirFor, readEntryDoc, reportEntryReads, taxonomyFileFor } from './lib/derived.mjs';
 import { filterTextsShard, isExtraPath, isInternal, isSideFile, isTextKey, newStructureReadable, publicManifest, publicVersions, readManifest } from './lib/text-layout.mjs';
 import { collectReadTexts } from './lib/read-texts.mjs';
@@ -725,6 +726,8 @@ bundleMetaHome({ index: loadShardedIndex(), rootDirFor, textDirFor: () => TEXT_D
 bundleL2();
 bundleTextsIndex(loadShardedIndex());
 bundleExtraFiles();
+// 全站统计 site-stats.json（见 build-site-stats.mjs）：要用上面的 catalog/tree.json、meta-home/sections.json、stats.json
+bundleSiteStats({ index: loadShardedIndex(), dataDir: OUT_DIR });
 bundleVersion();
 
 // derived 命中数闸（B5-3.2）：默认严格——没设产物目录、回退源档、缺条目都失败；ALLOW_SOURCE_FALLBACK=1（本地）只警告

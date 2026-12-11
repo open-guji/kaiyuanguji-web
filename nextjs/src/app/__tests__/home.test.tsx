@@ -142,18 +142,30 @@ describe('首页（N1）', () => {
         expect(screen.getByRole('search')).toBeInTheDocument();
     });
 
+    // 首页先读 site-stats.json；没有（旧数据）再退回 stats.json。按路径回答，别的路径给 null
+    const serve = (files: Record<string, unknown>) =>
+        (getCurrentJsonServer as jest.Mock).mockImplementation(async (p: string) => files[p] ?? null);
+
     it('进度数字：stats.json 有的项显示折算值，没有的项不显示', async () => {
-        (getCurrentJsonServer as jest.Mock).mockResolvedValueOnce({ work: 911812, work_by_subtype: { book: 259023, poem: 424860 }, book: 428776, entity: 177362 });
+        serve({ 'stats.json': { work: 911812, work_by_subtype: { book: 259023, poem: 424860 }, book: 428776, entity: 177362 } });
         render(await HomePage());
         const stats = Array.from(document.querySelectorAll('.home-feature-stats')).map((e) => e.textContent);
         expect(stats).toEqual(['25.9 万 部作品42.9 万 个版本17.7 万 个实体', '7 个版本554 万 字']);
     });
 
+    it('进度数字：读到 site-stats.json 就以它为准（作品只数书）', async () => {
+        serve({ 'site-stats.json': { works: { books: 120000, pieces: 1, total: 120001 }, editions: 50000, entities: 30000, text: { books: 9, chars: 1234567 } } });
+        render(await HomePage());
+        const stats = Array.from(document.querySelectorAll('.home-feature-stats')).map((e) => e.textContent);
+        expect(stats).toEqual(['12 万 部作品5 万 个版本3 万 个实体', '9 个版本123 万 字']);
+    });
+
     it('收录数：读 stats.json 的 work+book 向下取整到万；读不到回退 85 万', async () => {
-        (getCurrentJsonServer as jest.Mock).mockResolvedValueOnce({ work: 520000, book: 438000 });
+        serve({ 'stats.json': { work: 520000, book: 438000 } });
         const { unmount } = render(await HomePage());
         expect(screen.getByText('已收录 95 万+ 条古籍索引')).toBeInTheDocument();
         unmount();
+        serve({});
         render(await HomePage());
         expect(screen.getByText('已收录 85 万+ 条古籍索引')).toBeInTheDocument();
     });

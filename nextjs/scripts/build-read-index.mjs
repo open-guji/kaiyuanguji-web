@@ -255,7 +255,7 @@ export function summarizeBu(tree) {
         if (n.id === UNCLASSIFIED_ID) { unclassified = n.count; continue; }
         const kids = [...(n.children ?? [])].sort((a, b) => b.count - a.count || collator.compare(a.label, b.label));
         bu.push({
-            id: n.id, label: n.label, count: n.count, children_total: kids.length,
+            id: n.id, label: n.label, count: n.count, books: n.books ?? n.count, children_total: kids.length,
             top: kids.slice(0, BU_TOP_CHILDREN).map((k) => ({ id: k.id, label: k.label, count: k.count })),
         });
     }

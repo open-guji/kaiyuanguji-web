@@ -6,7 +6,8 @@ import HomeOpen from '@/components/home/HomeOpen';
 import T from '@/i18n/T';
 import type { SiteMessageKey } from '@/i18n/translate';
 import type { HomeStatField } from '@/components/home/features';
-import { getCurrentJsonServer } from '@/lib/server/item-data';
+import { getSiteStatsServer } from '@/lib/site-stats/server';
+import type { SiteStats } from '@/lib/site-stats/types';
 
 // 2026-09-29 设计稿 v3（overview#286）：眉题前加短横；检索框改成一体的方框（图标＋输入＋按钮）；
 // 「我们在做的事」已上线的做成抬起的卡片并带入口，规划中的用虚线框；「文本开放／代码开源」标题前加许可徽标，
@@ -28,33 +29,28 @@ const HOME_EXAMPLES: { labelKey: SiteMessageKey; href: string }[] = [
 
 // 「文本开放、代码开源」两栏在 components/home/HomeOpen（属性文字要跟繁简偏好，做成了客户端组件）。
 
-// 首页「已收录 N 万+ 条古籍索引」：构建时读数据根下的 stats.json（A11 的 build_derived 产出，契约 7：
-// {work, book, collection, entity, …}，存活记录数），口径 work+book，向下取整到万。读不到（数据还没发布、网络错）
-// 回退到下面的默认值 85（A11 11-15 搜索库计数 works+books=851,652）。
+// 首页「已收录 N 万+ 条古籍索引」：读全站统计（lib/site-stats），口径 作品总数（含单篇）＋版本数，向下取整到万。
+// 读不到（数据还没发布、网络错）回退到下面的默认值 85（A11 11-15 搜索库计数 works+books=851,652）。
+// 进度数字里的「作品」只数书（不含文、诗词等单篇）。
 const HOME_COUNT_FALLBACK_WAN = 85;
 
-type HomeStatsJson = Partial<Record<HomeStatField, number>> & { work_by_subtype?: { book?: number } };
-
-// 「文本化」只数 is_original 的自做书（只有几部），stats.json 里没有这口径，用 ops/home_text_stats.py 生成的快照
-import textStats from '@/data/home-text-stats.json';
-
-async function homeStats(): Promise<HomeStatsJson> {
-  try {
-    const s = (await getCurrentJsonServer<HomeStatsJson>('stats.json')) ?? {};
-    return { ...s, ...textStats };
-  } catch {
-    return { ...textStats };
-  }
+function homeFeatureStats(s: SiteStats | null): Partial<Record<HomeStatField, number>> {
+  return {
+    work: s?.works.books,
+    book: s?.editions,
+    entity: s?.entities,
+    text_book: s?.text?.books,
+    text_char: s?.text?.chars,
+  };
 }
 
-function homeCountWan(s: HomeStatsJson): number {
-  const n = (s.work ?? 0) + (s.book ?? 0);
-  const wan = Math.floor(n / 10000);
+function homeCountWan(s: SiteStats | null): number {
+  const wan = Math.floor(((s?.works.total ?? 0) + (s?.editions ?? 0)) / 10000);
   return Number.isFinite(wan) && wan > 0 ? wan : HOME_COUNT_FALLBACK_WAN;
 }
 
 export default async function HomePage() {
-  const stats = await homeStats();
+  const stats = await getSiteStatsServer();
   const countWan = homeCountWan(stats);
   return (
     <LayoutWrapper navOnHero>
@@ -90,7 +86,7 @@ export default async function HomePage() {
           <h2 id="home-features-title"><T k="home.featuresTitle" /></h2>
           <span className="home-meta"><T k="home.featuresMeta" /></span>
         </div>
-        <HomeFeatures stats={{ ...stats, work: stats.work_by_subtype?.book }} />
+        <HomeFeatures stats={homeFeatureStats(stats)} />
       </section>
 
       <HomeOpen />
