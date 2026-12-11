@@ -12,7 +12,8 @@ export interface Pick2Row {
     /** 整页书影地址（同校对页的页图，可带 #bimwarp=）与格框 [x,y,w,h]（页图坐标，按 canvasWidth 宽计） */
     page_img: string; box: [number, number, number, number]; canvasWidth: number;
 }
-export type Pick2Choice = 'ref' | 'machine' | 'other' | 'split' | 'unclear';
+/** 票的 choice 与 GM4 `guji pick2 votes` 一致：ref＝参校字；char＝机器字（带 char＝机器字本身）；other＝都不是并写字；split／unclear 只记票 */
+export type Pick2Choice = 'ref' | 'char' | 'other' | 'split' | 'unclear';
 
 export function parsePick2Rows(raw: unknown): Pick2Row[] | null {
     if (!Array.isArray(raw)) return null;
@@ -76,7 +77,7 @@ function Card({ book, row, order, onDone }: { book: string; row: Pick2Row; order
         setState('busy');
         const err = await submitReview({
             kind: 'pick2', book, vol: row.vol, a: row.a, u: row.u, choice: choice as unknown as ReviewChoice,
-            ref_c: row.ref_c, ch_c: row.ch_c, order, pick2: true, ...(ch ? { char: ch } : {}),
+            ref_c: row.ref_c, ch_c: row.ch_c, order, pick2: true, ...(choice === 'char' ? { char: row.ch_c } : ch ? { char: ch } : {}),
         } as unknown as Parameters<typeof submitReview>[0], getAid());
         if (err) setState(err); else onDone();
     }, [book, row, order, onDone]);
@@ -89,15 +90,15 @@ function Card({ book, row, order, onDone }: { book: string; row: Pick2Row; order
         </button>
     );
     const machBtn = (
-        <button key="mach" type="button" disabled={busy} onClick={() => send('machine')} style={btn} data-testid="pick-machine">
+        <button key="mach" type="button" disabled={busy} onClick={() => send('char')} style={btn} data-testid="pick-machine">
             {row.ch_c}<div style={{ fontSize: 11, color: '#78716c' }}>机器字 {cp(row.ch_c)}</div>
         </button>
     );
     useEffect(() => {
         const h = (e: KeyboardEvent) => {
             if (busy || (e.target instanceof HTMLInputElement)) return;
-            if (e.key === '1') send(order === 'ref_left' ? 'ref' : 'machine');
-            else if (e.key === '2') send(order === 'ref_left' ? 'machine' : 'ref');
+            if (e.key === '1') send(order === 'ref_left' ? 'ref' : 'char');
+            else if (e.key === '2') send(order === 'ref_left' ? 'char' : 'ref');
             else if (e.key === '3') setOther(true);
             else if (e.key === '4') send('split');
             else if (e.key === '5') send('unclear');
