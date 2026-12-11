@@ -87,14 +87,19 @@ test.describe('图文对读', () => {
         await expect(warpPage(page)).toHaveAttribute('data-warp-page', String(before));
     });
 
-    test('滚轮缩放后：拖动不选字，点字框仍能定位正文；双击复位', async ({ page }) => {
+    test('Ctrl＋滚轮缩放后：拖动不选字，点字框仍能定位正文；双击复位', async ({ page }) => {
         await openDuidu(page);
         const box = page.locator('.bim-zp');
         await expect(box).toHaveAttribute('data-zoom', '1.00');
         const b = (await box.boundingBox())!;
         const cx = b.x + b.width / 2, cy = b.y + b.height / 2;
         await page.mouse.move(cx, cy);
+        // 不带 Ctrl 的滚轮不缩放（只管换页／滚动）；Ctrl＋滚轮才缩放
         await page.mouse.wheel(0, -600);
+        await expect(box).toHaveAttribute('data-zoom', '1.00');
+        await page.keyboard.down('Control');
+        await page.mouse.wheel(0, -600);
+        await page.keyboard.up('Control');
         await expect.poll(async () => Number(await box.getAttribute('data-zoom'))).toBeGreaterThan(1.5);
         // 拖动：平移，不触发选字
         await page.mouse.down();
