@@ -1,0 +1,37 @@
+name: KV ops purge (manual)
+
+# 清掉 web_inbox（kind=kv）里已迁走的 err_*／ratelimit:*／oauth_code_jti:* 旧行（拆分第 3 步收尾，Sheldon 12-11 同意；已先做私有备份）。
+# err_ 行只删已在 app_log 里的（ops/kv-ops-purge.mjs）；默认 dry_run，只打印计数。
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: '只读，不删（取消勾选才真删）'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kv-ops-purge
+  cancel-in-progress: false
+
+jobs:
+  run:
+    name: kv-ops-purge${{ inputs.dry_run && '（dry_run）' || '（真删）' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run
+        env:
+          WEB_INBOX_TOKEN: ${{ secrets.FEEDBACK_ADMIN_TOKEN }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [ -z "$WEB_INBOX_TOKEN" ]; then echo "❌ 仓库没配 secrets.FEEDBACK_ADMIN_TOKEN"; exit 1; fi
+          if [ "$DRY_RUN" = "true" ]; then node ops/kv-ops-purge.mjs; else node ops/kv-ops-purge.mjs --apply; fi
