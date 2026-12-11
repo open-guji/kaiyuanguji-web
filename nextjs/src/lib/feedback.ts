@@ -9,6 +9,7 @@
  */
 import { parseItemId, type ItemType } from './item-id';
 import { isU } from './cell-u';
+import { rememberEditKey } from './feedback-owner';
 import { getSiteT, type SiteMessageKey, type SiteT } from '@/i18n/translate';
 
 /** 不传 t 时用简体（与服务端首帧、单测一致）；组件里传 useSiteT() 的结果，跟随繁简偏好 */
@@ -170,8 +171,10 @@ export async function submitFeedback(body: FeedbackBody, fetchImpl: typeof fetch
         throw new Error(err?.error || t('feedback.submitFailed'));
     }
     // 后端回 { success, id }；取不到 id 不算失败（「我的反馈」高亮只是锦上添花）
-    const ok = await res.json().catch(() => null) as { id?: unknown } | null;
-    return typeof ok?.id === 'string' && ok.id.startsWith('fb_') ? ok.id : undefined;
+    const ok = await res.json().catch(() => null) as { id?: unknown; editKey?: unknown } | null;
+    const id = typeof ok?.id === 'string' && ok.id.startsWith('fb_') ? ok.id : undefined;
+    rememberEditKey(id, ok?.editKey); // 凭它读者之后能改／删／追加评论自己的反馈（lib/feedback-owner.ts）
+    return id;
 }
 
 /** 「我的反馈」：只在本机 localStorage 记自己提交过的反馈 id（不登录、不记联系方式）。存取失败一律静默。 */

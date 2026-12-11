@@ -7,6 +7,7 @@ import { useFeedback } from '@/components/feedback/FeedbackProvider';
 import { useSource } from '@/components/common/SourceContext';
 import { getTransport } from '@/lib/transport';
 import type { DataSource } from '@/lib/constants';
+import FeedbackExtras, { type OwnerFields } from './FeedbackOwnerActions';
 import { FEEDBACK_API, FEEDBACK_TYPES, normalizeResourceId, readMine, type FeedbackKind } from '@/lib/feedback';
 import { useSiteT } from '@/i18n/use-site-t';
 import type { SiteMessageKey } from '@/i18n/translate';
@@ -37,6 +38,7 @@ const BLOCK_LABEL_KEY: Record<string, SiteMessageKey> = {
 
 /** 公开读新增字段（后端只透出 category／assignee／claimedAt，不含 routedIssue） */
 type PublicTriage = { assignee?: string; claimedAt?: string };
+
 
 /** 「已处理」一类：已结的状态。待处理、处理中都算还没处理完，默认列出（用户 10-01 反馈，overview#337 C1） */
 const DONE_STATUSES = new Set(['resolved', 'wontfix', 'duplicate']);
@@ -186,6 +188,7 @@ export default function FeedbackPageContent({ board }: { board?: string } = {}) 
                                     {mine.has(item.id) && <> · <span className="og-fb-mine">{t('feedback.page.mine')}</span></>}
                                     {rid && <> · <RelatedLink id={rid} /></>}
                                     {formatDate(item.createdAt) && <> · {formatDate(item.createdAt)}</>}
+                                    {(item as typeof item & OwnerFields).editedAt && <> · {t('feedback.page.edited')}</>}
                                     {' · '}
                                     <span className={item.status === 'resolved' ? 'og-fb-meta-ok' : undefined}>
                                         {STATUS_LABEL_KEY[item.status] ? t(STATUS_LABEL_KEY[item.status]) : item.status}
@@ -201,6 +204,7 @@ export default function FeedbackPageContent({ board }: { board?: string } = {}) 
                                 })()}
                                 <p className="og-fb-body">{item.content}</p>
                                 {item.reply && <p className="og-fb-reply">{t('feedback.page.reply', { reply: item.reply })}</p>}
+                                <FeedbackExtras item={item as typeof item & OwnerFields} onChanged={() => { reloadMine(); void load(true); }} />
                             </li>
                         );
                     })}

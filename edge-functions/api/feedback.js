@@ -588,6 +588,17 @@ function parseImages(raw) {
 
 // --- KV 模式 ---
 
+/** 读者改／删／评论自己那条反馈的凭据（随机 24 位 base36，只在提交响应里给一次） */
+function newEditKey() {
+  const b = new Uint8Array(24);
+  crypto.getRandomValues(b);
+  return Array.from(b, (x) => (x % 36).toString(36)).join('');
+}
+/** editKey → 库里存的哈希（sha256 前 32 位十六进制） */
+export async function hashEditKey(key) {
+  return (await sha256Hex(String(key))).slice(0, 32);
+}
+
 async function kvPost(kv, type, content, pageUrl, resourceId, contact, test, subtype, images = [], at = undefined, memberId = '') {
   const id = generateId();
   const record = {
@@ -607,6 +618,10 @@ async function kvPost(kv, type, content, pageUrl, resourceId, contact, test, sub
   if (at?.u) record.u = at.u;
   if (contact) record.contact = contact;
   if (memberId) record.member = memberId;
+  // 读者自己改／删／追加评论的凭据：editKey 只在提交响应里给一次（前端记在本机），库里只存它的哈希；
+  // 登录会员另可凭会员号（record.member）操作，见 feedback-owner.js
+  const editKey = newEditKey();
+  record.ownerHash = await hashEditKey(editKey);
   if (test) record.test = true;
   // contact 类型（想参与/联系我们）永远不公开：与 isPubliclyVisible 的 type 判断互为
   // 双保险，这里顺手把 visibility 也标成 hidden，admin 列表上看得出「已隐藏」
@@ -620,7 +635,7 @@ async function kvPost(kv, type, content, pageUrl, resourceId, contact, test, sub
   }
   await kv.put(id, JSON.stringify(record));
   invalidateListCache();
-  return { id };
+  return { id, editKey };
 }
 
 /**
@@ -666,7 +681,11 @@ function desensitizeText(text) {
  */
 function toPublic(rec) {
   // routedIssue 是内部转办的 issue 号、resolvedRef 是内部处理凭据（commit／issue），都不公开
-  const { contact, updatedBy, routedIssue, resolvedRef, images, member, ...rest } = rec; // eslint-disable-line no-unused-vars
+  const { contact, updatedBy, routedIssue, resolvedRef, images, member, ownerHash, revisions, comments, ...rest } = rec; // eslint-disable-line no-unused-vars
+  // 读者追加的评论公开（同样脱敏）；ownerHash 是读者凭据的哈希、revisions 是改前的旧稿（只给站方看）
+  if (Array.isArray(comments) && comments.length) {
+    rest.comments = comments.map((c) => ({ id: c.id, at: c.at, text: desensitizeText(c.text) }));
+  }
   // 旧记录没有 subtype：读时按 unspecified，不回写
   if (!rest.subtype) rest.subtype = 'unspecified';
   // 旧记录没有 category：读时按 type 推，不回写
@@ -1308,5 +1327,5 @@ export function onRequestOptions(context) {
 export { desensitizeText };
 
 // 供 /api/cellreview（GUJI-551）沿用同一套 CORS、管理鉴权、KV 绑定、取 IP，不在那边再抄一份
-export { ALLOWED_ORIGINS, getCorsHeaders, checkAdminAuth, checkMemberCookie, bearerToken, getKV, getClientIp, sha256Hex };
+export { ALLOWED_ORIGINS, getCorsHeaders, checkAdminAuth, checkMemberCookie, bearerToken, getKV, getClientIp, sha256Hex, constantTimeEqual, invalidateListCache, IMAGE_PREFIX, MAX_IMAGES };
 export { newMemberCode, normalizeMemberCode, formatMemberCode, ensureMemberId, memberFromRequest, submitterVoter };
