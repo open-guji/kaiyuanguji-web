@@ -136,7 +136,7 @@ function envVar(context, name) {
   try { return (typeof globalThis[name] !== 'undefined' && globalThis[name]) ? String(globalThis[name]) : ''; } catch { return ''; }
 }
 
-function inboxBaseToken(context) {
+export function inboxBaseToken(context) {
   return {
     base: (envVar(context, 'WEB_INBOX_URL') || 'https://data.open-guji.com').replace(/\/+$/, ''),
     token: envVar(context, 'WEB_INBOX_TOKEN') || envVar(context, 'FEEDBACK_ADMIN_TOKEN'),
