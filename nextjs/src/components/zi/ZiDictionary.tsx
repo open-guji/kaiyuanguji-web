@@ -12,6 +12,7 @@ import {
     DEFAULT_OPTIONS, GROUPS, hasConfirmedVariant, hasRelations, isOwnSource, isWeakSource,
     partners, roleText, sourceLabel, type Group, type Options, type Partner,
 } from '@/lib/zi/relations';
+import { GLYPH_REGIONS, REGION_FONT_FAMILY, regionFontCovers } from '@/lib/zi/region';
 
 const DEFAULT_CHAR = '歷';
 
@@ -276,6 +277,7 @@ function CharView({ ch, rec, index, opt, showRelated, onGo, children }: {
                 <p className="pt-6 text-secondary">库里没有这个字的记录{blockOf(cp) ? '' : '（不在汉字各区）'}。</p>
             ) : (
                 <>
+                    <RegionGlyphs ch={ch} rec={rec} simp={groups.find((x) => x.g.key === 'simp')?.ps ?? []} onGo={onGo} />
                     {groups.map(({ g, ps }) => {
                         if (g.key === 'rel' && !showRelated) return null;
                         if (!ps.length && (g.key === 'dist' || g.key === 'borrow' || g.key === 'rel')) return null;
@@ -345,16 +347,75 @@ function FormsSection({ forms }: { forms: [string, string, string][] }) {
     );
 }
 
+/**
+ * 地区字形：本字与它的繁简对应字，各按大陆、香港、台湾、日本、韩国的写法并排（思源宋体按 lang 选字形）。
+ * 本字那一行：该地区没有 IRG 源编号的格子淡显（该地原本不收这个码位，字形只是字体的推断）。
+ */
+function RegionGlyphs({ ch, rec, simp, onGo }: { ch: string; rec: ZiRecord; simp: Partner[]; onGo: (c: string) => void }) {
+    const rows = [{ ch, role: '本字', own: true }, ...simp.slice(0, 4).map((p) => ({ ch: p.ch, role: roleText(p, 'simp') || '繁简', own: false }))];
+    return (
+        <Section title="地区字形" desc="同一码位各地的规范写法，用思源宋体按地区显示；淡色＝该地没有这个字的源编号">
+            <div className="overflow-x-auto">
+                <table className="w-full max-w-[560px] table-fixed text-center">
+                    <thead>
+                        <tr className="text-[13px] text-secondary">
+                            <th className="w-16 pb-1 text-left font-normal" />
+                            {GLYPH_REGIONS.map((r) => <th key={r.irg} className="pb-1 font-normal">{r.name}</th>)}
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {rows.map((row) => {
+                            const covered = regionFontCovers(row.ch);
+                            return (
+                                <tr key={row.ch} className="border-t border-border">
+                                    <th className="py-1 text-left text-xs font-normal text-secondary">
+                                        {row.own ? row.role : (
+                                            <button type="button" onClick={() => onGo(row.ch)} className="hover:text-vermilion">
+                                                <span className="font-serif text-lg text-ink">{row.ch}</span> {row.role}
+                                            </button>
+                                        )}
+                                    </th>
+                                    {covered ? GLYPH_REGIONS.map((r) => {
+                                        const dim = row.own && !rec.src?.[r.irg]?.length;
+                                        return (
+                                            <td
+                                                key={r.irg}
+                                                lang={r.lang}
+                                                title={`${row.ch} U+${hex(row.ch)} · ${r.name}${dim ? '（该地无源编号）' : ''}`}
+                                                className={`py-1 text-[40px] leading-tight ${dim ? 'opacity-30' : ''}`}
+                                                style={{ fontFamily: REGION_FONT_FAMILY }}
+                                            >{row.ch}</td>
+                                        );
+                                    }) : (
+                                        <td colSpan={GLYPH_REGIONS.length} className="py-3 text-sm text-secondary">
+                                            缺字：思源宋体未收 U+{hex(row.ch)}，无从对照各地字形
+                                        </td>
+                                    )}
+                                </tr>
+                            );
+                        })}
+                    </tbody>
+                </table>
+            </div>
+        </Section>
+    );
+}
+
 function IrgTable({ ch, src }: { ch: string; src?: Record<string, string[]> }) {
     const rows = REGIONS.filter(([k]) => src?.[k]?.length);
     if (!rows.length) return <p className="text-sm text-secondary">无</p>;
+    const regionFont = regionFontCovers(ch);
     return (
         <table className="w-full text-sm">
             <thead><tr className="border-b border-border text-left text-[13px] text-secondary"><th className="w-14 py-1.5 font-normal">字形</th><th className="font-normal">地区</th><th className="font-normal">源编号</th></tr></thead>
             <tbody>
                 {rows.map(([k, name, lang]) => (
                     <tr key={k} className="border-b border-border">
-                        <td lang={lang} className="py-1 font-serif text-[28px] leading-none">{ch}</td>
+                        <td
+                            lang={lang}
+                            className="py-1 font-serif text-[28px] leading-none"
+                            style={regionFont && GLYPH_REGIONS.some((r) => r.irg === k) ? { fontFamily: REGION_FONT_FAMILY } : undefined}
+                        >{ch}</td>
                         <td>{name}</td>
                         <td className="font-mono tabular-nums">{src![k].join(' · ')}</td>
                     </tr>

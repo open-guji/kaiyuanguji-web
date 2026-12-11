@@ -9,3 +9,11 @@
       （scripts/zi-fonts.mjs 生成），带 unicode-range，页面出现某块的字才下载那一块；
     · 章子集：阅读页每章用到的生僻字另裁一份（scripts/chapter-fonts.py），正文的字从这里取。
   - 2026-10 前用的花园明朝（Hanazono Mincho，经 jsDelivr／unpkg 上的 npm 包 hanamin@0.0.5）已撤下（GUJI-721）。
+
+二、思源宋体可变字体（Source Han Serif VF）——字典页「地区字形」
+  - 版权：© 2017–2024 Adobe（http://www.adobe.com/），保留字体名「Source」；上游 https://github.com/adobe-fonts/source-han-serif 。
+  - 授权：SIL Open Font License 1.1（https://openfontlicense.org/ ），可自由使用、再发布；不得单独出售字体。
+  - 来源：npm 包 source-han-vf 0.1.1（Yuanhao Chen 按 unicode-range 切好的 woff2，OFL-1.1；sha512 见 scripts/lib/zi-region-fonts.mjs）。
+  - 提供方式：只取其中汉字块（基本区、扩 A–F、兼容区，241 块），原样托管在本站数据域名 font/source-han-serif-vf-0.1.1/，
+    不经第三方 CDN；CSS 见 nextjs/src/app/zi/region-fonts.css（scripts/zi-region-fonts.mjs 生成），只在 /zi 页加载，
+    字族名 KygRegion，按元素 lang 出各地写法。

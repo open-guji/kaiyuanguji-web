@@ -1,6 +1,8 @@
 import type { Metadata } from 'next';
 import LayoutWrapper from '@/components/layout/LayoutWrapper';
 import ZiDictionary from '@/components/zi/ZiDictionary';
+// 地区字形用的思源宋体分片（字族 KygRegion，只在本页）；由 scripts/zi-region-fonts.mjs gen 生成
+import './region-fonts.css';
 
 export const metadata: Metadata = {
     title: '汉字字典',
