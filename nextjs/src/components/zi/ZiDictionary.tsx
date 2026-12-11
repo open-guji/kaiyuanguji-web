@@ -117,7 +117,7 @@ export default function ZiDictionary() {
                 </div>
             </nav>
 
-            <main id="zi-main" className="min-h-[70vh] px-4 py-6 tablet:px-8">
+            <div id="zi-main" className="min-h-[70vh] px-4 py-6 tablet:px-8">
                 <div className="mb-5 desktop:hidden"><SearchBox onSearch={search} compact /></div>
                 {codeHits && <CodeHits hits={codeHits} onGo={go} onClose={() => setCodeHits(null)} />}
                 {error ? (
@@ -138,7 +138,7 @@ export default function ZiDictionary() {
                         </div>
                     </CharView>
                 )}
-            </main>
+            </div>
 
             <aside aria-label="本片字表" className="border-t border-border bg-paper/60 tablet:border-l tablet:border-t-0">
                 <div className="tablet:sticky tablet:top-16 tablet:max-h-[calc(100vh-4rem)] tablet:overflow-y-auto">
