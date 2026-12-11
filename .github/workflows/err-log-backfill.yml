@@ -1,0 +1,35 @@
+name: Error log backfill (manual)
+
+# 把 web_inbox kv 里未过期的 err_* 错误记录搬进 Worker app_log（拆分第 3 步）。默认 dry_run，只打印计数；取消勾选才真写（幂等）。
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: '只读，不写（取消勾选才真写）'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: err-log-backfill
+  cancel-in-progress: false
+
+jobs:
+  run:
+    name: err-log-backfill${{ inputs.dry_run && '（dry_run）' || '（真跑）' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run
+        env:
+          WEB_INBOX_TOKEN: ${{ secrets.FEEDBACK_ADMIN_TOKEN }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [ -z "$WEB_INBOX_TOKEN" ]; then echo "❌ 仓库没配 secrets.FEEDBACK_ADMIN_TOKEN"; exit 1; fi
+          if [ "$DRY_RUN" = "true" ]; then node ops/err-log-backfill.mjs; else node ops/err-log-backfill.mjs --apply; fi

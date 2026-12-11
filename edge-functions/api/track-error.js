@@ -6,7 +6,8 @@
 //   - 环境变量  ERROR_VIEW_TOKEN  —— 读侧与管理侧鉴权（错误日志含 stack/IP，不公开）
 //     **没配这个变量，读接口与 update 一律拒绝（503）**，见下面 checkViewAuth 的注释。
 //     只有 POST 上报是公开的——那是前端必须能匿名调的。
-import { d1Kv, sha256Hex } from './feedback.js';
+import { d1Kv, sha256Hex, inboxBaseToken } from './feedback.js';
+import { withErrLogD1 } from './err-log-store.js';
 import { SITE_ORIGINS } from './hosts.js';
 
 const ALLOWED_ORIGINS = [
@@ -75,7 +76,11 @@ function getCorsHeaders(request) {
 // 全局标识符——两条路都试，谁读到用谁。2026-09-22 实测：KV 绑定走全局变量能读到，
 // 但环境变量（ERROR_VIEW_TOKEN／FEEDBACK_ADMIN_TOKEN）走全局变量读不到，需要 context.env。
 function getKV(context) {
-  return d1Kv(context, 'ERROR_KV');
+  // err_ 键固定读写 Worker 的 app_log 表（见 err-log-store.js）；单测里有内存 KV 替身时直接用替身
+  const kv = d1Kv(context, 'ERROR_KV');
+  if (typeof kv.rate !== 'function') return kv;
+  const { base, token } = inboxBaseToken(context);
+  return withErrLogD1(kv, { base, token, salt: token, sha256Hex });
 }
 
 function getViewToken(context) {
@@ -359,6 +364,11 @@ export async function onRequestGet(context) {
     const cursor = url.searchParams.get('cursor') || '';
     const kindFilter = url.searchParams.get('kind') || '';
 
+    if (typeof kv.errRecords === 'function') {
+      const r = await kv.errRecords({ limit, cursor, kind: kindFilter });
+      return new Response(JSON.stringify({ success: true, items: r.items, cursor: r.cursor, hasMore: r.hasMore }), { status: 200, headers });
+    }
+
     const listOpts = { prefix: 'err_', limit };
     if (cursor) listOpts.cursor = cursor;
     const listResult = await kv.list(listOpts);
@@ -416,6 +426,22 @@ async function summaryResponse(context, url, headers) {
   const n = parseInt(String(url.searchParams.get('window') || '1').replace(/h$/i, ''), 10);
   const windowHours = Number.isFinite(n) && n >= 1 && n <= 24 ? n : 1;
   const now = Date.now();
+
+  // 日志表在 Worker：条数与前 5 种错误由数据库直接算，不再列键、取值
+  if (typeof kv.errSummary === 'function') {
+    const [win, day] = await Promise.all([kv.errSummary({ sinceMs: now - windowHours * 3600000 }), kv.errSummary({ sinceMs: now - 24 * 3600000 })]);
+    return new Response(JSON.stringify({
+      success: true,
+      windowHours,
+      count: win.total,
+      count24h: day.total,
+      avgPerHour24h: Math.round((day.total / 24) * 100) / 100,
+      sampled: win.total,
+      partial: false,
+      top: win.top.map((t) => ({ kind: t.kind, message: redact(clip(t.message, 120)), count: t.n })),
+      now: new Date(now).toISOString(),
+    }), { status: 200, headers: { ...headers, 'Cache-Control': 'no-store' } });
+  }
 
   // GUJI-198：key 是 err_<13 位毫秒>_…，不能再 list 全部 err_ 键（30 天 TTL 内错误一多，
   // 要串行翻几十上百页，正式站实测超过监控的 20 秒）。汇总只看最近 24 小时，
