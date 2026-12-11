@@ -1,0 +1,80 @@
+/**
+ * zi-publish.mjs — 把 hanzi 库导出的字典分片（`python -m guji_hanzi site <目录>` 的产物，已解包到 SRC）传到 COS [前缀/]zi/。
+ * 设计见 open-guji/hanzi `doc/字典网站-数据存放-2026-12-11.md`：
+ *   - 除 pointer.json 外文件名都带内容指纹：COS 上已有的跳过不传，新传的给 1 年 immutable；
+ *   - 先传分片与索引，**最后**写 pointer.json（60 秒缓存），读者不会读到半截的版本；回滚＝把旧版的 pointer.json 再发一次。
+ * 环境：COS_SECRET_ID／COS_SECRET_KEY／COS_BUCKET、COS_REGION（默认 ap-shanghai）、COS_PATH_PREFIX（staging 演练）、
+ *       DRY_RUN=1 只核对不传、SRC（解包目录）、PURGE_URLS_OUT（写 pointer.json 的数据域名地址，给 purge-urls.py）。不打印任何密钥。
+ */
+import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { join, relative, resolve, sep } from 'node:path';
+import { DATA_ORIGIN } from '../../config/hosts.mjs';
+
+const FORMAT = 1; // 同 src/lib/zi/data.ts 的 ZI_FORMAT
+const IMMUTABLE = 'public, max-age=31536000, immutable';
+const POINTER_CACHE = 'public, max-age=60';
+const TYPE = 'application/json; charset=utf-8';
+
+function walk(dir) {
+    return readdirSync(dir).flatMap((n) => {
+        const p = join(dir, n);
+        return statSync(p).isDirectory() ? walk(p) : [p];
+    });
+}
+
+/** 核对导出目录：pointer → index → 每个分片都在、都是合法 JSON；返回要传的相对路径（pointer.json 不在内） */
+export function checkExport(root) {
+    const rels = walk(root).map((p) => relative(root, p).split(sep).join('/')).filter((r) => r.endsWith('.json')).sort();
+    if (!rels.includes('pointer.json')) throw new Error('缺 pointer.json');
+    const ptr = JSON.parse(readFileSync(join(root, 'pointer.json'), 'utf8'));
+    if (ptr.format !== FORMAT) throw new Error(`分片格式 ${ptr.format}，网站认 ${FORMAT}`);
+    if (!rels.includes(ptr.index)) throw new Error(`pointer.json 指向的 ${ptr.index} 不在包里`);
+    const index = JSON.parse(readFileSync(join(root, ptr.index), 'utf8'));
+    if (index.version !== ptr.version) throw new Error('pointer.json 与索引的版本号对不上');
+    const missing = Object.values(index.files).filter((f) => !rels.includes(f));
+    if (missing.length) throw new Error(`索引里有 ${missing.length} 个分片不在包里，如 ${missing[0]}`);
+    for (const r of rels) {
+        if (r !== 'pointer.json' && !/\.[0-9a-f]{12}\.json$/.test(r)) throw new Error(`${r} 文件名不带内容指纹`);
+        JSON.parse(readFileSync(join(root, r), 'utf8'));
+    }
+    return { ptr, index, files: rels.filter((r) => r !== 'pointer.json') };
+}
+
+async function main() {
+    const root = resolve(process.env.SRC || '');
+    const prefix = (process.env.COS_PATH_PREFIX || '').replace(/^\/+|\/+$/g, '');
+    const dry = process.env.DRY_RUN === '1';
+    const keyOf = (rel) => `${prefix ? `${prefix}/` : ''}zi/${rel}`;
+    const { ptr, files } = checkExport(root);
+    console.log(`字典分片 ${ptr.version}（发布号 ${ptr.release || '—'}）：${files.length} 个文件 + pointer.json → ${keyOf('')}`);
+    if (dry) { console.log('· [dry] 核对通过，不传'); return; }
+
+    const bucket = process.env.COS_BUCKET, region = process.env.COS_REGION || 'ap-shanghai';
+    if (!process.env.COS_SECRET_ID || !process.env.COS_SECRET_KEY || !bucket) { console.error('❌ 缺 COS_SECRET_ID／COS_SECRET_KEY／COS_BUCKET'); process.exit(1); }
+    const { requireCosSdk } = await import('./lib/h1-sync-core.mjs');
+    const COS = requireCosSdk();
+    const cos = new COS({ SecretId: process.env.COS_SECRET_ID, SecretKey: process.env.COS_SECRET_KEY, Timeout: 60 * 1000 });
+    const head = (Key) => new Promise((ok) => cos.headObject({ Bucket: bucket, Region: region, Key }, (e) => ok(!e)));
+    const put = (Key, Body, CacheControl) => new Promise((ok, ko) => cos.putObject({ Bucket: bucket, Region: region, Key, Body, ContentType: TYPE, CacheControl }, (e) => (e ? ko(e) : ok())));
+
+    let sent = 0, kept = 0, bytes = 0;
+    const queue = [...files];
+    await Promise.all(Array.from({ length: 8 }, async () => {
+        for (let rel; (rel = queue.shift()) !== undefined;) {
+            const key = keyOf(rel);
+            if (await head(key)) { kept += 1; continue; }
+            const body = readFileSync(join(root, rel));
+            await put(key, body, IMMUTABLE);
+            sent += 1; bytes += body.length;
+        }
+    }));
+    console.log(`✓ 分片：新传 ${sent} 个（${(bytes / 1e6).toFixed(1)} MB），已有 ${kept} 个`);
+
+    // 最后改指针
+    await put(keyOf('pointer.json'), readFileSync(join(root, 'pointer.json')), POINTER_CACHE);
+    const ptrUrl = `${DATA_ORIGIN}/${keyOf('pointer.json')}`;
+    console.log(`✓ 指针 ${ptrUrl} → ${ptr.index}`);
+    if (process.env.PURGE_URLS_OUT) writeFileSync(process.env.PURGE_URLS_OUT, `${ptrUrl}\n`);
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) main().catch((e) => { console.error(`❌ ${e.message}`); process.exit(1); });
