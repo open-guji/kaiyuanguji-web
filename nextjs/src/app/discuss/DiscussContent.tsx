@@ -10,12 +10,12 @@ import { useMember } from '@/lib/use-member';
 import FeedbackPageContent from '@/app/feedback/FeedbackPageContent';
 import { useFeedback } from '@/components/feedback/FeedbackProvider';
 import { FEEDBACK_API } from '@/lib/feedback';
+import { readerPath } from '@/lib/reader-route';
 import { useSource } from '@/components/common/SourceContext';
 import { getTransport } from '@/lib/transport';
-import {
-    PAGE_SIZE, parseBooks, queryFromParams, queryToSearch, volKey, whereOf,
-    type BookRow, type DiscussQuery,
-} from '@/lib/discuss';
+import { queryFromParams, queryToSearch, volKey, whereOf, type DiscussQuery } from '@/lib/discuss';
+import DiscussNav, { BOARDS } from './DiscussNav';
+import DiscussHome from './DiscussHome';
 
 const line = { borderColor: 'var(--color-tint-2)' };
 const chip = (on: boolean): React.CSSProperties => ({
@@ -137,6 +137,7 @@ function SpanSection({ book, vol }: { book: string; vol: string }) {
 }
 
 const FB_TYPE: Record<string, string> = { bug: '内容有误', resource: '资源线索', suggestion: '功能建议', other: '其他' };
+const FB_DONE = new Set(['resolved', 'wontfix', 'duplicate']);
 const FB_STATUS: Record<string, string> = { pending: '待处理', in_progress: '处理中', resolved: '已解决', wontfix: '不采纳', duplicate: '重复' };
 
 /** 元数据讨论：这本书（条目页）上提的反馈，按 resourceId 读公开反馈；新反馈走全站反馈弹窗并带上这本书 */
@@ -151,17 +152,30 @@ function MetaDiscussion({ book, title }: { book: string; title: string }) {
             .catch(() => setRows(null));
     }, [book]);
     useEffect(() => { load(); }, [load]);
+    const [showDone, setShowDone] = useState(false);
+    const shown = (rows ?? []).filter((it) => showDone || !FB_DONE.has(it.status));
+    const hidden = (rows?.length ?? 0) - shown.length;
     return (
-        <section className="mt-4" data-testid="discuss-meta">
-            <div className="flex flex-wrap items-center gap-3">
-                <button type="button" className="rounded border px-3 py-1.5 text-[14px]" style={line} onClick={() => open({ context: { resourceId: book, label: title || book }, type: 'bug', onSubmitted: () => load(true) })}>提一条元数据反馈</button>
-                <Link className="text-[13px] underline" href={`/item/${book}`} style={{ color: 'var(--color-ink-3)' }}>看条目页</Link>
+        <section className="mt-3" data-testid="discuss-meta">
+            <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg px-4 py-2.5 text-[14px]" style={{ backgroundColor: 'var(--color-raise)', border: '1px solid var(--color-tint-2)', color: 'var(--color-ink-2)' }}>
+                <button type="button" className="rounded border px-3 py-1.5 text-[14px]" style={{ ...line, background: 'var(--color-ink)', color: 'var(--color-paper)' }} onClick={() => open({ context: { resourceId: book, label: title || book }, type: 'bug', onSubmitted: () => load(true) })}>提一条元数据反馈</button>
+                <label className="inline-flex cursor-pointer items-center gap-1.5 text-[13px]">
+                    <input type="checkbox" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} />
+                    显示已处理{hidden > 0 && !showDone ? `（${hidden}）` : ''}
+                </label>
+                <span className="ml-auto inline-flex items-center gap-4">
+                    <Link className="text-[13px] underline" href={`/item/${book}`} style={{ color: 'var(--color-ink-3)' }}>条目页</Link>
+                    <Link href={readerPath(book)} className="og-ph-back" data-testid="meta-back">
+                        <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                        返回阅读
+                    </Link>
+                </span>
             </div>
             {rows === undefined && <p>读取中…</p>}
             {rows === null && <p role="alert">暂时读不到，请稍后再试。</p>}
-            {rows && rows.length === 0 && <p className="text-[14px]" style={{ color: 'var(--color-ink-3)' }}>这本书还没有元数据（书名、作者、版本等）的反馈。</p>}
-            <ul className="m-0 mt-3 flex list-none flex-col gap-3 p-0">
-                {(rows ?? []).map((it) => (
+            {rows && shown.length === 0 && <p className="text-[14px]" style={{ color: 'var(--color-ink-3)' }}>{rows.length === 0 ? '这本书还没有元数据（书名、作者、版本等）的反馈。' : '没有待处理的元数据反馈。'}</p>}
+            <ul className="m-0 flex list-none flex-col gap-3 p-0">
+                {shown.map((it) => (
                     <li key={it.id} className="rounded border p-3" style={{ ...line, backgroundColor: 'var(--color-raise)' }}>
                         <div className="text-[12px]" style={{ color: 'var(--color-ink-3)' }}>{FB_TYPE[it.type] ?? it.type} · {FB_STATUS[it.status] ?? it.status}{it.createdAt ? ` · ${it.createdAt.slice(0, 10)}` : ''}</div>
                         <p className="my-1 text-[14px]">{it.content}</p>
@@ -173,94 +187,27 @@ function MetaDiscussion({ book, title }: { book: string; title: string }) {
     );
 }
 
-const BOARDS: { id: string; label: string; hint: string }[] = [
-    { id: 'all', label: '全部板块', hint: '所有公开的意见' },
-    { id: 'suggestion', label: '功能建议', hint: '希望网站增加或改进的功能' },
-    { id: 'bug', label: '内容有误／功能问题', hint: '书名、作者等内容有误，或功能出了问题（带书的会同时出现在那本书的元数据讨论里）' },
-    { id: 'resource', label: '资源线索', hint: '可用的底本、影像、数据线索' },
-    { id: 'other', label: '其他', hint: '不属于以上几类' },
-];
-
 /** 板块讨论（原 /feedback）：左边板块，右边该板块的意见列表；「想参与」永不公开，不在其中 */
 function BoardView({ board }: { board: string }) {
     const cur = BOARDS.find((b) => b.id === board) ?? BOARDS[0];
     return (
-        <div className="mx-auto flex max-w-[1200px] gap-6 px-4 py-4" data-testid="discuss-board">
-            <nav aria-label="板块" className="hidden w-[220px] shrink-0 self-start border-r pr-3 lg:block" style={line}>
-                <div className="mb-2 text-[12px]" style={{ color: 'var(--color-ink-3)' }}><Link href="/discuss" className="underline">← 讨论区</Link></div>
-                <ul className="m-0 list-none p-0">
-                    {BOARDS.map((b) => (
-                        <li key={b.id}>
-                            <Link href={`/discuss?board=${b.id}`} aria-current={b.id === cur.id ? 'page' : undefined} className="block py-1 text-[14px]" style={{ fontWeight: b.id === cur.id ? 700 : 400 }}>{b.label}</Link>
-                        </li>
-                    ))}
-                </ul>
-            </nav>
-            <main className="min-w-0 flex-1">
-                <div className="mb-1 lg:hidden"><Link href="/discuss" className="text-[13px] underline" style={{ color: 'var(--color-ink-3)' }}>← 讨论区</Link></div>
+        <DiscussShell board={cur.id}>
+            <main className="min-w-0 flex-1" data-testid="discuss-board">
                 <h1 className="m-0 text-[24px]" style={{ fontFamily: 'var(--font-serif)' }}>{cur.label}</h1>
                 <p className="mt-1 text-[13px]" style={{ color: 'var(--color-ink-3)' }}>{cur.hint}</p>
                 <FeedbackPageContent board={cur.id} />
             </main>
-        </div>
+        </DiscussShell>
     );
 }
 
-function BookDirectory() {
-    const router = useRouter();
-    const { source } = useSource();
-    const [titles, setTitles] = useState<Record<string, string>>({});
-    const [rows, setRows] = useState<BookRow[] | null | undefined>(undefined);
-    const [offset, setOffset] = useState(0);
-    const [id, setId] = useState('');
-    useEffect(() => {
-        let live = true;
-        setRows(undefined);
-        getJson(`limit=${PAGE_SIZE}${offset ? `&offset=${offset}` : ''}`).then((r) => { if (live) setRows(r ? parseBooks(r) : null); });
-        return () => { live = false; };
-    }, [offset]);
-    // 当前这页的书名（逐本取，取不到就显示书号）
-    useEffect(() => {
-        let live = true;
-        for (const b of rows ?? []) {
-            Promise.resolve(getTransport(source).getEntry?.(b.book)).then((e) => { if (live && e?.title) setTitles((t) => ({ ...t, [b.book]: e.title })); }).catch(() => { /* 无书名 */ });
-        }
-        return () => { live = false; };
-    }, [rows, source]);
+/** 首页与版块页的外壳：左边常驻导航，右边是换来换去的内容 */
+function DiscussShell({ board, children }: { board: string; children: React.ReactNode }) {
     return (
-        <main className="mx-auto max-w-[900px] px-4 py-6" data-testid="discuss-books">
-            <h1 className="m-0 text-[24px]" style={{ fontFamily: 'var(--font-serif)' }}>讨论区</h1>
-            <section aria-label="版块" className="my-3">
-                <h2 className="m-0 text-[16px]">版块讨论</h2>
-                <p className="my-1 text-[13px]" style={{ color: 'var(--color-ink-3)' }}>想参与、功能建议、纠错等不针对某一本书的意见：</p>
-                <Link href="/discuss?board=all" className="inline-block rounded border px-3 py-1.5 text-[14px]" style={line} data-testid="discuss-boards">进入版块讨论 →</Link>
-            </section>
-            <h2 className="m-0 mt-4 text-[16px]">书籍讨论</h2>
-            <p className="text-[14px]" style={{ color: 'var(--color-ink-3)' }}>按书进入，下面按待处理条目多少排；知道书号可直接输入。</p>
-            <form className="my-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); if (/^[0-9a-z]{4,24}$/.test(id.trim())) router.push(`/discuss?book=${id.trim()}`); }}>
-                <input value={id} onChange={(e) => setId(e.target.value)} placeholder="书号，如 d59f2870u874" aria-label="书号" className="w-[260px] rounded border px-2 py-1.5 text-[14px]" style={line} />
-                <button type="submit" className="rounded border px-3 py-1.5 text-[14px]" style={line}>进入</button>
-            </form>
-            {rows === undefined && <p>读取中…</p>}
-            {rows === null && <p role="alert">暂时读不到，请稍后再试。</p>}
-            {rows && (
-                <ul className="m-0 list-none p-0">
-                    {rows.map((b) => (
-                        <li key={b.book} className="border-b py-2" style={line}>
-                            <Link href={`/discuss?book=${b.book}`} className="text-[16px]">{titles[b.book] || b.book}</Link>
-                            <span className="ml-3 text-[13px]" style={{ color: 'var(--color-ink-3)' }}>待处理 {b.open} · 已处理 {b.done}{b.reader ? ` · 读者提出 ${b.reader}` : ''}</span>
-                        </li>
-                    ))}
-                    {rows.length === 0 && <li className="py-3">暂无待处理的书。</li>}
-                </ul>
-            )}
-            {rows && (offset > 0 || rows.length === PAGE_SIZE) && (
-                <div className="mt-3 flex gap-3 text-[14px]">
-                    <button type="button" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}>上一页</button>
-                    <button type="button" disabled={rows.length < PAGE_SIZE} onClick={() => setOffset(offset + PAGE_SIZE)}>下一页</button>
-                </div>
-            )}
-        </main>
+        <div className="mx-auto flex max-w-[1200px] flex-col gap-6 px-4 py-4 lg:flex-row">
+            <DiscussNav board={board} />
+            {children}
+        </div>
     );
 }
 
@@ -298,7 +245,7 @@ function BookView({ q }: { q: DiscussQuery }) {
     ) : null, [threads, q.book, q.vol]);
     return (
         <div className="mx-auto max-w-[1400px] px-4 py-4" data-testid="discuss-book">
-            <div className="mb-1"><Link href="/discuss" className="text-[13px] underline" style={{ color: 'var(--color-ink-3)' }}>← 全部书</Link></div>
+            <div className="mb-1"><Link href="/discuss" className="text-[13px] underline" style={{ color: 'var(--color-ink-3)' }}>← 讨论区</Link></div>
             <h1 className="m-0 text-[24px]" style={{ fontFamily: 'var(--font-serif)' }}>{title || q.book}</h1>
             <div className="mt-2 flex gap-2" role="tablist" aria-label="讨论类别">
                 <button type="button" role="tab" aria-selected={q.tab !== 'meta'} style={chip(q.tab !== 'meta')} onClick={() => go({ tab: 'text' })}>文本讨论</button>
@@ -319,5 +266,5 @@ function BookView({ q }: { q: DiscussQuery }) {
 export default function DiscussContent() {
     const q = queryFromParams(useSearchParams());
     if (q.board) return <BoardView board={q.board} />;
-    return q.book ? <BookView q={q} /> : <BookDirectory />;
+    return q.book ? <BookView q={q} /> : <DiscussShell board=""><DiscussHome /></DiscussShell>;
 }
