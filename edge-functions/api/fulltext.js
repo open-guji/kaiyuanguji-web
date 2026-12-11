@@ -18,6 +18,7 @@
 //         q         必填、去掉首尾空白后不能为空；只截到 65 个码点（上游 64 字以上截断并回 truncated:true）
 //         mode      plain|exact|near（旧值 fuzzy 当 plain）
 //         group     book|none        limit 1..50        per_book 1..20
+//         rank      count|origin（找原典排序，引擎 0.1.7 起；缺省＝count，不带给上游，行为不变）
 //         books     书 id 逗号分隔，最多 20 个（「本书内搜索」用）      cursor  上游给的不透明游标，原样传
 //       不合法 → 400 { error: 'bad_query', message }。
 //   GET /api/fulltext?op=fetch&id=<段落 id>&context=0..3
@@ -68,6 +69,7 @@ const BOOK_RE = /^[0-9a-z]{8,16}$/;
 const MAX_BOOKS = 20;
 const CURSOR_RE = /^[A-Za-z0-9_\-=.~]{1,512}$/;
 const MODES = ['plain', 'exact', 'near'];
+const RANKS = ['count', 'origin'];
 const MAX_ID_CHARS = 300;
 const TITLES_PATH = '/current/read/titles.json';
 const TITLES_TTL_SECONDS = 1800;
@@ -215,6 +217,8 @@ function parseSearchParams(sp) {
   let mode = sp.get('mode') || 'plain';
   if (mode === 'fuzzy') mode = 'plain';
   if (!MODES.includes(mode)) throw new BadQuery('mode 取值只能是 plain、exact 或 near');
+  const rank = sp.get('rank') || 'count';
+  if (!RANKS.includes(rank)) throw new BadQuery('rank 取值只能是 count 或 origin');
   const group = sp.get('group') || 'book';
   if (group !== 'book' && group !== 'none') throw new BadQuery('group 取值只能是 book 或 none');
   const booksRaw = sp.get('books') || '';
@@ -229,6 +233,7 @@ function parseSearchParams(sp) {
   p.set('group', group);
   p.set('limit', String(intParam(sp, 'limit', 10, 1, MAX_LIMIT)));
   p.set('per_book', String(intParam(sp, 'per_book', 3, 1, MAX_PER_BOOK)));
+  if (rank === 'origin') p.set('rank', rank);   // 缺省 count 不带，沿用上游默认
   if (books.length) p.set('books', books.join(','));
   if (cursor) p.set('cursor', cursor);
   return p.toString();
