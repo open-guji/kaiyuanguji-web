@@ -884,7 +884,12 @@ function Proofing({ book, vol, info = null, embedded = false, hrefOf, renderExtr
     const [hiddenDone, setHiddenDone] = useState<Set<string>>(new Set());
     // 快速确认里标了存疑、挪去逐格细看的格
     const [deferred, setDeferred] = useState<string[]>([]);
-    const [panelOpen, setPanelOpen] = useState(true);
+    // 整页图开关（桌面也可关：不看原图的快速校对）；记在本机，下次进来沿用
+    const [panelOpen, setPanelOpenRaw] = useState(true);
+    useEffect(() => { try { if (localStorage.getItem('kyg-proof-nopage') === '1') setPanelOpenRaw(false); } catch { /* 无存储就默认开 */ } }, []);
+    const setPanelOpen = useCallback((f: (v: boolean) => boolean) => {
+        setPanelOpenRaw((v) => { const n = f(v); try { localStorage.setItem('kyg-proof-nopage', n ? '0' : '1'); } catch { /* 存不了就算了 */ } return n; });
+    }, []);
     const keyOf = useCallback((v: string, a: string) => (merged ? mergedKey(v, a) : a), [merged]);
     // 打开页面时就已回应过的格（合审用）：排到后面，免得前 MERGED_CELL_LIMIT 格全是点过的（11-25 用户实测）。只在载入时定一次，之后点掉的格不会跳位
     const initDone = useRef<Set<string>>(new Set());
@@ -1321,11 +1326,11 @@ function Proofing({ book, vol, info = null, embedded = false, hrefOf, renderExtr
             {cells.length === 0 && <p>这一章的字都已校完，谢谢！</p>}
             {cells.length > 0 && (
                 <div className="lg:flex lg:items-start lg:gap-6">
-                    <aside className="sticky top-[var(--nav-h)] z-10 mb-4 bg-[var(--color-paper)] py-2 [--proof-page-h:38vh] lg:top-[calc(var(--nav-h)+1rem)] lg:[--proof-page-h:calc(100vh-var(--nav-h)-6rem)] lg:mb-0 lg:w-[46%] lg:shrink-0 lg:py-0">
-                        <button type="button" className={`lg:hidden ${BTN_CLASS}`} onClick={() => setPanelOpen(v => !v)} aria-expanded={panelOpen} style={{ ...btnStyle('small'), marginBottom: 4 }}>
-                            {panelOpen ? '收起整页' : '显示整页'}
+                    <aside className={`sticky top-[var(--nav-h)] z-10 mb-4 bg-[var(--color-paper)] py-2 [--proof-page-h:38vh] lg:top-[calc(var(--nav-h)+1rem)] lg:[--proof-page-h:calc(100vh-var(--nav-h)-6rem)] lg:mb-0 ${panelOpen ? 'lg:w-[46%]' : 'lg:w-auto'} lg:shrink-0 lg:py-0`}>
+                        <button type="button" className={BTN_CLASS} data-testid="toggle-page-panel" onClick={() => setPanelOpen(v => !v)} aria-expanded={panelOpen} style={{ ...btnStyle('small'), marginBottom: 4 }}>
+                            {panelOpen ? '不看原图（快速）' : '显示整页图'}
                         </button>
-                        <div className={panelOpen ? '' : 'hidden lg:block'}>
+                        <div className={panelOpen ? '' : 'hidden'}>
                             <PagePanel page={panelPage} pageNo={selCrop || selPageInfo ? selPageNo : null} canvasW={selCrop?.canvasWidth ?? selPageInfo?.width ?? 0} canvasH={selCrop?.canvasHeight ?? selPageInfo?.height ?? 0}
                                 estimatedSel={!!selCrop?.estimated} selPlace={!selCrop && selCell ? cellPlace(selCell.a) : undefined}
                                 boxes={pageBoxes} selected={selected} onSelect={selectFromPage} fitHeight="var(--proof-page-h)" />
