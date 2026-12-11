@@ -228,6 +228,7 @@ describe('白名单与校验', () => {
     ['q=a&limit=1.5', 'limit 非整数'],
     ['q=a&mode=fuzzy2', 'mode 拼错'],
     ['q=a&per_book=21', 'per_book 上限'],
+    ['q=a&rank=evil', 'rank'],
     ['q=a&books=../x', 'books 非法'],
     ['q=a&books=' + Array.from({ length: 21 }, (_, i) => `abcdefgh${String(i).padStart(2, '0')}`).join(','), 'books 超过 20 个'],
     ['q=a&cursor=%3Cscript%3E', 'cursor 非法字符'],
@@ -252,6 +253,15 @@ describe('白名单与校验', () => {
       q, mode: 'exact', group: 'book', limit: '20', per_book: '5', books: 'd59df01avcw0,d59df01bxyz1', cursor: 'eyJ2IjoxfQ',
     });
     expect(upstreamCalls[0].headers['X-FT-Token']).toBe(TOKEN);
+  });
+
+  test('rank=origin 放行并带给上游；rank=count 与缺省都不带', async () => {
+    const q = uq('學而時習');
+    expect((await search(q, '&rank=origin')).status).toBe(200);
+    expect(new URL(upstreamCalls[0].url).searchParams.get('rank')).toBe('origin');
+    upstreamCalls.length = 0;
+    expect((await search(uq('學而時習之'), '&rank=count')).status).toBe(200);
+    expect(new URL(upstreamCalls[0].url).searchParams.get('rank')).toBeNull();
   });
 
   test('mode=near（差一字）放行', async () => {
