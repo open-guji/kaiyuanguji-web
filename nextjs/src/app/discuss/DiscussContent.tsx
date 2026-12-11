@@ -18,6 +18,7 @@ import { useConvert } from 'book-index-ui';
 import { queryFromParams, queryToSearch, volKey, whereOf, type DiscussQuery } from '@/lib/discuss';
 import DiscussNav, { BOARDS } from './DiscussNav';
 import DiscussHome from './DiscussHome';
+import DiscussHistory from './DiscussHistory';
 
 const line = { borderColor: 'var(--color-tint-2)' };
 const chip = (on: boolean): React.CSSProperties => ({
@@ -271,6 +272,7 @@ function BookView({ q }: { q: DiscussQuery }) {
 
 export default function DiscussContent() {
     const q = queryFromParams(useSearchParams());
+    if (q.board === 'history') return <DiscussShell board="history"><DiscussHistory /></DiscussShell>;
     if (q.board) return <BoardView board={q.board} />;
     return q.book ? <BookView q={q} /> : <DiscussShell board=""><DiscussHome /></DiscussShell>;
 }
