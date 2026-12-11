@@ -4,6 +4,7 @@
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import DiscussContent from '../DiscussContent';
+import { resetActiveBooksCache } from '../useActiveBooks';
 
 let search = 'book=96mid1ogzk&vol=002';
 jest.mock('next/navigation', () => ({
@@ -39,6 +40,7 @@ const FIXES = { success: true, volumes: { '002': [{ kind: 'span', at: '3:1:5', e
 const posts: { url: string; body: Record<string, unknown> }[] = [];
 beforeEach(() => {
     posts.length = 0;
+    resetActiveBooksCache();
     (global as unknown as { fetch: unknown }).fetch = jest.fn(async (url: string, init?: { body?: string }) => {
         const u = String(url);
         if (init?.body) { posts.push({ url: u, body: JSON.parse(init.body) }); return { ok: true, status: 200, json: async () => ({ success: true }) }; }
@@ -92,10 +94,39 @@ describe('讨论区书内页', () => {
     it('版块讨论：左边板块导航，右边该板块的意见；按类型筛', async () => {
         search = 'board=bug';
         render(<DiscussContent />);
-        expect(screen.getAllByRole('link', { name: '← 讨论区' })[0]).toHaveAttribute('href', '/discuss');
+        expect(screen.getByRole('link', { name: '最近讨论' })).toHaveAttribute('href', '/discuss');
+        expect(screen.getByRole('link', { name: '内容有误／功能问题' })).toHaveAttribute('aria-current', 'page');
         expect(screen.getByRole('link', { name: '功能建议' })).toHaveAttribute('href', '/discuss?board=suggestion');
         expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('内容有误／功能问题');
         expect(await screen.findByText('作者写错了')).toBeInTheDocument();
+        search = 'book=96mid1ogzk&vol=002';
+    });
+    it('首页：左栏常驻（版块、正在被讨论的书），中间是最近讨论时间线', async () => {
+        search = '';
+        const base = (global.fetch as jest.Mock).getMockImplementation()!;
+        (global.fetch as jest.Mock).mockImplementation(async (url: string, init?: { body?: string }) => {
+            const u = String(url);
+            if (u === '/api/discuss?limit=30') return { ok: true, status: 200, json: async () => ({ success: true, books: [{ book: 'aaaa1111', open: 5, done: 1, reader: 0, last: '2026-12-01T00:00:00Z' }, { book: 'bbbb2222', open: 2, done: 0, reader: 1, last: '2026-12-09T00:00:00Z' }] }) };
+            return base(url, init);
+        });
+        render(<DiscussContent />);
+        const nav = await screen.findByTestId('discuss-nav');
+        expect(nav).toHaveTextContent('功能建议');
+        const books = await screen.findByTestId('discuss-nav-books');
+        await waitFor(() => expect(books.querySelectorAll('a')[0]).toHaveAttribute('href', '/discuss?book=bbbb2222')); // 最近动静在前
+        const tl = await screen.findByTestId('discuss-timeline');
+        await waitFor(() => expect(tl).toHaveTextContent('作者写错了'));
+        const days = [...tl.querySelectorAll('li')].map((li) => li.textContent ?? '');
+        expect(days[0]).toContain('2026-12-09'); // 新→旧
+        expect(days.some((d) => d.includes('作者写错了'))).toBe(true);
+        search = 'book=96mid1ogzk&vol=002';
+    });
+    it('元数据讨论：工具条有返回阅读，已处理的默认收起', async () => {
+        search = 'book=96mid1ogzk&tab=meta';
+        render(<DiscussContent />);
+        expect(await screen.findByText('作者写错了')).toBeInTheDocument();
+        expect(screen.getByTestId('meta-back')).toHaveAttribute('href', '/read/96mid1ogzk');
+        expect(screen.getByRole('link', { name: '条目页' })).toHaveAttribute('href', '/item/96mid1ogzk');
         search = 'book=96mid1ogzk&vol=002';
     });
 });

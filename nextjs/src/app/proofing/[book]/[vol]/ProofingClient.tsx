@@ -797,6 +797,37 @@ function ProofingHeader({ book, vol, info, chapterTitle, versionKey }: { book: s
     return <ProofHeader back={back} info={info} sub={chapterTitle} badge="校对中" />;
 }
 
+/**
+ * 嵌进讨论区时的基本信息条（原校对页页头的内容）：册名、文本版本、回应进度，右边「返回阅读」与「条目页」。
+ * 书名与页签由讨论区自己出，这里不重复。
+ */
+function ProofEmbeddedBar({ book, vol, chapterTitle, versionKey, total, done }: { book: string; vol: string; chapterTitle?: string; versionKey?: string; total: number; done: number }) {
+    const back = readerPath(book, { key: versionKey, chapter: /^\d{3}$/.test(vol) ? vol : undefined });
+    const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+    return (
+        <div data-testid="proofing-bar" className="mb-3 mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg px-4 py-2.5 text-[14px]"
+            style={{ backgroundColor: 'var(--color-raise)', border: '1px solid var(--color-tint-2)', color: 'var(--color-ink-2)' }}>
+            <span className="font-semibold" style={{ color: 'var(--color-ink)' }}>{chapterTitle || volTitle(vol)}</span>
+            {versionKey && <span>版本 {versionKey}</span>}
+            {total > 0 && (
+                <span className="inline-flex items-center gap-2" title="本机已回应的格数">
+                    您已回应 {done} / {total}
+                    <span className="inline-block h-1.5 w-20 overflow-hidden rounded-full align-middle" style={{ backgroundColor: 'var(--color-tint-2)' }} role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} aria-label="回应进度">
+                        <span className="block h-full rounded-full" style={{ width: `${pct}%`, backgroundColor: '#2a7' }} />
+                    </span>
+                </span>
+            )}
+            <span className="ml-auto inline-flex items-center gap-4">
+                <Link href={`/item/${book}`} className="text-[13px] underline" style={{ color: 'var(--color-ink-3)' }}>条目页</Link>
+                <Link href={back} className="og-ph-back" data-testid="proofing-back">
+                    <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                    返回阅读
+                </Link>
+            </span>
+        </div>
+    );
+}
+
 /** 开头说明：一句请求、三步怎么做、进度；末尾一行小字说明意见怎么用 */
 function ProofingIntro({ total, done }: { total: number; done: number }) {
     const pctDone = total > 0 ? Math.round((done / total) * 100) : 0;
@@ -1288,17 +1319,18 @@ function Proofing({ book, vol, info = null, embedded = false, hrefOf, renderExtr
     const unloadedLeft = useMemo(() => toc.reduce((n, e) => n + (loaded[e.vol] ? 0 : Math.max(0, e.n - Object.keys(readDone(book, e.vol)).length)), 0), [book, toc, loaded]);
     // 合审：眼前没回应的格快审完时，自动接着载后面的册
     const openLeft = useMemo(() => cells.filter(c => !done[c.a]).length, [cells, done]);
+    const doneCount0 = cells.length - openLeft;
     useEffect(() => {
         if (merged && capped && pendingMore === 0 && openLeft < 30) void loadMoreRef.current?.();
     }, [merged, capped, pendingMore, openLeft]);
-    const header = embedded ? null : <ProofingHeader book={book} vol={vol} info={info} chapterTitle={chapterTitle} versionKey={versionKey} />;
+    const header = embedded ? <ProofEmbeddedBar book={book} vol={vol} chapterTitle={chapterTitle} versionKey={versionKey} total={merged ? cells.length + unloadedLeft : cells.length} done={doneCount0} /> : <ProofingHeader book={book} vol={vol} info={info} chapterTitle={chapterTitle} versionKey={versionKey} />;
     const note = (t: string) => <>{header}<div className="mx-auto max-w-[1400px] px-4 py-8" style={{ color: 'var(--color-ink-2)' }}>{t}</div></>;
     if (state === 'loading') return note('加载中…');
     if (state === 'none') return note('这一章暂时没有待校对的字。');
     if (state === 'unpublished') return note('这一章的待校对名单还没有发布，请稍后再来。');
     if (state === 'error') return note('待校对的字暂时取不到，请稍后再试。');
 
-    const doneCount = cells.filter(c => done[c.a]).length;
+    const doneCount = doneCount0;
     const tocTitle = new Map(toc.map(e => [e.vol, e.title]));
     const panelPage = selCrop ? images.get(imgKey(selVol, selCrop.seq)) ?? null : selPageInfo ? images.get(imgKey(selVol, selPageInfo.seq)) ?? null : null;
     return (
