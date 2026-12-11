@@ -7,6 +7,7 @@ import { ALL_VOL, isAllVol, type PendingCell } from '@/lib/proofing';
 import { ProofingEmbedded } from '@/app/proofing/[book]/[vol]/ProofingClient';
 import { EMPTY_THREAD, NAME_MAX, REPLY_MAX, groupFixes, loadFixes, parsePublicFixes, parsePublicThreads, submitThread, type FixGroup, type FixThread, type Stance } from '@/lib/fixes';
 import { useMember } from '@/lib/use-member';
+import { addReply, deleteReply, editReply, keyOf, listReplies, refOf, replyCounts, type ReplyRow } from '@/lib/discussReply';
 import FeedbackPageContent from '@/app/feedback/FeedbackPageContent';
 import FeedbackExtras, { type OwnerFields } from '@/app/feedback/FeedbackOwnerActions';
 import { useFeedback } from '@/components/feedback/FeedbackProvider';
@@ -39,7 +40,7 @@ const stanceKey = (id: string) => `kyg-stance:item:${id}`;
 const readStance = (id: string): Stance | null => { try { const v = localStorage.getItem(stanceKey(id)); return v === 'agree' || v === 'disagree' ? v : null; } catch { return null; } };
 
 /** 条目下的讨论：同意／有不同看法（一人一票可改，数字当场变）与回复；回复匿名读者填称呼，登录会员用昵称。 */
-function Discussion({ id, vol, target, th, book }: { id: string; vol: string; target: string; th?: { agree: number; disagree: number; replies: { name: string; text: string }[] }; book: string }) {
+function Discussion({ id, vol, target, th, book, rn = 0 }: { id: string; vol: string; target: string; th?: { agree: number; disagree: number; replies: { name: string; text: string }[] }; book: string; rn?: number }) {
     const { state } = useMember();
     const memberName = state.status === 'member' ? (state.member.nickname || state.member.code || '') : '';
     const [stance, setStance] = useState<Stance | null>(null);
@@ -49,8 +50,17 @@ function Discussion({ id, vol, target, th, book }: { id: string; vol: string; ta
     const [text, setText] = useState('');
     const [err, setErr] = useState('');
     const [busy, setBusy] = useState(false);
-    const [mine, setMine] = useState<{ name: string; text: string }[]>([]);
+    const ref = refOf(target);
+    const [rows, setRows] = useState<ReplyRow[] | null>(null);       // 新表里的回复（展开时读）
+    const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
     useEffect(() => { setStance(readStance(id)); setName(readName()); }, [id]);
+    useEffect(() => {
+        if (!open || rows) return;
+        let live = true;
+        listReplies(ref.kind, ref.id).then((r) => { if (live) setRows(r ?? []); });
+        return () => { live = false; };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [open]);
     const msgs = { rate: '提交太频繁，请稍后再试', failed: (n: number) => `提交失败（${n}）`, network: '网络出错，请稍后再试' };
     const vote = async (s: 'agree' | 'disagree') => {
         if (busy || stance === s) return;
@@ -67,24 +77,65 @@ function Discussion({ id, vol, target, th, book }: { id: string; vol: string; ta
     const send = async () => {
         if (busy || !who || !text.trim()) return;
         setBusy(true); setErr('');
-        const e = await submitThread({ book, volume: vol, target, stance: 'reply', name: who, text: text.trim() }, msgs);
+        const r = await addReply({ kind: ref.kind, id: ref.id, book, volume: vol, name: who, text: text.trim() });
         setBusy(false);
-        if (e) { setErr(e); return; }
+        if (r.error || !r.reply) { setErr(r.error ?? '提交失败'); return; }
         if (!memberName) { try { localStorage.setItem(NAME_KEY, who); } catch { /* 存不了就算了 */ } }
-        setMine((m) => [...m, { name: who, text: text.trim() }]);
+        setRows((m) => [...(m ?? []), r.reply!]);
         setText('');
     };
-    const replies = [...(th?.replies ?? []), ...mine];
+    const saveEdit = async () => {
+        if (!editing || busy || !editing.text.trim()) return;
+        setBusy(true); setErr('');
+        const e = await editReply(editing.id, editing.text.trim());
+        setBusy(false);
+        if (e) { setErr(e); return; }
+        setRows((m) => (m ?? []).map((r) => (r.id === editing.id ? { ...r, text: editing.text.trim(), edited_ts: Date.now() } : r)));
+        setEditing(null);
+    };
+    const remove = async (rid: string) => {
+        if (busy) return;
+        setBusy(true); setErr('');
+        const e = await deleteReply(rid);
+        setBusy(false);
+        if (e) { setErr(e); return; }
+        setRows((m) => (m ?? []).filter((r) => r.id !== rid));
+    };
+    const old = th?.replies ?? [];                                      // 旧存储（web_inbox thread）里的回复，只读
+    const count = old.length + (rows ? rows.length : rn);
     return (
         <div className="mt-2 border-t pt-2 text-[13px]" style={line} data-testid="discuss-thread">
             <div className="flex flex-wrap items-center gap-2">
                 <button type="button" disabled={busy} onClick={() => vote('agree')} aria-pressed={stance === 'agree'} style={chip(stance === 'agree')}>同意 {counts.a}</button>
                 <button type="button" disabled={busy} onClick={() => vote('disagree')} aria-pressed={stance === 'disagree'} style={chip(stance === 'disagree')}>有不同看法 {counts.d}</button>
-                <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} style={chip(false)}>回复 {replies.length}</button>
+                <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} style={chip(false)}>回复 {count}</button>
             </div>
             {open && (
                 <div className="mt-2">
-                    {replies.map((r, i) => <p key={i} className="my-1"><b>{r.name}</b>：{r.text}</p>)}
+                    {old.map((r, i) => <p key={`o${i}`} className="my-1"><b>{r.name}</b>：{r.text}</p>)}
+                    {rows === null && <p className="my-1" style={{ color: 'var(--color-ink-3)' }}>读取中…</p>}
+                    {(rows ?? []).map((r) => (
+                        <p key={r.id} className="my-1" data-testid="discuss-reply">
+                            <b>{r.name}</b>：
+                            {editing?.id === r.id ? (
+                                <>
+                                    <input value={editing.text} maxLength={REPLY_MAX} onChange={(e) => setEditing({ id: r.id, text: e.target.value })} aria-label="修改回复" className="min-w-[200px] rounded border px-2 py-1" style={line} />
+                                    <button type="button" disabled={busy} onClick={saveEdit} className="ml-1 underline">保存</button>
+                                    <button type="button" onClick={() => setEditing(null)} className="ml-1 underline">取消</button>
+                                </>
+                            ) : (
+                                <>
+                                    {r.text}{r.edited_ts ? <span style={{ color: 'var(--color-ink-3)' }}>（已改）</span> : null}
+                                    {keyOf(r.id) && (
+                                        <span className="ml-2" style={{ color: 'var(--color-ink-3)' }}>
+                                            <button type="button" onClick={() => setEditing({ id: r.id, text: r.text })} className="underline">改</button>
+                                            <button type="button" disabled={busy} onClick={() => remove(r.id)} className="ml-1 underline">删</button>
+                                        </span>
+                                    )}
+                                </>
+                            )}
+                        </p>
+                    ))}
                     <div className="mt-1 flex flex-wrap items-center gap-2">
                         {!memberName && <input value={name} maxLength={NAME_MAX} onChange={(e) => setName(e.target.value)} placeholder="称呼" aria-label="称呼" className="w-[90px] rounded border px-2 py-1" style={line} />}
                         <input value={text} maxLength={REPLY_MAX} onChange={(e) => setText(e.target.value)} placeholder="写回复" aria-label="回复内容" className="min-w-[200px] flex-1 rounded border px-2 py-1" style={line} />
@@ -238,6 +289,8 @@ function BookView({ q }: { q: DiscussQuery }) {
     const [title, setTitle] = useState('');
     const { convert } = useConvert();
     const threads = useItemThreads(q.book);
+    const [rcount, setRcount] = useState<Record<string, { n: number }>>({});
+    useEffect(() => { let live = true; replyCounts('item', q.book).then((r) => { if (live) setRcount(r ?? {}); }); return () => { live = false; }; }, [q.book]);
     const go = useCallback((patch: Partial<DiscussQuery>) => router.replace(`/discuss?${queryToSearch({ ...q, ...patch })}`), [router, q]);
     useEffect(() => {
         let live = true;
@@ -246,8 +299,8 @@ function BookView({ q }: { q: DiscussQuery }) {
     }, [q.book, source]);
     const hrefOf = useCallback((v: string) => `/discuss?${queryToSearch({ ...q, vol: v })}`, [q]);
     const renderExtra = useCallback((cell: PendingCell) => cell.item ? (
-        <Discussion id={cell.item} vol={cell.vol ?? q.vol} target={`item~${cell.item}`} th={threads?.[cell.item]} book={q.book} />
-    ) : null, [threads, q.book, q.vol]);
+        <Discussion id={cell.item} vol={cell.vol ?? q.vol} target={`item~${cell.item}`} th={threads?.[cell.item]} rn={rcount[cell.item]?.n ?? 0} book={q.book} />
+    ) : null, [threads, rcount, q.book, q.vol]);
     return (
         <div className="mx-auto max-w-[1400px] px-4 py-4" data-testid="discuss-book">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2" data-testid="discuss-book-head">
