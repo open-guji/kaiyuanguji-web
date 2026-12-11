@@ -4,6 +4,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { useConvert } from 'book-index-ui';
 import { useActiveBooks } from './useActiveBooks';
 
 export const BOARDS: { id: string; label: string; hint: string }[] = [
@@ -27,6 +28,7 @@ const head: React.CSSProperties = { margin: '14px 0 4px', padding: '0 8px', font
 export default function DiscussNav({ board, book }: { board: string; book?: string }) {
     const router = useRouter();
     const { rows, titles } = useActiveBooks();
+    const { convert } = useConvert();
     const [id, setId] = useState('');
     const shown = (rows ?? []).slice(0, SHOW);
     return (
@@ -45,7 +47,7 @@ export default function DiscussNav({ board, book }: { board: string; book?: stri
                 {shown.map((b) => (
                     <li key={b.book}>
                         <Link href={`/discuss?book=${b.book}`} aria-current={book === b.book ? 'page' : undefined} style={item(book === b.book)}>
-                            <span>{titles[b.book] || b.book}</span>
+                            <span>{convert(titles[b.book] || b.book)}</span>
                             <span className="ml-2 text-[12px]" style={{ color: 'var(--color-ink-3)', fontWeight: 400 }}>{b.open}</span>
                         </Link>
                     </li>
