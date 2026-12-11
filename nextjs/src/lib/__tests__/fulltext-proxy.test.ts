@@ -254,6 +254,15 @@ describe('白名单与校验', () => {
     expect(upstreamCalls[0].headers['X-FT-Token']).toBe(TOKEN);
   });
 
+  test('转发读者 IP：上游带 X-Forwarded-For（取 request.eo.clientIp，不用浏览器自带的头）', async () => {
+    const q = uq();
+    const request = new Request(`https://www.example.com/api/fulltext?q=${encodeURIComponent(q)}`, { headers: { 'X-Forwarded-For': '6.6.6.6' } });
+    (request as unknown as { eo: unknown }).eo = { clientIp: '203.0.113.7' };
+    const res = await fn.onRequestGet({ request, env });
+    expect(res.status).toBe(200);
+    expect(upstreamCalls[0].headers['X-Forwarded-For']).toBe('203.0.113.7');
+  });
+
   test('mode=near（差一字）放行', async () => {
     const q = uq('學而時習');
     expect((await search(q, '&mode=near')).status).toBe(200);

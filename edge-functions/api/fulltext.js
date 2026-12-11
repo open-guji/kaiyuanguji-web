@@ -470,7 +470,7 @@ function logUpstream(key, ms, status, kind, up, err) {
 }
 
 /** 打上游，返回 { status, body(string), headers, cacheable }；失败与慢请求经 logUpstream 留痕（kind：timeout／network／auth／bad_json／upstream_error／slow） */
-async function callUpstream(config, key) {
+async function callUpstream(config, key, ip) {
   const [path, query] = key.split('|');
   const t0 = Date.now();
   const ctrl = new AbortController();
@@ -479,7 +479,12 @@ async function callUpstream(config, key) {
   try {
     res = await fetch(`${config.origin}${path}?${query}`, {
       signal: ctrl.signal,
-      headers: { Accept: 'application/json', ...(config.token ? { 'X-FT-Token': config.token } : {}) },
+      headers: {
+        Accept: 'application/json',
+        ...(config.token ? { 'X-FT-Token': config.token } : {}),
+        // 引擎 0.4.1 起按读者分层限流：把读者 IP（只取 request.eo.clientIp，不转发浏览器自带的 X-Forwarded-For）交给它
+        ...(ip && /^[0-9a-fA-F:.]{2,45}$/.test(ip) ? { 'X-Forwarded-For': ip } : {}),
+      },
     });
   } catch {
     const timedOut = ctrl.signal.aborted;
@@ -523,8 +528,8 @@ async function callUpstream(config, key) {
   return { status: outStatus, body: JSON.stringify({ error: 'upstream' }), headers, cacheable: false };
 }
 
-async function loadFromUpstream(context, config, key) {
-  const r = await callUpstream(config, key);
+async function loadFromUpstream(context, config, key, ip) {
+  const r = await callUpstream(config, key, ip);
   if (r.status === 200 && r.cacheable) {
     const entry = { t: Date.now(), body: r.body };
     memorySet(key, entry);
@@ -533,10 +538,10 @@ async function loadFromUpstream(context, config, key) {
   return r;
 }
 
-function loadOnce(context, config, key) {
+function loadOnce(context, config, key, ip) {
   let p = inflight.get(key);
   if (!p) {
-    p = loadFromUpstream(context, config, key).finally(() => {
+    p = loadFromUpstream(context, config, key, ip).finally(() => {
       if (inflight.get(key) === p) inflight.delete(key);
     });
     inflight.set(key, p);
@@ -617,7 +622,7 @@ async function handle(context) {
   if (entry) return json(200, entry.body, okHeaders('HIT'));
 
   t0 = clock();
-  const r = await loadOnce(context, config, key);
+  const r = await loadOnce(context, config, key, ip);
   timing.add('upstream', t0);
   if (r.status === 200) return json(200, r.body, okHeaders('MISS'));
   return json(r.status, r.body, { ...NO_STORE, ...(r.headers || {}), 'Server-Timing': timing.header() });
