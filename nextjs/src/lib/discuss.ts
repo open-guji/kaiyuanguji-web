@@ -119,7 +119,7 @@ export function queryFromParams(p: URLSearchParams | null): DiscussQuery {
     return {
         book: /^[0-9a-z]{4,24}$/.test(g('book')) ? g('book') : '', vol: /^[A-Za-z0-9._-]{1,16}$/.test(g('vol')) ? g('vol') : '',
         src: (['machine', 'ai', 'reader'] as string[]).includes(src) ? src as DiscussSrc : 'all',
-        cat: /^[a-z_]{1,40}$/.test(g('cat')) ? g('cat') : '', q: g('q').slice(0, 40), state: st === 'done' || st === 'all' ? st : 'open', tab: g('tab') === 'meta' ? 'meta' : 'text', board: ['1', 'all', 'suggestion', 'bug', 'resource', 'other'].includes(g('board')) ? (g('board') === '1' ? 'all' : g('board')) : '',
+        cat: /^[a-z_]{1,40}$/.test(g('cat')) ? g('cat') : '', q: g('q').slice(0, 40), state: st === 'done' || st === 'all' ? st : 'open', tab: g('tab') === 'meta' ? 'meta' : 'text', board: ['1', 'all', 'suggestion', 'bug', 'resource', 'other', 'history'].includes(g('board')) ? (g('board') === '1' ? 'all' : g('board')) : '',
     };
 }
 export function queryToSearch(q: DiscussQuery): string {

@@ -34,6 +34,7 @@ export default function DiscussNav({ board, book }: { board: string; book?: stri
     return (
         <nav aria-label="讨论区导航" data-testid="discuss-nav" className="w-full shrink-0 lg:sticky lg:top-[calc(var(--nav-h)+1rem)] lg:w-[230px] lg:self-start lg:border-r lg:pr-3" style={line}>
             <Link href="/discuss" aria-current={!board && !book ? 'page' : undefined} style={item(!board && !book)}>最近讨论</Link>
+            <Link href="/discuss?board=history" aria-current={board === 'history' ? 'page' : undefined} style={item(board === 'history')} title="你提交过的判字、改字、讨论和反馈">讨论历史</Link>
             <div style={head}>版块</div>
             <ul className="m-0 list-none p-0">
                 {BOARDS.map((b) => (
