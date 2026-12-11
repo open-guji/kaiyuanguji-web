@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { diffRow, run, replyOps } from '../feedback-backfill.mjs';
+import { diffRow, run, replyOps, roundtripDiff } from '../feedback-backfill.mjs';
 import { toFeedbackRow } from '../../edge-functions/api/feedback-store.js';
 
 const ID1 = 'fb_1795000000000_ab12', ID2 = 'fb_1795000001000_cd34', ID3 = 'fb_1795000002000_ef56';
@@ -50,7 +50,7 @@ test('run：dry-run 只读并列出缺失／不同／多余；--apply 写缺失�
         [ID2, { ...toFeedbackRow(rec(ID2)), test: false, status: 'resolved' }], // 与 KV 不同
         [ID3, { ...toFeedbackRow(rec(ID3)), test: false }], // KV 里没有（孤儿）
     ]);
-    const kv = [kvRow(ID1, rec(ID1)), kvRow(ID2, rec(ID2)), kvRow(`fbimg:${ID1}:0`, { type: 'image/png', data: 'AAEC' })];
+    const kv = [kvRow(ID1, rec(ID1, { images: [{ type: 'image/png', size: 3 }] })), kvRow(ID2, rec(ID2)), kvRow(`fbimg:${ID1}:0`, { type: 'image/png', data: 'AAEC' })];
     const w = fakeWorld({ kv, worker });
     const lines = [];
     let res = await run({ base: 'https://w', token: 't', fetchImpl: w.fetchImpl, out: (s) => lines.push(s) });
@@ -79,4 +79,14 @@ test('replyOps：评论与站方回复用确定 id，已搬过的不再出', () 
     assert.equal(ops.length, 2);
     assert.ok(ops.every((o) => /^dr_[0-9a-f]{12}$/.test(o.id)));
     assert.deepEqual(replyOps(r, ops.map((o) => ({ id: o.id, text: o.text, staff: !!o.staff }))), []);
+});
+
+test('roundtripDiff：d1 档读回的记录与 KV 原记录一致时为空，改一个字段就报字段名', () => {
+    const r = rec(ID1, { visibility: undefined });
+    const item = { ...toFeedbackRow(r), test: false };
+    const replies = [{ id: 'dr_aaaaaaaaaaaa', text: '回复', staff: true, ts: 1 }, { id: 'dr_bbbbbbbbbbbb', text: '评论', staff: false, ts: 2 }];
+    assert.deepEqual(roundtripDiff(r, item, replies), []);
+    assert.deepEqual(roundtripDiff(r, { ...item, status: 'resolved' }, replies), ['status']);
+    assert.deepEqual(roundtripDiff(r, item, replies.slice(1)), ['reply']);
+    assert.deepEqual(roundtripDiff(r, item, replies.slice(0, 1)), ['comments']);
 });

@@ -12,7 +12,7 @@
 import { writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
-import { toFeedbackRow, postFeedbackOp, planReplySync, staffCredHash } from '../edge-functions/api/feedback-store.js';
+import { toFeedbackRow, postFeedbackOp, planReplySync, fromFeedbackRow } from '../edge-functions/api/feedback-store.js';
 
 const COMPARE = ['type', 'status', 'content', 'subtype', 'category', 'page_url', 'resource_id', 'cell', 'contact', 'member', 'owner_hash', 'visibility', 'duplicate_of', 'assignee', 'claimed_at', 'routed_issue', 'resolved_ref', 'updated_by'];
 
@@ -24,6 +24,19 @@ export function diffRow(kvRec, worker) {
     const want = toFeedbackRow(kvRec);
     const bad = COMPARE.filter((c) => String(want[c] ?? '') !== String(worker[c] ?? ''));
     if (Number(want.test) !== (worker.test ? 1 : 0)) bad.push('test');
+    return bad;
+}
+
+const RT_FIELDS = ['id', 'type', 'content', 'status', 'pageUrl', 'resourceId', 'createdAt', 'subtype', 'category', 'contact', 'member', 'ownerHash', 'visibility', 'duplicateOf', 'assignee', 'routedIssue', 'resolvedRef', 'updatedBy', 'reply'];
+
+/** d1 档读出来的记录（新表＋discuss_reply 拼回）与 KV 原记录逐字段比；只返回不同的字段名（纯函数）。 */
+export function roundtripDiff(kvRec, item, replies) {
+    const back = fromFeedbackRow(item, replies);
+    const bad = RT_FIELDS.filter((k) => String(back[k] ?? (k === 'visibility' ? 'public' : '')) !== String(kvRec[k] ?? (k === 'visibility' ? 'public' : '')));
+    const want = (kvRec.comments || []).map((c) => c.text);
+    const got = (back.comments || []).map((c) => c.text);
+    if (JSON.stringify(want) !== JSON.stringify(got)) bad.push('comments');
+    if ((back.images?.length ?? 0) !== (kvRec.images?.length ?? 0)) bad.push('images');
     return bad;
 }
 
@@ -68,7 +81,7 @@ export async function run({ base, token, apply = false, fetchImpl = fetch, out =
         const r = await fetchImpl(url, { method: 'POST', headers: { ...H, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
         if (!r.ok) throw new Error(`POST ${url.replace(base, '')} → ${r.status}`);
     };
-    const res = { kv: recs.size, same: 0, missing: [], differ: [], imageMismatch: [], replyPending: [], orphan: [], written: 0, repliesWritten: 0, failed: [] };
+    const res = { kv: recs.size, same: 0, missing: [], differ: [], imageMismatch: [], replyPending: [], roundtripDiffer: [], orphan: [], written: 0, repliesWritten: 0, failed: [] };
     for (const [id, rec] of recs) {
         let w;
         let existingReplies = [];
@@ -77,8 +90,10 @@ export async function run({ base, token, apply = false, fetchImpl = fetch, out =
         const want = (imgs.get(id) || []).filter(Boolean);
         const imgBad = w && (w.images?.length ?? 0) !== want.length;
         const rops = replyOps(rec, existingReplies);
+        let rtBad = false;
+        if (w) { const rd = roundtripDiff(rec, w, existingReplies); if (rd.length) { rtBad = true; res.roundtripDiffer.push({ id, fields: rd }); } }
         if (rops.length) res.replyPending.push(id);
-        if (!d.length && !imgBad && !rops.length) res.same += 1;
+        if (!d.length && !imgBad && !rops.length && !rtBad) res.same += 1;
         else {
             if (d[0] === 'missing') res.missing.push(id); else if (d.length) res.differ.push({ id, cols: d });
             if (imgBad) res.imageMismatch.push(id);
