@@ -320,7 +320,7 @@ export const PENDING_REASONS = {
         "category": "review",
         "route": "human",
         "label": "撤库复核",
-        "hint": "这一格对应的库例被人点过「撤库」，放行后又退回待审；请看图判撤得对不对（字对、框对就是撤错了，恢复库例）",
+        "hint": "这一格对应的库例被人点过「撤库」，放行后又退回待审；请比当年撤的库标与现字：同＝撤错，恢复库例；异＝撤对，只放行现字",
         "ui": "confirm"
     },
     // X05 reader_report：不由管线判出；`guji pending readers` 把意见池里待定的读者改字意见开成条目（src=human:reader），直接写这个原因（反馈与校对合并 P2，2026-12-10）
