@@ -19,6 +19,7 @@ import { fetchMetaHome, formatDataVersion } from './meta-home-data';
 import { useSiteT } from '@/i18n/use-site-t';
 import SearchSuggest from '@/components/common/SearchSuggest';
 import ZhiCatalogCard from './ZhiCatalogCard';
+import { useSiteStats } from '@/lib/site-stats/client';
 
 /** 数据仓库（CC BY-SA 4.0）。只提 book-index，不提 draft（9-30 反馈） */
 export const META_HOME_REPO_URL = 'https://github.com/open-guji/book-index';
@@ -84,6 +85,7 @@ export default function MetaHome({ source, transport }: { source: DataSource; tr
         fetchMetaHome(source).then((s) => { if (!cancelled) setSections(s); });
         return () => { cancelled = true; };
     }, [source]);
+    const siteStats = useSiteStats(source);
     const version = useDataVersion(source);
     return (
         <>
@@ -96,7 +98,7 @@ export default function MetaHome({ source, transport }: { source: DataSource; tr
             version={version ?? undefined}
             repoUrl={META_HOME_REPO_URL}
         />
-        <ZhiCatalogCard sections={sections} />
+        <ZhiCatalogCard stats={siteStats} ready={!!sections} />
         </>
     );
 }

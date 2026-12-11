@@ -274,12 +274,28 @@ test('bundle-data.mjs 整条流程产出 catalog/', () => {
         });
         const tree = JSON.parse(readFileSync(join(dataRoot, 'data', 'catalog', 'tree.json'), 'utf-8'));
         assert.deepEqual(tree, [{
-            id: nodeIdFor(['史部']), label: '史部', count: 1,
-            children: [{ id: nodeIdFor(['史部', '紀傳類']), label: '紀傳類', count: 1 }],
+            id: nodeIdFor(['史部']), label: '史部', count: 1, books: 1,
+            children: [{ id: nodeIdFor(['史部', '紀傳類']), label: '紀傳類', count: 1, books: 1 }],
         }]);
         const page = JSON.parse(readFileSync(join(dataRoot, 'data', 'catalog', nodeIdFor(['史部', '紀傳類']), '1.json'), 'utf-8'));
         assert.deepEqual(page, [{ id: 'aaaaaaaaaaa', title: '史記', classification: ['史部', '紀傳類'] }]);
     } finally {
         rmSync(base, { recursive: true, force: true });
     }
+});
+
+test('buildCatalog：节点 books 只数书（subtype 缺省或 book），单篇（article／poem）只进 count', () => {
+    const works = [
+        { id: 'a', title: '甲', _classifications: [clsN('集部', '別集類')] },
+        { id: 'b', title: '乙', subtype: 'book', _classifications: [clsN('集部', '別集類')] },
+        { id: 'c', title: '丙', subtype: 'poem', _classifications: [clsN('集部', '別集類')] },
+        { id: 'd', title: '丁', subtype: 'article', _classifications: [clsN('集部')] },
+        { id: 'e', title: '戊', subtype: 'poem' },
+    ];
+    const { tree } = buildCatalog(works, {});
+    const ji = tree[0];
+    assert.deepEqual([ji.count, ji.books], [4, 2]);
+    assert.deepEqual([ji.children[0].count, ji.children[0].books], [3, 2]);
+    const un = tree.find((n) => n.id === UNCLASSIFIED_ID);
+    assert.deepEqual([un.count, un.books], [1, 0]);
 });

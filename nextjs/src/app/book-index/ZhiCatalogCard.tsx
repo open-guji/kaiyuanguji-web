@@ -2,31 +2,19 @@
 
 /**
  * 「历代史志」标题栏右侧的「四部分类目录」入口卡（12-11 Sheldon 定：顶栏「目录」「元数据」合并后，
- * 原 /catalog 从这里进）。数字从 sections.json 的 bu 实算，不写死：
- *   作品数 ＝ 各部作品数之和 ＋ 未分类；部 ＝ bu 条数；类 ＝ 各部的 children_total 之和（二级类目）。
+ * 原 /catalog 从这里进）。数字读全站统计 site-stats（lib/site-stats，catalogSummary）：
+ *   作品数 ＝ 各部的书数之和 ＋ 未分类的书（只数书，不含文、诗词等单篇）；部 ＝ 四部条数；类 ＝ 各部二级类目之和。
  * book-index-ui 的 MetaHomeView 没有给该行留插槽，这里把卡片 portal 进 #zhi 分区的第一个子元素（标题栏，flex 行，卡片靠右；
  * 样式契约不许写 .bim-* 选择器，所以按 id＋结构位置取，不按类名）；
  * 找不到该行（没有史志数据、分区整块隐藏）或没有分类数据就不出卡。
  */
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { META_HOME_SECTION_IDS, type MetaHomeSections } from 'book-index-ui';
+import { META_HOME_SECTION_IDS } from 'book-index-ui';
 import { CATALOG_PATH } from '@/app/catalog/catalog-route';
 import { useSiteT } from '@/i18n/use-site-t';
-
-export interface CatalogCardStats {
-    works: number;
-    bu: number;
-    classes: number;
-}
-
-/** 从分区数据算卡片上的数字；没有分类数据（bu 为空）返回 null */
-export function catalogCardStats(s: Pick<MetaHomeSections, 'bu' | 'unclassified'>): CatalogCardStats | null {
-    if (!s.bu.length) return null;
-    const works = s.bu.reduce((n, b) => n + b.count, 0) + s.unclassified;
-    const classes = s.bu.reduce((n, b) => n + b.children_total, 0);
-    return { works, bu: s.bu.length, classes };
-}
+import { catalogSummary } from '@/lib/site-stats/normalize';
+import type { SiteStats } from '@/lib/site-stats/types';
 
 const CSS = `
 .og-zhi-card { margin-left: auto; align-self: center; display: block; padding: 8px 14px; min-width: 200px;
@@ -37,13 +25,14 @@ const CSS = `
 @media (max-width: 720px) { .og-zhi-card { margin-left: 0; align-self: stretch; } }
 `;
 
-export default function ZhiCatalogCard({ sections }: { sections: MetaHomeSections | null }) {
+/** ready：分区数据已渲染（#zhi 行出现后才找得到挂载点） */
+export default function ZhiCatalogCard({ stats: siteStats, ready }: { stats: SiteStats | null; ready: boolean }) {
     const t = useSiteT();
     const [host, setHost] = useState<Element | null>(null);
-    const stats = sections ? catalogCardStats(sections) : null;
+    const stats = catalogSummary(siteStats);
     useEffect(() => {
         setHost(stats ? document.getElementById(META_HOME_SECTION_IDS.zhi)?.firstElementChild ?? null : null);
-    }, [stats]);
+    }, [stats, ready]);
     if (!stats || !host) return null;
     return createPortal(
         <>

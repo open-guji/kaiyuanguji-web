@@ -111,14 +111,27 @@ describe('/index 首页态（原 /book-index）', () => {
         expect(screen.getByRole('link', { name: '进入目录 →' }).getAttribute('href')).toBe('/catalog?node=all');
     });
 
-    it('「历代史志」标题栏右侧有「四部分类目录」卡：作品数、部数、类数从数据实算，链接到 /catalog', async () => {
-        mockFetch({ 'meta-home/sections.json': SECTIONS });
+    it('「历代史志」标题栏右侧有「四部分类目录」卡：作品数只数书（不含单篇），部数、类数取全站统计，链接到 /catalog', async () => {
+        mockFetch({
+            'meta-home/sections.json': SECTIONS,
+            'site-stats.json': {
+                works: { books: 90, pieces: 54779, total: 54869, bySubtype: { poem: 54779 } },
+                catalog: { bu: [{ id: 'c0000000001', label: '經部', books: 50, total: 13065, classes: 10 }], unclassified: 40 },
+            },
+        });
         render(<BookIndexPage />);
         const card = await screen.findByRole('link', { name: /^四部分类目录/ });
         expect(card.getAttribute('href')).toBe('/catalog');
-        // 13,065（经部）＋ 41,804（未分类）；1 部；children_total 10
-        expect(card.textContent).toContain('54,869 部作品，分 1 部 10 类');
+        // 书数：50（经部）＋ 40（未分类）；1 部；10 类。经部总数 13,065 含单篇，不进卡片
+        expect(card.textContent).toContain('90 部作品，分 1 部 10 类');
         expect(card.parentElement).toBe(document.getElementById('zhi')!.firstElementChild);
+    });
+
+    it('没有全站统计（旧数据）：不出卡，不拿含单篇的总数顶替', async () => {
+        mockFetch({ 'meta-home/sections.json': SECTIONS });
+        render(<BookIndexPage />);
+        await screen.findByRole('heading', { level: 2, name: '历代史志' });
+        expect(screen.queryByRole('link', { name: /四部分类目录/ })).toBeNull();
     });
 
     it('取不到分区数据：只出检索框、最近浏览与授权说明', async () => {

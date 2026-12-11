@@ -30,6 +30,7 @@
 import { createHash } from 'crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, writeFileSync } from 'fs';
 import { assertDerivedDir, classificationOf, indexDirFor, readEntryDoc, reportEntryReads, taxonomyFileFor } from './lib/derived.mjs';
+import { isBookWork } from './lib/work-kind.mjs';
 import { dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
 
@@ -160,14 +161,21 @@ export function buildCatalog(works, opts = {}) {
     const roots = new Map();
     const unclassified = { id: UNCLASSIFIED_ID, label: UNCLASSIFIED_LABEL, key: '', cards: [], children: new Map() };
     const stats = { total: 0, classified: 0, unclassified: 0, byTop: {} };
+    // 书（不含文、诗词等单篇）的计数：节点 books 字段；站内「作品数」一律按书算（lib/work-kind.mjs）
+    const bookCount = new WeakMap();
+    const tally = (node, card) => {
+        node.cards.push(card);
+        if (bookCount.get(card)) node.books = (node.books ?? 0) + 1;
+    };
 
     for (const d of works) {
         const card = makeCard(d);
+        bookCount.set(card, isBookWork(d));
         stats.total++;
         const path = card.classification ?? [];
         if (!path.length) {
             stats.unclassified++;
-            unclassified.cards.push(card);
+            tally(unclassified, card);
             continue;
         }
         stats.classified++;
@@ -180,7 +188,7 @@ export function buildCatalog(works, opts = {}) {
                 node = { id: nodeIdFor(sub), label: path[i], key: sub.join('/'), cards: [], children: new Map() };
                 level.set(path[i], node);
             }
-            node.cards.push(card);
+            tally(node, card);
             level = node.children;
         }
     }
@@ -208,7 +216,7 @@ export function buildCatalog(works, opts = {}) {
     });
     const finish = (node, isTop) => {
         lists.set(node.id, node.cards.sort(compare));
-        const out = { id: node.id, label: node.label, count: node.cards.length };
+        const out = { id: node.id, label: node.label, count: node.cards.length, books: node.books ?? 0 };
         if (node.children.size) {
             out.children = sortSiblings([...node.children.values()], false).map((c) => finish(c, false));
         }
@@ -302,6 +310,7 @@ export function bundleCatalog({ index, rootDirFor, dataDir, taxonomyFile, log = 
             // 被并条目：页面会 308 到目标，总目里不再列
             if (d.merged_into) { merged++; continue; }
             if (!d.id) d.id = item.id;
+            if (d.subtype === undefined && item.subtype) d.subtype = item.subtype; // 详情本身不带 subtype，取索引条目的
             const root = item._root ?? 'official';
             const r = (perRoot[root] ??= { classified: 0, unclassified: 0 });
             if (classificationPath(classificationOf(d)).length) r.classified++; else r.unclassified++;
