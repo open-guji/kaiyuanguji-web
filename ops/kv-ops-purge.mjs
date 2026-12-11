@@ -2,7 +2,8 @@
 /**
  * 清掉 web_inbox（kind=kv）里已迁走的运维旧行（web_inbox 拆分第 3 步收尾，Sheldon 12-11 点头「可以删」）：
  *   err_*（已进 app_log）、ratelimit:*、oauth_code_jti:*（短命数据，已改走 Worker 新表）。
- * 不动：errsig_*、notify:feedback、ERROR_VIEW_TOKEN（还有别处在用，另议）。
+ * 另删 `ERROR_VIEW_TOKEN` 这一行（令牌误存在业务表；代码只读环境变量，Admin 12-11 确认无人读写；不做备份，免得把令牌抄进文件）。
+ * 不动：errsig_*（Admin 错误页「按签名标记已处理」在用）、notify:feedback（feedback.js 在用）。
  * 安全闸：err_ 行只有「同 id 已在 app_log 里」才删，否则跳过并计数；默认 dry-run；日志只打计数。删之前须已有私有备份。
  *
  * 用法：WEB_INBOX_TOKEN=<web 或 main 令牌> node ops/kv-ops-purge.mjs [--apply]
@@ -36,8 +37,9 @@ export async function purge({ base, token, apply = false, fetchImpl = fetch, out
     const safeErr = errKeys.filter((k) => inTable.has(k));
     const rl = await listKv('ratelimit:');
     const jti = await listKv('oauth_code_jti:');
-    const todo = [...safeErr, ...rl, ...jti];
-    const res = { mode: apply ? 'apply' : 'dry-run', errRows: errKeys.length, errInTable: safeErr.length, errSkipped: errKeys.length - safeErr.length, ratelimitRows: rl.length, jtiRows: jti.length, deleted: 0, failed: 0 };
+    const tokenRow = (await listKv('ERROR_VIEW_TOKEN')).filter((k) => k === 'ERROR_VIEW_TOKEN');
+    const todo = [...safeErr, ...rl, ...jti, ...tokenRow];
+    const res = { mode: apply ? 'apply' : 'dry-run', errRows: errKeys.length, errInTable: safeErr.length, errSkipped: errKeys.length - safeErr.length, ratelimitRows: rl.length, jtiRows: jti.length, tokenRows: tokenRow.length, deleted: 0, failed: 0 };
     if (apply) {
         let i = 0;
         const worker = async () => {
