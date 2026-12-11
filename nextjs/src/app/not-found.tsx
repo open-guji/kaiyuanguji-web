@@ -31,7 +31,7 @@ export default function NotFound() {
                 <p className="mt-6 text-[var(--color-ink-2)]">
                     <Link href="/catalog" className="text-[var(--color-zhu)] underline-offset-4 hover:underline"><T k="common.notFound.catalog" /></Link>
                     <span aria-hidden="true" className="mx-3 text-[var(--color-ink-3)]">·</span>
-                    <Link href="/book-index" className="text-[var(--color-zhu)] underline-offset-4 hover:underline"><T k="common.notFound.search" /></Link>
+                    <Link href="/index" className="text-[var(--color-zhu)] underline-offset-4 hover:underline"><T k="common.notFound.search" /></Link>
                 </p>
             </div>
         </LayoutWrapper>
