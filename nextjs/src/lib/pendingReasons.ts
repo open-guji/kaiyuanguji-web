@@ -170,6 +170,15 @@ export const PENDING_REASONS = {
         "hint": "知道是哪个字，但不确定本书刻的是哪种写法，只在组内写法里挑",
         "ui": "pick"
     },
+    // C01 stage_missing：刻例数读不到（没接字形库／库读错／空壳），带 lib_miss 码（5a 判 diff）的有参校字的格；detail 写缺的是什么（现只有 glyph_db，后续加 group_model／group_prompt／ref_corpus／alt_cols）。原落 lib_unrecognized 细分 lib_diff（12-10 起；更早落 lib_missing，全唐文 99/100 格误标）。classify 在 lib_missing 分支里直接给，不走 priority 顺序
+    "stage_missing": {
+        "code": "C01",
+        "category": "stage",
+        "route": "algo",
+        "label": "管线缺件",
+        "hint": "这一格没法判，因为管线缺了东西（字形库读不到、字组模型或提示词缺、参校本读不到）；先补件重跑，不用人看",
+        "ui": "confirm"
+    },
     // L01 lib_missing：参校字在本书库里 0 例（第一次进库；刻例只算本书版本，借来的不算；A23 11-06）。11-07 起只留这一种：5a 判 diff 但本书库已有这个字（≥3 例）的印糊整字改归 L05／L04，整理本这一位没字的（ref_blank）改归 R02。没接字形库时（不知道刻例数）仍按 5a 判 diff（why 含 lib_miss／「库里没有」）归这里
     "lib_missing": {
         "code": "L01",
@@ -305,6 +314,15 @@ export const PENDING_REASONS = {
         "hint": "上一单留下的格，请照书影核定",
         "ui": "pick"
     },
+    // X06 evict_recheck：doubt 码 evict_review（cv seed_admit 撤库重审闸，库内刻例审阅卡上人点了撤库），且不在切分线核无误清单里，也没有别的切坏证据（并格、碎片、jiazhu_uneven）。原归 seg_defect 细分 evict_review：撤库的理由多半是库例标错字或切坏，不是这一格的框坏；去向是库线复核（全唐文 w24 061–072：seg_defect 34 格里 13 格是它，11 格机器＝参校、分 ≥0.97）
+    "evict_recheck": {
+        "code": "X06",
+        "category": "review",
+        "route": "human",
+        "label": "撤库复核",
+        "hint": "这一格对应的库例被人点过「撤库」，放行后又退回待审；请比当年撤的库标与现字：同＝撤错，恢复库例；异＝撤对，只放行现字",
+        "ui": "confirm"
+    },
     // X05 reader_report：不由管线判出；`guji pending readers` 把意见池里待定的读者改字意见开成条目（src=human:reader），直接写这个原因（反馈与校对合并 P2，2026-12-10）
     "reader_report": {
         "code": "X05",
@@ -362,7 +380,8 @@ export const REASON_CATEGORIES: Record<string, string> = {
     "reference": "参校本缺位",
     "mismatch": "与参校本不一致",
     "review": "复审与其他",
-    "anchor": "标点专名重挂"
+    "anchor": "标点专名重挂",
+    "stage": "管线缺件"
 };
 /** 旧名 → 新名（2026-11-06 Sheldon 定：P01 ref_replaced→ref_ocr_diff「识别字与参校本对位时就不同」，P02 ref_mismatch→ref_final_diff「对位一致、最后定字与参校本不同」）。读旧单时先换成新名 */
 export const PENDING_REASON_RENAMED: Record<string, PendingReason> = {
