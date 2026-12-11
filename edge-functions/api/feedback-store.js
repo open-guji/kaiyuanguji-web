@@ -169,6 +169,7 @@ export function withFeedbackD1(kv, { base, token, fetchImpl, sha256Hex }) {
     try { return await call(conf, 'GET', `/v1/web/feedback?id=${encodeURIComponent(id)}`); } catch (e) { if (e && e.status === 404) return null; throw e; }
   };
   return {
+    ...(kv.rate ? { rate: kv.rate, claimJti: kv.claimJti } : {}), // 限流／jti 方法原样透传（ops-store.js）
     async get(key, type) {
       const im = IMG_RE.exec(key);
       if (im) {
