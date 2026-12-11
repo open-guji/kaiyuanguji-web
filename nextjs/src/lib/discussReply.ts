@@ -1,7 +1,7 @@
 /** 讨论回复（Worker discuss_reply 表，经 /api/discuss-reply）：加、改、删与本人凭据。凭据（editKey）只存在本机浏览器，服务端只存它的哈希。 */
 export const DISCUSS_REPLY_API = '/api/discuss-reply';
 
-export type ReplyRow = { id: string; name: string; member: string; text: string; ts: number; edited_ts: number | null };
+export type ReplyRow = { id: string; name: string; member: string; text: string; ts: number; edited_ts: number | null; staff?: boolean };
 export type RefKind = 'item' | 'span' | 'feedback' | 'entity' | 'page';
 
 const KEYS = 'kyg-dr-keys';

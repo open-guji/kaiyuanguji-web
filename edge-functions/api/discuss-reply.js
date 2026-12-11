@@ -7,7 +7,7 @@
 //
 // 本人改删：匿名者用浏览器里存的 editKey（一条回复一把，随机串；这里只取 sha256 前 32 位转给 Worker，editKey 本身不存）；
 // 登录会员另外带上服务端从 session cookie 验出的会员号，前端传的 member 一律不认。回复的称呼：会员用昵称，匿名者自己填。
-// 公开读不返回凭据哈希。读到不到回 503。
+// 站方回复（staff）：只按服务端验出的会员角色（reviewer／editor／admin）判，前端传的不算；公开读不返回凭据哈希。删＝Worker 硬删。读到不到回 503。
 
 import { getCorsHeaders, ALLOWED_ORIGINS, readWorkerGet, workerPost, memberFromRequest, getKV, hashEditKey } from './feedback.js';
 import { checkRateLimit } from './cellreview.js';
@@ -78,7 +78,8 @@ export async function onRequestPost(context) {
       if (b.volume !== undefined && b.volume !== '' && !(typeof b.volume === 'string' && RE_VOL.test(b.volume))) return bad(headers, 'volume 无效', 'volume');
       const name = member ? (member.nickname || member.code || '') : cleanName(b.name);
       if (!name) return bad(headers, `称呼必填，不超过 ${NAME_MAX} 字`, 'name');
-      body = { op, ref_kind: b.ref_kind, ref_id: b.ref_id, book: b.book_id || '', vol: b.volume || '', name: cleanName(name) || name.slice(0, NAME_MAX), text, ...who };
+      const staff = !!(member && ['reviewer', 'editor', 'admin'].includes(member.role));
+      body = { op, staff, ref_kind: b.ref_kind, ref_id: b.ref_id, book: b.book_id || '', vol: b.volume || '', name: cleanName(name) || name.slice(0, NAME_MAX), text, ...who };
     } else {
       if (typeof b.id !== 'string' || !RE_ID.test(b.id)) return bad(headers, 'id 无效', 'id');
       body = op === 'edit' ? { op, id: b.id, text, ...who } : { op, id: b.id, ...who };
