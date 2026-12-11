@@ -19,6 +19,7 @@
 //         mode      plain|exact|near（旧值 fuzzy 当 plain）
 //         group     book|none        limit 1..50        per_book 1..20
 //         books     书 id 逗号分隔，最多 20 个（「本书内搜索」用）      cursor  上游给的不透明游标，原样传
+//         sort default|order   period 12 个时代键逗号分隔   year_from／year_to 整数 −3000…2100（引擎 0.5.0 起，规范 §4.1／§4.6）
 //       不合法 → 400 { error: 'bad_query', message }。
 //   GET /api/fulltext?op=fetch&id=<段落 id>&context=0..3
 //       → 上游 /v1/fetch（规范 4.3），看上下文用。
@@ -198,6 +199,11 @@ async function currentSwitch(config) {
 
 class BadQuery extends Error {}
 
+/** 成书时代轴（12 值，规范 §4.6；与引擎 bookmeta.PERIODS 一致） */
+const PERIODS = ['pre-qin', 'qin-han', 'three-kingdoms', 'jin', 'nanbeichao', 'sui-tang', 'five-dynasties', 'song', 'liao-jin-yuan', 'ming', 'qing', 'modern'];
+const YEAR_MIN = -3000;
+const YEAR_MAX = 2100;
+
 function intParam(sp, name, def, lo, hi) {
   const raw = sp.get(name);
   if (raw === null || raw === '') return def;
@@ -231,6 +237,24 @@ function parseSearchParams(sp) {
   p.set('per_book', String(intParam(sp, 'per_book', 3, 1, MAX_PER_BOOK)));
   if (books.length) p.set('books', books.join(','));
   if (cursor) p.set('cursor', cursor);
+  // 引擎 0.5.0 起的筛选与排序（规范 §4.1／§4.6）：sort 只认 default／order；period 取 12 个时代键（逗号分隔，去重按轴序）；
+  // year_from／year_to 整数 −3000…2100（公元前用负数），from > to 报 bad_query。不带就不传，缓存键与旧版一致
+  const sort = sp.get('sort') || '';
+  if (sort && sort !== 'default' && sort !== 'order') throw new BadQuery('sort 取值只能是 default 或 order');
+  if (sort === 'order') p.set('sort', 'order');
+  const periodRaw = sp.get('period') || '';
+  if (periodRaw) {
+    const ks = [...new Set(periodRaw.split(',').map((x) => x.trim()).filter(Boolean))];
+    if (ks.some((k) => !PERIODS.includes(k))) throw new BadQuery('period 里有未知时代键');
+    if (ks.length) p.set('period', PERIODS.filter((k) => ks.includes(k)).join(','));
+  }
+  const yf = sp.get('year_from');
+  const yt = sp.get('year_to');
+  const from = yf ? intParam(sp, 'year_from', 0, YEAR_MIN, YEAR_MAX) : null;
+  const to = yt ? intParam(sp, 'year_to', 0, YEAR_MIN, YEAR_MAX) : null;
+  if (from !== null && to !== null && from > to) throw new BadQuery('year_from 不能大于 year_to');
+  if (from !== null) p.set('year_from', String(from));
+  if (to !== null) p.set('year_to', String(to));
   return p.toString();
 }
 
