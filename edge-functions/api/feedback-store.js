@@ -1,10 +1,7 @@
 // 反馈存储层（web_inbox 拆分第 2 步，12-11）：feedback.js 仍按旧 KV 的形状（fb_<id> 记录、fbimg:<id>:<序> 截图）读写，
 // 这里把这两类键接到 Worker 的 feedback／feedback_image 表（guji-workspace-data v0.1.19／v0.1.20，POST／GET /v1/web/feedback）。
 //
-//   FEEDBACK_STORE 未设或 kv ：行为与以前完全一样（缺省，KV 真源）。
-//   FEEDBACK_STORE=d1        ：fb_／fbimg: 的读写**全部**走新表，KV 里的旧行不再读写（Sheldon 12-11：迁移不双写，建好新表后读写一起切，切完核一致性）。
-//                              其它键（限速、成员、邀请…）原样走 KV。回退＝把变量改回 kv，但切换后新写的反馈只在新表里，回退前先用
-//                              ops/feedback-backfill.mjs 的反向对账确认，别直接回退。
+// 12-11 起固定如此（Sheldon：不设开关，代码直接切）：fb_／fbimg: 的读写全部走新表，KV 里的旧行不再读写，其它键（限速、成员、邀请…）原样走 KV。
 //
 // reply／comments 不在 feedback 表里（Sheldon 12-11）：站方回复与读者评论都在 discuss_reply（ref_kind='feedback'）。
 // 读时把 discuss_reply 拼回旧记录形状（reply＝最近一条 staff 回复；comments＝其余回复），写时把记录里 reply／comments 的变化翻成 discuss_reply 的增改删，
@@ -19,10 +16,6 @@ const KNOWN = new Set([
 const ID_RE = /^fb_\d{10,14}_[a-z0-9]{1,8}$/;
 const TYPES = ['bug', 'resource', 'suggestion', 'contact', 'other'];
 const STATUSES = ['pending', 'in_progress', 'resolved', 'wontfix', 'duplicate'];
-
-export function feedbackStoreMode(v) {
-  return String(v || '').trim().toLowerCase() === 'd1' ? 'd1' : 'kv';
-}
 
 const ms = (iso) => { const t = Date.parse(iso); return Number.isFinite(t) ? t : null; };
 const str = (v) => (typeof v === 'string' ? v : '');
@@ -165,11 +158,10 @@ async function call({ base, token, fetchImpl = fetch }, method, path, body) {
 }
 
 /**
- * d1 档：把 kv 里 fb_／fbimg: 两类键接到 Worker；其它键原样走 kv。mode≠d1 原样返回 kv。
+ * 把 kv 里 fb_／fbimg: 两类键接到 Worker；其它键原样走 kv。
  * sha256Hex 由 feedback.js 传入（算站方凭据哈希）。
  */
-export function withFeedbackD1(kv, { mode, base, token, fetchImpl, sha256Hex }) {
-  if (mode !== 'd1') return kv;
+export function withFeedbackD1(kv, { base, token, fetchImpl, sha256Hex }) {
   const conf = { base, token, fetchImpl };
   const pending = new Map(); // id → 先到的截图（kvPost 先写图再写记录）
   const isFb = (k) => typeof k === 'string' && k.startsWith('fb_');

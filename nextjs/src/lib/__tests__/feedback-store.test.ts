@@ -121,14 +121,7 @@ function fakeWorker() {
 }
 
 describe('withFeedbackD1', () => {
-    const mk = (kv: ReturnType<typeof fakeKv>, w: ReturnType<typeof fakeWorker>, mode = 'd1') => S.withFeedbackD1(kv, { mode, base: 'https://w', token: 't', fetchImpl: w.f, sha256Hex: cryptoHex });
-    it('kv 档：原样返回同一个对象；d1 才切（其它写法都算 kv）', () => {
-        const kv = fakeKv();
-        expect(mk(kv, fakeWorker(), 'kv')).toBe(kv);
-        expect(S.feedbackStoreMode(undefined)).toBe('kv');
-        expect(S.feedbackStoreMode('dual')).toBe('kv');
-        expect(S.feedbackStoreMode(' D1 ')).toBe('d1');
-    });
+    const mk = (kv: ReturnType<typeof fakeKv>, w: ReturnType<typeof fakeWorker>) => S.withFeedbackD1(kv, { base: 'https://w', token: 't', fetchImpl: w.f, sha256Hex: cryptoHex });
     it('写入后读回：记录、截图（先写图后写记录）、站方回复与评论都完整；KV 里一行也没动', async () => {
         const kv = fakeKv(); const w = fakeWorker(); const s = mk(kv, w);
         await s.put(`fbimg:${ID}:0`, JSON.stringify({ type: 'image/png', data: 'AAEC' }));
