@@ -71,3 +71,9 @@
     .count { margin-left: 0; }
     .modeHint { flex-basis: 100%; }
 }
+
+.syntax { margin: 6px 2px 0; font-size: 12.5px; color: var(--bim-meta-fg, #7a7068); }
+.filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 10px 0 0; font-size: 13.5px; color: var(--bim-meta-fg, #7a7068); }
+.filterItem { display: inline-flex; align-items: center; gap: 6px; }
+.filters select, .year { font: inherit; font-size: 13.5px; padding: 3px 6px; border: 1px solid var(--bim-rule-dashed, #cfc6b8); background: var(--bim-card-bg, #fffdf8); color: var(--bim-ink, #2b2622); }
+.year { width: 6.5em; }

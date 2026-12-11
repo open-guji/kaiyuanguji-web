@@ -57,7 +57,18 @@ export interface FulltextParams {
     limit?: number;
     per_book?: number;
     cursor?: string | null;
+    /** 按成书时代筛（12 个时代键，见 FULLTEXT_PERIODS）与成书年上下限（含，公元前用负数） */
+    period?: string[];
+    year_from?: number;
+    year_to?: number;
 }
+
+/** 成书时代轴（与引擎、代理一致，规范 §4.6）：键 → 显示名（繁体，页面按简繁开关转换） */
+export const FULLTEXT_PERIODS: { key: string; label: string }[] = [
+    { key: 'pre-qin', label: '先秦' }, { key: 'qin-han', label: '秦漢' }, { key: 'three-kingdoms', label: '三國' }, { key: 'jin', label: '晉' },
+    { key: 'nanbeichao', label: '南北朝' }, { key: 'sui-tang', label: '隋唐' }, { key: 'five-dynasties', label: '五代' }, { key: 'song', label: '宋' },
+    { key: 'liao-jin-yuan', label: '遼金元' }, { key: 'ming', label: '明' }, { key: 'qing', label: '清' }, { key: 'modern', label: '近現代' },
+];
 
 export type FulltextError =
     | { ok: false; kind: 'bad_query'; status: 400; message?: string }
@@ -88,6 +99,9 @@ export function buildFulltextUrl(p: FulltextParams, base = FULLTEXT_ENDPOINT): s
         if (typeof v === 'number' && Number.isFinite(v)) u.set(k, String(Math.trunc(v)));
     }
     if (p.cursor) u.set('cursor', p.cursor);
+    if (p.period?.length) u.set('period', p.period.join(','));
+    if (typeof p.year_from === 'number' && Number.isFinite(p.year_from)) u.set('year_from', String(Math.trunc(p.year_from)));
+    if (typeof p.year_to === 'number' && Number.isFinite(p.year_to)) u.set('year_to', String(Math.trunc(p.year_to)));
     return `${base}?${u.toString()}`;
 }
 
