@@ -137,8 +137,36 @@ export async function buildVersionBody(info, fetchImpl) {
   return body;
 }
 
-export async function onRequestGet() {
-  const body = await buildVersionBody(BUILD_INFO, fetch);
+// 指针结果在函数实例内缓存：COS 抖动时 /api/version 单次可达 6~17 秒（两个指针各 8 秒超时 + 重试），
+// 而「此刻的版本」并不需要每次都现读。新鲜期内直接回；过期后先回旧值、后台刷新（stale-while-revalidate），
+// 只有实例刚起来的第一次才会真等 COS。读失败（带 dataError/webPointerError）的结果只缓存很短，别把故障放大。
+// 响应头不变（no-store）：不让 CDN 缓存，缓存只在这里，且用 pointerAgeMs 如实告知多旧。
+const FRESH_MS = 30_000;
+const FRESH_FAIL_MS = 3_000;
+const STALE_MAX_MS = 10 * 60_000;
+let cached = null; // { body, at, ok }
+let inflight = null;
+
+function refresh() {
+  if (!inflight) {
+    inflight = buildVersionBody(BUILD_INFO, fetch)
+      .then((body) => { cached = { body, at: Date.now(), ok: !body.dataError && !body.webPointerError }; return cached; })
+      .finally(() => { inflight = null; });
+  }
+  return inflight;
+}
+
+export async function onRequestGet(context) {
+  const age = cached ? Date.now() - cached.at : Infinity;
+  let entry = cached;
+  if (!cached || age > STALE_MAX_MS) {
+    entry = await refresh();
+  } else if (age > (cached.ok ? FRESH_MS : FRESH_FAIL_MS)) {
+    const p = refresh().catch(() => {});
+    if (context && typeof context.waitUntil === 'function') context.waitUntil(p);
+    // 没有 waitUntil 的运行环境：不等它，旧值先回（promise 仍会在实例存活期间跑完）
+  }
+  const body = { ...entry.body, now: new Date().toISOString(), pointerAgeMs: Date.now() - entry.at };
   return new Response(JSON.stringify(body), { status: 200, headers: HEADERS });
 }
 
