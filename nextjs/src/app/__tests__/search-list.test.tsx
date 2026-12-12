@@ -74,11 +74,15 @@ describe('结果页签进地址（overview#359 P2-3）', () => {
     afterEach(() => { qs = DEFAULT_QS; push.mockClear(); replace.mockClear(); });
 
     it('?tab= 读出页签，单复数都认；没有或认不出就是「全部」', () => {
-        for (const [tab, want] of [['work', 'work'], ['works', 'work'], ['entity', 'entity'], ['book', 'book'], ['x', 'all']] as const) {
+        for (const [tab, want] of [['work', 'work'], ['works', 'work'], ['entity', 'entity'], ['x', 'all']] as const) {
             qs = `q=史記&tab=${tab}`;
             render(<BookIndexPage />);
             expect(captured.props?.resultTab).toBe(want);
         }
+        // book-index-ui 0.66.24 起「版本」页签并入「作品」（?tab=book 读成 work）；CI 装的是 latest，旧版本仍读成 book，两种都收
+        qs = 'q=史記&tab=book';
+        render(<BookIndexPage />);
+        expect(['book', 'work']).toContain(captured.props?.resultTab);
         qs = 'q=史記';
         render(<BookIndexPage />);
         expect(captured.props?.resultTab).toBe('all');
