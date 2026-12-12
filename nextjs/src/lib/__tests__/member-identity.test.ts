@@ -61,6 +61,16 @@ describe('投票人', () => {
         await cr.onRequestPost(post({ ...base, a: '1:1:1' }, { cookie: `${cookie('a@x.com', 2)}x` }));
         for (const [k] of votes()) expect(k).toMatch(/:[0-9a-f]{16}$/);
     });
+    it('票上记投票人当时的角色 role（匿名 anon）：由 cookie 验出，请求体里自报的 role 不采信', async () => {
+        await cr.onRequestPost(post({ ...base, role: 'admin' }));
+        expect(JSON.parse(votes()[0][1]).role).toBe('anon');
+        for (const role of ['reader', 'reviewer', 'editor', 'admin']) {
+            inbox.reset(); inbox.install(); cr.resetMemRateLimit();
+            members.set('member:a@x.com', JSON.stringify({ role, tokenVersion: 1 }));
+            await cr.onRequestPost(post({ ...base, role: 'admin' }, { cookie: cookie('a@x.com') }));
+            expect(JSON.parse(votes()[0][1]).role).toBe(role);
+        }
+    });
     it('请求体里自报的 member／uid／voter 一律忽略', async () => {
         await cr.onRequestPost(post({ ...base, member: 'ZZZZZZZZ', code: 'ZZZZZZZZ', voter: 'ZZZZZZZZ' }));
         expect(votes()[0][0]).not.toContain('ZZZZZZZZ');

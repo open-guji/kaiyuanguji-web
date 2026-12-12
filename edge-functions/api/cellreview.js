@@ -325,12 +325,14 @@ export async function onRequestPost(context) {
     stage = 'voter';
     const { aid, ...rest } = v.value;
     const ip = getClientIp(context.request) || '';
-    const { voter } = await submitterVoter(context.request, context, aid, ip);
+    const { voter, member } = await submitterVoter(context.request, context, aid, ip);
     const key = voteKey(rest, voter);
     // iph＝HMAC-SHA256(CELLREVIEW_IP_KEY, ip) 截断：同一 IP 换 aid 也能在统计时识别出来再去重，防刷票；
     // 不存 IP 明文。未加盐的哈希可被穷举还原 IPv4，所以没配密钥就不存 iph。
     const iph = ip ? await ipHash(context, ip) : '';
-    const record = { v: 1, ...rest, voter, ...(iph ? { iph } : {}), ts: Date.now() };
+    // role＝投票人当时的会员角色（匿名写 'anon'），由 session cookie 验出、不采信请求体。manager 凭它定票能不能直接落字：
+    // 12-12 Sheldon 定「匿名、reader 的票不自动落字，reviewer／editor／admin 才自动落」（guji-manager voter.may_land）。
+    const record = { v: 1, ...rest, voter, role: member ? String(member.role || 'reader') : 'anon', ...(iph ? { iph } : {}), ts: Date.now() };
     // D1 是真源：写不成回 500，读者端会排队重试（同键同值幂等）
     stage = 'write';
     const tw = Date.now();
