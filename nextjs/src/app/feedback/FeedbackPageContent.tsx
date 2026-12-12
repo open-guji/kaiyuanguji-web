@@ -13,6 +13,7 @@ import { useSiteT } from '@/i18n/use-site-t';
 import type { SiteMessageKey } from '@/i18n/translate';
 import { boardLabel, boardOf } from '@/lib/discuss-boards';
 import PostCard from '@/components/discuss/PostCard';
+import FeedbackImages from '@/components/feedback/FeedbackImages';
 
 const TYPE_LABEL_KEY: Record<string, SiteMessageKey> = {
     ...Object.fromEntries(FEEDBACK_TYPES.map((t) => [t.value, t.labelKey])),
@@ -208,6 +209,7 @@ export default function FeedbackPageContent({ board }: { board?: string } = {}) 
                                         <p className="og-fb-claimed">{t('feedback.page.claimed', { block: t(BLOCK_LABEL_KEY[a]) })}</p>
                                     );
                                 })()}
+                                        <FeedbackImages id={item.id} count={(item as { imageCount?: number }).imageCount} />
                                         <FeedbackExtras item={extra} hideComments onChanged={() => { reloadMine(); void load(true); }} />
                                     </PostCard>
                                 </li>

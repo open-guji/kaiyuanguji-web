@@ -559,10 +559,11 @@ async function checkRateLimit(kv, request, cost = 1) {
   }
 }
 
-// --- 截图（读者可选，最多 3 张，只给站方看）---
+// --- 截图（读者可选，最多 3 张；公开反馈的截图公开）---
 // 存放：每张单独一条 KV（key `fbimg:<反馈id>:<序号>`，不以 fb_ 开头，列反馈扫不到），值 {type,data(base64)}。
-// 反馈记录里只存 images:[{type,size}]。公开读（toPublic）整个剔除 images，连张数都不露；
-// 取图只走 GET ?image=<id>.<n>，要管理凭证（token 或成员 cookie）。
+// 反馈记录里只存 images:[{type,size}]。公开读（toPublic）剔除 images 数组，只露 imageCount；
+// 取图只走 GET ?image=<id>.<n>：管理凭证（token 或成员 cookie）都能取；
+// 其余人只能取「公开可见」反馈（isPubliclyVisible）的截图（12-12 Sheldon 定：截图公开）。
 const IMAGE_PREFIX = 'fbimg:';
 const MAX_IMAGES = 3;
 const MAX_IMAGE_BYTES = 700 * 1024; // 解码后单张上限（浏览器端先压到 ~400KB 内）
@@ -703,6 +704,8 @@ function toPublic(rec) {
   }
   // 旧记录没有 subtype：读时按 unspecified，不回写
   if (!rest.subtype) rest.subtype = 'unspecified';
+  // 截图公开：只露张数（图本身走 ?image=<id>.<n>）
+  if (Array.isArray(images) && images.length) rest.imageCount = Math.min(images.length, 3);
   // 旧记录没有 category：读时按 type 推，不回写
   if (!rest.category) rest.category = legacyCategory(rest.type);
   if (typeof rest.content === 'string') rest.content = desensitizeText(rest.content);
@@ -1149,11 +1152,15 @@ async function publicKvList(context, kv, headers, limit, cursor, resourceId, byp
 async function imageResponse(context, ref, headers) {
   let ok = checkAdminAuth(bearerToken(context.request), context).ok;
   if (!ok) ok = !!(await checkMemberCookie(context.request, context, ['reviewer', 'editor', 'admin']));
-  if (!ok) {
-    return new Response(JSON.stringify({ success: false, error: '未授权' }), { status: 401, headers });
-  }
   const m = /^(fb_[0-9]+_[a-z0-9]{1,8})\.([0-2])$/.exec(ref);
   const kv = getKV(context);
+  if (!ok) {
+    // 非管理：只给公开可见的反馈的截图（隐藏／测试／想参与一律不给）
+    const owner = m && kv ? await kv.get(m[1], 'json') : null;
+    if (!isPubliclyVisible(owner)) {
+      return new Response(JSON.stringify({ success: false, error: '截图不存在' }), { status: 404, headers });
+    }
+  }
   const rec = m && kv ? await kv.get(`${IMAGE_PREFIX}${m[1]}:${m[2]}`, 'json') : null;
   if (!rec || typeof rec.data !== 'string' || !['image/jpeg', 'image/png', 'image/webp'].includes(rec.type)) {
     return new Response(JSON.stringify({ success: false, error: '截图不存在' }), { status: 404, headers });
@@ -1164,7 +1171,7 @@ async function imageResponse(context, ref, headers) {
     headers: {
       'Access-Control-Allow-Origin': headers['Access-Control-Allow-Origin'],
       'Content-Type': rec.type,
-      'Cache-Control': 'private, no-store',
+      'Cache-Control': ok ? 'private, no-store' : 'public, max-age=300',
       'X-Content-Type-Options': 'nosniff',
     },
   });

@@ -188,10 +188,10 @@ describe('无障碍（B9 / A2）', () => {
         const fb = within(header).getByRole('button', { name: '反馈' });
         fb.focus();
         fireEvent.click(fb);
-        const dialog = screen.getByRole('dialog', { name: '反馈' });
+        const dialog = screen.getByRole('dialog', { name: '发起讨论' });
         expect(dialog).toHaveAttribute('aria-modal', 'true');
         fireEvent.keyDown(window, { key: 'Escape' });
-        expect(screen.queryByRole('dialog', { name: '反馈' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('dialog', { name: '发起讨论' })).not.toBeInTheDocument();
         expect(fb).toHaveFocus();
     });
 });

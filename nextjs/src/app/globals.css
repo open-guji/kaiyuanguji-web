@@ -2306,6 +2306,29 @@
     font-size: var(--fs-xs);
     line-height: 1.6;
   }
+  .og-fb-link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--color-ink-2);
+    font: inherit;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
+  }
+  .og-fb-images-public {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 8px 0 0;
+  }
+  .og-fb-images-public img {
+    max-width: 160px;
+    max-height: 160px;
+    border-radius: 6px;
+    border: 1px solid var(--color-tint-2);
+    object-fit: cover;
+  }
   .og-fb-note a {
     color: var(--color-ink-2);
     text-decoration: underline;
