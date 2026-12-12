@@ -1,15 +1,16 @@
 'use client';
 
 /**
- * 汉字字典（/zi?c=字）。三栏：左·检字（查字框、分区）｜中·字页｜右·本片字表（同一 256 码位分片）。
+ * 汉字字典（/zi?c=字）。三栏：左·检字（查字框、分区）｜中·字页｜右·关系网（本字往外两层，见 lib/zi/graph.ts）。
  * 页面结构跟 hanzi 库的表走：中栏主体是关系（异体、繁简、通假、人定、部件对应、形近），每条标出处。
  * 设计见 open-guji/hanzi `doc/字典网站-设计初稿-2026-12-11.md`；数据读法见 lib/zi/data.ts。
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { getShard, getZiIndex, lookupCode, type ZiIndex, type ZiRecord, type ZiShard } from '@/lib/zi/data';
+import { DEFAULT_GRAPH_OPTIONS, buildGraph, expandable, layoutGraph, type GraphEdge, type GraphOptions } from '@/lib/zi/graph';
 import { BLOCKS, REGIONS, blockName, blockOf, hex, idsRegionLabel, parseQuery, parseRs } from '@/lib/zi/meta';
 import {
-    DEFAULT_OPTIONS, GROUPS, hasConfirmedVariant, hasRelations, isOwnSource, isWeakSource,
+    DEFAULT_OPTIONS, GROUPS, isOwnSource, isWeakSource,
     partners, roleText, sourceLabel, type Group, type Options, type Partner,
 } from '@/lib/zi/relations';
 import { GLYPH_REGIONS, REGION_FONT_FAMILY, regionFontCovers } from '@/lib/zi/region';
@@ -33,7 +34,7 @@ export default function ZiDictionary() {
     const [loaded, setLoaded] = useState<Loaded | null>(null);
     const [opt, setOpt] = useState<Options>(DEFAULT_OPTIONS);
     const [showRelated, setShowRelated] = useState(true);
-    const [onlyRel, setOnlyRel] = useState(false);
+    const [showNear, setShowNear] = useState(true);
     const [codeHits, setCodeHits] = useState<{ q: string; wb: [string, string[]][]; cj: [string, string[]][] } | null>(null);
 
     // 首次：取入口索引、读地址里的字
@@ -95,7 +96,7 @@ export default function ZiDictionary() {
     const curBlock = ch ? blockOf(ch.codePointAt(0)!)?.key : undefined;
 
     return (
-        <div className="mx-auto grid w-full max-w-[1600px] grid-cols-1 gap-0 tablet:grid-cols-[minmax(0,1fr)_260px] desktop:grid-cols-[230px_minmax(0,1fr)_300px]">
+        <div className="mx-auto grid w-full max-w-[1600px] grid-cols-1 gap-0 tablet:grid-cols-[minmax(0,1fr)_300px] desktop:grid-cols-[230px_minmax(0,1fr)_340px]">
             <nav aria-label="检字" className="hidden border-r border-border bg-paper/60 desktop:block">
                 <div className="sticky top-16 max-h-[calc(100vh-4rem)] overflow-y-auto">
                     <SearchBox onSearch={search} />
@@ -141,9 +142,18 @@ export default function ZiDictionary() {
                 )}
             </div>
 
-            <aside aria-label="本片字表" className="border-t border-border bg-paper/60 tablet:border-l tablet:border-t-0">
+            <aside aria-label="关系网" className="border-t border-border bg-paper/60 tablet:border-l tablet:border-t-0">
                 <div className="tablet:sticky tablet:top-16 tablet:max-h-[calc(100vh-4rem)] tablet:overflow-y-auto">
-                    <ShardGrid ch={ch} shard={loaded?.ch === ch ? loaded.shard : null} onlyRel={onlyRel} setOnlyRel={setOnlyRel} onGo={go} />
+                    {index && loaded?.ch === ch && (
+                        <RelationGraph
+                            ch={ch}
+                            rec={loaded.rec}
+                            index={index}
+                            opt={{ ...DEFAULT_GRAPH_OPTIONS, ...opt, showRelated, showNear }}
+                            setShowNear={setShowNear}
+                            onGo={go}
+                        />
+                    )}
                 </div>
             </aside>
         </div>
@@ -425,43 +435,148 @@ function IrgTable({ ch, src }: { ch: string; src?: Record<string, string[]> }) {
     );
 }
 
-function ShardGrid({ ch, shard, onlyRel, setOnlyRel, onGo }: {
-    ch: string; shard: ZiShard | null; onlyRel: boolean; setOnlyRel: (v: boolean) => void; onGo: (c: string) => void;
+/** 关系线的样式：颜色、线型、图例名 */
+const EDGE_STYLE: Record<GraphEdge['kind'], { color: string; dash?: string; label: string }> = {
+    var: { color: '#8B0000', label: '异体' },
+    simp: { color: '#22426b', label: '繁简' },
+    borrow: { color: '#b7791f', dash: '5 3', label: '通假' },
+    dist: { color: '#999999', dash: '2 3', label: '人定不是' },
+    rel: { color: '#b9b2a0', label: '部件对应' },
+    near: { color: '#b9b2a0', dash: '1 3', label: '形近' },
+};
+
+function RelationGraph({ ch, rec, index, opt, setShowNear, onGo }: {
+    ch: string; rec: ZiRecord | null; index: ZiIndex; opt: GraphOptions; setShowNear: (v: boolean) => void; onGo: (c: string) => void;
 }) {
-    const cells = useMemo(() => {
-        if (!shard) return [];
-        return Object.entries(shard)
-            .map(([c, r]) => ({ c, cp: c.codePointAt(0)!, rel: hasRelations(r), cf: hasConfirmedVariant(r) }))
-            .sort((a, b) => a.cp - b.cp);
-    }, [shard]);
-    if (!ch) return null;
-    const hi = ch.codePointAt(0)! >> 8;
-    const lo = (hi << 8).toString(16).toUpperCase().padStart(4, '0');
-    const up = ((hi << 8) + 0xff).toString(16).toUpperCase().padStart(4, '0');
+    // 第二层要读第一层异体、繁简字的记录（各在自己的分片里，取过的有缓存）
+    const [more, setMore] = useState<{ ch: string; recs: Map<string, ZiRecord> } | null>(null);
+    const [hover, setHover] = useState<string | null>(null);
+    const { showLink, showRelated, showNear, max1, max2, maxNear } = opt;
+    // 父组件每次渲染都给新对象，按字段记住
+    const gopt = useMemo<GraphOptions>(() => ({ showLink, showRelated, showNear, max1, max2, maxNear }), [showLink, showRelated, showNear, max1, max2, maxNear]);
+    useEffect(() => {
+        setHover(null);
+        if (!rec) return;
+        let live = true;
+        const want = expandable(rec, gopt);
+        Promise.all(want.map((c) => getShard(index, c.codePointAt(0)!).then((sh) => [c, sh?.[c]] as const).catch(() => [c, undefined] as const)))
+            .then((rows) => {
+                if (!live) return;
+                const m = new Map<string, ZiRecord>();
+                rows.forEach(([c, r]) => { if (r) m.set(c, r); });
+                setMore({ ch, recs: m });
+            });
+        return () => { live = false; };
+    }, [ch, rec, index, gopt]);
+
+    const recs = more?.ch === ch ? more.recs : null;
+    const graph = useMemo(() => buildGraph(ch, (c) => (c === ch ? rec : recs?.get(c)), gopt), [ch, rec, recs, gopt]);
+    const { nodes, size } = useMemo(() => layoutGraph(graph), [graph]);
+    const pos = useMemo(() => new Map(nodes.map((n) => [n.ch, n])), [nodes]);
+    const n1 = nodes.filter((n) => n.hop === 1).length;
+    const n2 = nodes.filter((n) => n.hop === 2).length;
+    const lit = (e: GraphEdge) => !hover || e.a === hover || e.b === hover;
+    // 平时只画骨架（本字到第一层、第二层到经由的字），其余的线指到字上才出，免得糊成一团
+    const spine = (e: GraphEdge) => {
+        if (e.a === ch || e.b === ch) return true;
+        const pa = pos.get(e.a);
+        const pb = pos.get(e.b);
+        return pa?.via === e.b || pb?.via === e.a;
+    };
+    const near = useMemo(() => {
+        if (!hover) return null;
+        const s = new Set([hover]);
+        graph.edges.forEach((e) => { if (e.a === hover) s.add(e.b); if (e.b === hover) s.add(e.a); });
+        return s;
+    }, [hover, graph]);
+    const kindsShown = [...new Set(graph.edges.map((e) => e.kind))];
+
     return (
-        <div>
-            <div className="sticky top-0 z-10 border-b border-border bg-paper px-4 pb-2.5 pt-4">
-                <b className="block font-medium">U+{lo}–U+{up}</b>
-                <span className="text-[13px] text-secondary">{cells.length} 字 · 红点＝有确证异体，灰点＝有其他关系</span>
-                <label className="mt-1.5 flex cursor-pointer items-center gap-1.5 text-[13px] text-secondary">
-                    <input type="checkbox" checked={onlyRel} onChange={(e) => setOnlyRel(e.target.checked)} />只看有关系的字
+        <div className="px-4 pb-6 pt-4">
+            <b className="block font-medium">关系网</b>
+            <p className="text-[13px] leading-relaxed text-secondary">
+                {rec ? (n1 ? <>本字直连 {n1} 字{n2 ? <>，再顺异体、繁简往外一层 {n2} 字</> : null}{!recs && n1 ? '（读取中…）' : ''}。指到字上看它的全部连线，点字跳过去。</> : '库里没有这个字的关系。') : '库里没有这个字的记录。'}
+                {graph.dropped.hop1 + graph.dropped.hop2 > 0 && <> 字多，只画了关系最多的，另有 {graph.dropped.hop1 + graph.dropped.hop2} 字没画。</>}
+            </p>
+            {n1 > 0 && (
+                <svg
+                    viewBox={`${-size} ${-size} ${2 * size} ${2 * size}`}
+                    className="mx-auto mt-2 block w-full max-w-[420px] select-none"
+                    role="img"
+                    aria-label={`${ch} 的关系网`}
+                    onMouseLeave={() => setHover(null)}
+                >
+                    {graph.edges.map((e) => {
+                        const a = pos.get(e.a);
+                        const b = pos.get(e.b);
+                        if (!a || !b) return null;
+                        if (!spine(e) && !(hover && lit(e))) return null;
+                        const st = EDGE_STYLE[e.kind];
+                        const strong = e.kind === 'var' && e.confirmed;
+                        return (
+                            <line
+                                key={`${e.a}${e.b}`}
+                                x1={a.x} y1={a.y} x2={b.x} y2={b.y}
+                                stroke={st.color}
+                                strokeWidth={strong ? 2.2 : 1.2}
+                                strokeDasharray={st.dash}
+                                opacity={lit(e) ? (a.hop + b.hop >= 3 ? 0.55 : 0.85) : 0.08}
+                            >
+                                <title>{`${e.a}—${e.b}：${e.kinds.map((k) => EDGE_STYLE[k].label).join('、')}${strong ? '（确证）' : ''}`}</title>
+                            </line>
+                        );
+                    })}
+                    {nodes.map((n) => {
+                        const center = n.hop === 0;
+                        const dim = near && !near.has(n.ch);
+                        return (
+                            <g
+                                key={n.ch}
+                                transform={`translate(${n.x} ${n.y})`}
+                                className={center ? '' : 'cursor-pointer'}
+                                opacity={dim ? 0.25 : 1}
+                                onMouseEnter={() => setHover(n.ch)}
+                                onClick={() => !center && onGo(n.ch)}
+                                role={center ? undefined : 'link'}
+                                aria-label={center ? undefined : `${n.ch} U+${hex(n.ch)}`}
+                                tabIndex={center ? undefined : 0}
+                                onKeyDown={(ev) => { if (!center && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); onGo(n.ch); } }}
+                                onFocus={() => setHover(n.ch)}
+                            >
+                                <title>{`${n.ch} U+${hex(n.ch)}${n.kind ? ` · ${EDGE_STYLE[n.kind].label}` : ''}${n.via ? `（经 ${n.via}）` : ''}`}</title>
+                                <circle
+                                    r={n.r}
+                                    fill={center ? '#f6e7e3' : '#ffffff'}
+                                    stroke={center ? '#8B0000' : n.kind ? EDGE_STYLE[n.kind].color : '#D4CFC0'}
+                                    strokeWidth={center ? 1.8 : n.hop === 1 ? 1.2 : 0.8}
+                                />
+                                <text
+                                    textAnchor="middle"
+                                    dominantBaseline="central"
+                                    fontSize={n.r * 1.25}
+                                    className="font-serif"
+                                    fill={center ? '#8B0000' : '#2b2b2b'}
+                                >{n.ch}</text>
+                            </g>
+                        );
+                    })}
+                </svg>
+            )}
+            {n1 > 0 && (
+                <ul className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[12px] text-secondary">
+                    {kindsShown.sort((a, b) => Object.keys(EDGE_STYLE).indexOf(a) - Object.keys(EDGE_STYLE).indexOf(b)).map((k) => (
+                        <li key={k} className="flex items-center gap-1">
+                            <svg width="20" height="6" aria-hidden><line x1="0" y1="3" x2="20" y2="3" stroke={EDGE_STYLE[k].color} strokeWidth={k === 'var' ? 2.2 : 1.4} strokeDasharray={EDGE_STYLE[k].dash} /></svg>
+                            {EDGE_STYLE[k].label}{k === 'var' ? '（粗＝确证）' : ''}
+                        </li>
+                    ))}
+                </ul>
+            )}
+            {rec && (
+                <label className="mt-2 flex cursor-pointer items-center gap-1.5 text-[13px] text-secondary">
+                    <input type="checkbox" checked={opt.showNear} onChange={(e) => setShowNear(e.target.checked)} />含形近字
                 </label>
-            </div>
-            <div className="grid grid-cols-6 gap-0.5 p-2 tablet:grid-cols-5">
-                {cells.map(({ c, rel, cf }) => (
-                    <button
-                        key={c}
-                        type="button"
-                        onClick={() => onGo(c)}
-                        title={`U+${hex(c)}`}
-                        aria-current={c === ch ? 'true' : undefined}
-                        className={`relative grid aspect-square place-items-center rounded-md font-serif text-2xl ${c === ch ? 'bg-vermilion/10 outline outline-1 outline-vermilion' : 'hover:bg-white'} ${onlyRel && !rel ? 'opacity-30' : ''}`}
-                    >
-                        {c}
-                        {rel && <i className={`absolute right-1 top-1 h-[5px] w-[5px] rounded-full ${cf ? 'bg-vermilion' : 'bg-secondary/50'}`} />}
-                    </button>
-                ))}
-            </div>
+            )}
         </div>
     );
 }
