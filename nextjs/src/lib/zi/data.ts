@@ -5,6 +5,8 @@
  *   <ZI_BASE>/index.<sha>.json        版本号、发布号、各分片文件名、各区字数、来源表
  *   <ZI_BASE>/c/<码位高位>.<sha>.json  字记录，256 码位一片
  *   <ZI_BASE>/p/…  部件 → 字；<ZI_BASE>/k/<wb|cj>-<首字母>.<sha>.json  输入码 → 字
+ *   <ZI_BASE>/x/pua.<sha>.json        外来私用码 → [[来源, IDS, 正字]]；<ZI_BASE>/u/list.<sha>.json  本标准私用码列表
+ *   <ZI_BASE>/e/<sha256>.png          登记册的刻例图
  *
  * 除 pointer.json 外文件名都带内容指纹，可以永久缓存；这里在内存里再缓存一份，同一会话不重复取。
  * 分片格式代号 FORMAT 与 hanzi `guji_hanzi/site.py` 的 FORMAT 对应，改了字段两边一起加一。
@@ -36,7 +38,41 @@ export interface ZiIndex {
     blocks: Record<string, number>;
     sources: ZiSourceRow[];
     chars: number;
+    /** 登记册各「区:状态」的码数，如 {'draft:draft': 1} */
+    uchar?: Record<string, number>;
+    /** 刻例图 sha256 → e/<sha>.png */
+    exemplars?: Record<string, string>;
 }
+
+/** 本标准私用码的登记（hanzi 登记册一行；空值不出） */
+export interface ZiUchar {
+    /** 区：formal／draft */
+    z?: string;
+    /** 状态：draft、assigned、promoted、superseded、merged、withdrawn */
+    st: string;
+    /** 去向（U+xxxx） */
+    to?: string;
+    ids?: string;
+    /** 最近字 */
+    near?: string;
+    /** 首见出处 书:章:字格编号 */
+    fs?: string;
+    /** 刻例图 sha256 */
+    ex?: string;
+    /** 别家编号，分号分隔的 来源:编号 */
+    xr?: string;
+    /** 字形来历：auto／hand／none */
+    g?: string;
+    by?: string;
+    at?: string;
+    note?: string;
+}
+
+/** 本标准私用码列表一行：[码, 区, 状态, IDS, 最近字] */
+export type ZiUcharRow = [string, string, string, string, string];
+
+/** 外来私用码的一条别名：[来源, IDS 键, 正字]；库里没有字形信息的 IDS、正字为空 */
+export type ZiAlias = [string, string, string];
 
 /** 一条关系：[关系, 方向（'>' 本字是正字／'<' 对方是正字／'' 无向）, 来源…] */
 export type ZiRel = [string, '>' | '<' | '', string[]];
@@ -62,6 +98,10 @@ export interface ZiRecord {
     f?: [string, string, string][];
     /** 形近：[对方, 来源, 类, 分] */
     n?: [string, string, string, number][];
+    /** 本字是本标准私用码时的登记 */
+    u?: ZiUchar;
+    /** 以本字为最近字、现在能用的本标准私用码 */
+    un?: string[];
 }
 
 export type ZiShard = Record<string, ZiRecord>;
@@ -131,6 +171,27 @@ export async function lookupPart(index: ZiIndex, part: string, base = ZI_BASE, f
     if (!file) return [];
     const m = await getImmutable<Record<string, string[]>>(`${base}/${file}`, fetcher);
     return m[part] ?? [];
+}
+
+/** 外来私用码的别名；不是外来码或表里没有时返回 [] */
+export async function lookupAlias(index: ZiIndex, ch: string, base = ZI_BASE, fetcher: Fetcher = fetch): Promise<ZiAlias[]> {
+    const file = index.files['x:pua'];
+    if (!file) return [];
+    const m = await getImmutable<Record<string, ZiAlias[]>>(`${base}/${file}`, fetcher);
+    return m[ch] ?? [];
+}
+
+/** 本标准私用码列表（按码位排） */
+export async function getUcharList(index: ZiIndex, base = ZI_BASE, fetcher: Fetcher = fetch): Promise<ZiUcharRow[]> {
+    const file = index.files['u:list'];
+    if (!file) return [];
+    return getImmutable<ZiUcharRow[]>(`${base}/${file}`, fetcher);
+}
+
+/** 刻例图地址；包里没有这张图时返回 null */
+export function exemplarUrl(index: ZiIndex, sha: string | undefined, base = ZI_BASE): string | null {
+    const f = sha ? index.exemplars?.[sha] : undefined;
+    return f ? `${base}/${f}` : null;
 }
 
 /** 测试用：清掉内存缓存 */

@@ -7,7 +7,10 @@
  * 设计见 open-guji/hanzi `doc/字典网站-设计初稿-2026-12-11.md`；数据读法见 lib/zi/data.ts。
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { getShard, getZiIndex, lookupCode, type ZiIndex, type ZiRecord, type ZiShard } from '@/lib/zi/data';
+import {
+    exemplarUrl, getShard, getUcharList, getZiIndex, lookupAlias, lookupCode,
+    type ZiAlias, type ZiIndex, type ZiRecord, type ZiShard, type ZiUchar,
+} from '@/lib/zi/data';
 import { DEFAULT_GRAPH_OPTIONS, buildGraph, expandable, layoutGraph, type GraphEdge, type GraphOptions } from '@/lib/zi/graph';
 import { BLOCKS, REGIONS, blockName, blockOf, hex, idsRegionLabel, parseQuery, parseRs } from '@/lib/zi/meta';
 import {
@@ -15,6 +18,7 @@ import {
     partners, roleText, sourceLabel, type Group, type Options, type Partner,
 } from '@/lib/zi/relations';
 import { GLYPH_REGIONS, REGION_FONT_FAMILY, regionFontCovers } from '@/lib/zi/region';
+import { UCHAR_STATUS, ZONE_NAME, foreignSourceName, isForeignPua, looksLikeIds, placeholderText, ucharZone } from '@/lib/zi/pua';
 import ZiHome from './ZiHome';
 
 /** 地址里的字；没有 c（或认不出）是首页，返回 '' */
@@ -28,7 +32,7 @@ function readCharFromUrl(): string {
 
 type CodeHitsData = { q: string; wb: [string, string[]][]; cj: [string, string[]][] };
 
-type Loaded = { ch: string; rec: ZiRecord | null; shard: ZiShard | null };
+type Loaded = { ch: string; rec: ZiRecord | null; shard: ZiShard | null; alias?: ZiAlias[] };
 
 export default function ZiDictionary() {
     const [index, setIndex] = useState<ZiIndex | null>(null);
@@ -55,6 +59,13 @@ export default function ZiDictionary() {
         if (!index || !ch) return;
         let live = true;
         const cp = ch.codePointAt(0)!;
+        if (isForeignPua(cp)) {
+            // 外来私用码不当字头，只查别名表
+            lookupAlias(index, ch)
+                .then((alias) => { if (live) setLoaded({ ch, rec: null, shard: null, alias }); })
+                .catch((e) => { if (live) setError(String(e?.message ?? e)); });
+            return () => { live = false; };
+        }
         getShard(index, cp)
             .then((shard) => { if (live) setLoaded({ ch, rec: shard?.[ch] ?? null, shard }); })
             .catch((e) => { if (live) setError(String(e?.message ?? e)); });
@@ -75,6 +86,11 @@ export default function ZiDictionary() {
     }, []);
 
     const search = useCallback(async (raw: string) => {
+        if (looksLikeIds(raw) && index) {
+            // IDS：先查本项目私用码登记册，同 IDS 的直接去那个码
+            const hit = (await getUcharList(index).catch(() => [])).find((r) => r[3] === raw.trim());
+            if (hit) { go(hit[0]); return; }
+        }
         const q = parseQuery(raw);
         if (q.kind === 'char') go(q.ch);
         if (q.kind === 'code' && index) {
@@ -135,7 +151,7 @@ export default function ZiDictionary() {
                 ) : !index || !loaded || loaded.ch !== ch ? (
                     <p className="text-secondary">读取数据…</p>
                 ) : (
-                    <CharView ch={ch} rec={loaded.rec} index={index} opt={opt} showRelated={showRelated} onGo={go}>
+                    <CharView ch={ch} rec={loaded.rec} alias={loaded.alias} index={index} opt={opt} showRelated={showRelated} onGo={go}>
                         <div className="mt-4 flex flex-wrap gap-4 text-sm text-secondary">
                             <label className="flex cursor-pointer items-center gap-1.5">
                                 <input type="checkbox" checked={opt.showLink} onChange={(e) => setOpt({ ...opt, showLink: e.target.checked })} />
@@ -254,14 +270,19 @@ function Section({ title, desc, children }: { title: React.ReactNode; desc?: str
     );
 }
 
-function CharView({ ch, rec, index, opt, showRelated, onGo, children }: {
-    ch: string; rec: ZiRecord | null; index: ZiIndex; opt: Options; showRelated: boolean; onGo: (c: string) => void; children: React.ReactNode;
+function CharView({ ch, rec, alias, index, opt, showRelated, onGo, children }: {
+    ch: string; rec: ZiRecord | null; alias?: ZiAlias[]; index: ZiIndex; opt: Options; showRelated: boolean; onGo: (c: string) => void; children: React.ReactNode;
 }) {
     const cp = ch.codePointAt(0)!;
     const groups = useMemo(() => GROUPS.map((g) => ({ g, ps: rec ? partners(rec, g, opt) : [] })), [rec, opt]);
     const nRelated = new Set(groups.flatMap((x) => x.ps.map((p) => p.ch))).size;
     const rs = (rec?.rs ?? '').split(' ').map(parseRs).filter((x): x is NonNullable<typeof x> => !!x);
     const block = blockName(rec?.b ?? blockOf(cp)?.key);
+    const u = rec?.u;
+    const zone = ucharZone(cp);
+    const foreign = isForeignPua(cp);
+    // 本标准私用码字体还没有字形（glyph=none）时显示虚线占位框
+    const placeholder = (zone && (!u || u.g === 'none' || !u.g)) || foreign;
 
     return (
         <article>
@@ -270,12 +291,15 @@ function CharView({ ch, rec, index, opt, showRelated, onGo, children }: {
                     aria-label="字头"
                     className="grid aspect-square w-[150px] place-items-center border border-border bg-white font-serif text-[108px] leading-none"
                     style={{ backgroundImage: 'linear-gradient(#e7e2d6,#e7e2d6),linear-gradient(#e7e2d6,#e7e2d6)', backgroundSize: '1px 100%,100% 1px', backgroundPosition: 'center', backgroundRepeat: 'no-repeat' }}
-                >{ch}</div>
+                >{placeholder ? <PuaPlaceholder cp={cp} size="large" /> : ch}</div>
                 <div>
                     <div className="text-sm tabular-nums text-secondary">U+{hex(ch)} · 十进制 {cp}</div>
-                    <h1 className="mb-2.5 mt-1 font-serif text-4xl">{ch}</h1>
+                    <h1 className="mb-2.5 mt-1 font-serif text-4xl">{placeholder ? (u?.ids || `U+${hex(ch)}`) : ch}</h1>
                     <div className="flex flex-wrap gap-1.5 text-[13px]">
                         {block && <span className="rounded-full bg-vermilion/10 px-2.5 py-0.5 text-vermilion">汉字 · {block}</span>}
+                        {zone && <span className="rounded-full bg-vermilion/10 px-2.5 py-0.5 text-vermilion">本项目私用码 · {ZONE_NAME[zone]}</span>}
+                        {u && <UcharStatusBadge st={u.st} />}
+                        {foreign && <span className="rounded-full bg-black/5 px-2.5 py-0.5 text-secondary">外来私用码</span>}
                         {rec?.s ? <span className="rounded-full border border-border bg-white px-2.5 py-0.5">{rec.s} 画</span> : null}
                         {rs.map((r) => (
                             <span key={`${r.num}.${r.extra}`} className="rounded-full border border-border bg-white px-2.5 py-0.5">
@@ -283,14 +307,20 @@ function CharView({ ch, rec, index, opt, showRelated, onGo, children }: {
                             </span>
                         ))}
                         {rec?.kx && <span className="rounded-full border border-border bg-white px-2.5 py-0.5">康熙 {rec.kx}</span>}
-                        {rec && <span className="rounded-full border border-border bg-white px-2.5 py-0.5">{nRelated} 个相关字</span>}
+                        {rec && !u && <span className="rounded-full border border-border bg-white px-2.5 py-0.5">{nRelated} 个相关字</span>}
                         {rec?.f?.length ? <span className="rounded-full border border-border bg-white px-2.5 py-0.5">{rec.f.length} 个未编码形</span> : null}
                     </div>
                 </div>
             </header>
 
-            {!rec ? (
-                <p className="pt-6 text-secondary">库里没有这个字的记录{blockOf(cp) ? '' : '（不在汉字各区）'}。</p>
+            {foreign ? (
+                <AliasView ch={ch} alias={alias ?? []} onGo={onGo} />
+            ) : u ? (
+                <UcharView ch={ch} u={u} index={index} onGo={onGo} />
+            ) : !rec ? (
+                <p className="pt-6 text-secondary">
+                    {zone ? '本项目私用码登记册里没有这个码（还没发出，或不在当前数据版本里）。' : `库里没有这个字的记录${blockOf(cp) ? '' : '（不在汉字各区）'}。`}
+                </p>
             ) : (
                 <>
                     <RegionGlyphs ch={ch} rec={rec} simp={groups.find((x) => x.g.key === 'simp')?.ps ?? []} onGo={onGo} />
@@ -307,7 +337,8 @@ function CharView({ ch, rec, index, opt, showRelated, onGo, children }: {
                     })}
                     {children}
 
-                    {rec.f?.length ? <FormsSection forms={rec.f} /> : null}
+                    {rec.un?.length ? <OwnCodesSection codes={rec.un} onGo={onGo} /> : null}
+                    {rec.f?.length ? <FormsSection forms={rec.f} onGo={onGo} /> : null}
 
                     <div className="grid grid-cols-1 gap-x-8 tablet:grid-cols-2">
                         <Section title="构形 IDS" desc="地区标记：通用＝各地字形相同">
@@ -343,7 +374,7 @@ function CharView({ ch, rec, index, opt, showRelated, onGo, children }: {
     );
 }
 
-function FormsSection({ forms }: { forms: [string, string, string][] }) {
+function FormsSection({ forms, onGo }: { forms: [string, string, string][]; onGo: (c: string) => void }) {
     const [all, setAll] = useState(false);
     const shown = all ? forms : forms.slice(0, 24);
     return (
@@ -353,6 +384,15 @@ function FormsSection({ forms }: { forms: [string, string, string][] }) {
                     <span key={`${key}${src}${ref}`} title={ref} className="flex flex-col items-center gap-1 rounded-lg border border-border bg-white px-2 py-1.5">
                         <span className="font-serif text-lg">{key.replace(/\.$/, '')}</span>
                         <SourceTag src={src} />
+                        {ref.split(';').filter((r) => /^U\+[0-9A-F]{4,6}$/.test(r)).map((r) => (
+                            <button
+                                key={r}
+                                type="button"
+                                onClick={() => onGo(String.fromCodePoint(parseInt(r.slice(2), 16)))}
+                                title={`${foreignSourceName(src)}给这个形的私用码`}
+                                className="font-mono text-[11px] text-secondary hover:text-vermilion"
+                            >{r}</button>
+                        ))}
                     </span>
                 ))}
             </div>
@@ -584,5 +624,128 @@ function RelationGraph({ ch, rec, index, opt, setShowNear, onGo }: {
                 </label>
             )}
         </div>
+    );
+}
+
+/** 本标准私用码在字体里还没有字形时的占位：虚线框里写码位末四位 */
+function PuaPlaceholder({ cp, size = 'small' }: { cp: number; size?: 'small' | 'large' }) {
+    const large = size === 'large';
+    return (
+        <span
+            title={`U+${cp.toString(16).toUpperCase()}：字体里还没有这个字形`}
+            className={`grid place-items-center rounded border-2 border-dashed border-secondary/60 font-mono text-secondary ${large ? 'h-[104px] w-[104px] text-2xl' : 'h-9 w-9 text-[11px]'}`}
+        >{placeholderText(cp)}</span>
+    );
+}
+
+function UcharStatusBadge({ st }: { st: string }) {
+    const s = UCHAR_STATUS[st];
+    const cls = st === 'draft' ? 'bg-[#fdf3d8] text-[#8a5a00]' : s?.live ? 'border border-border bg-white' : 'bg-black/5 text-secondary';
+    return <span title={s?.desc} className={`rounded-full px-2.5 py-0.5 ${cls}`}>{s?.name ?? st}</span>;
+}
+
+/** 首见出处 书:章:字格编号 → 文字 */
+function firstSeenText(fs: string): string {
+    const [book, juan, cell] = fs.split(':');
+    return [book && `书 ${book}`, juan && `第 ${juan} 章`, cell && `字格 ${cell}`].filter(Boolean).join(' · ');
+}
+
+/** 本标准私用码的字页：内容全从登记册来 */
+function UcharView({ ch, u, index, onGo }: { ch: string; u: ZiUchar; index: ZiIndex; onGo: (c: string) => void }) {
+    const s = UCHAR_STATUS[u.st];
+    const to = u.to && /^U\+[0-9A-F]{4,6}$/.test(u.to) ? String.fromCodePoint(parseInt(u.to.slice(2), 16)) : '';
+    const img = exemplarUrl(index, u.ex);
+    const idsChars = [...(u.ids ?? '')].filter((c) => blockOf(c.codePointAt(0)!));
+    return (
+        <>
+            {s && !s.live && (
+                <div className="mt-5 rounded-lg border border-vermilion/40 bg-vermilion/5 px-4 py-3 text-sm">
+                    此码{s.name}：{s.desc}。
+                    {to && <> 改用 <button type="button" onClick={() => onGo(to)} className="font-medium text-vermilion underline underline-offset-4">{u.to}</button>。</>}
+                </div>
+            )}
+            {u.st === 'draft' && (
+                <p className="mt-5 text-sm text-secondary">草稿码：{UCHAR_STATUS.draft.desc}。审定后会另发正式码，各书文本里统一改用新码。</p>
+            )}
+            <div className="grid grid-cols-1 gap-x-8 tablet:grid-cols-2">
+                <Section title="构形 IDS" desc="登记册里的规范化 IDS">
+                    {u.ids ? (
+                        <>
+                            <div className="font-serif text-[26px] tracking-wide">{u.ids}</div>
+                            {idsChars.length > 0 && (
+                                <div className="mt-1 flex flex-wrap gap-1 text-sm text-secondary">
+                                    部件：{idsChars.map((c) => <button key={c} type="button" onClick={() => onGo(c)} className="font-serif text-lg text-ink hover:text-vermilion">{c}</button>)}
+                                </div>
+                            )}
+                        </>
+                    ) : <p className="text-sm text-secondary">无</p>}
+                </Section>
+                <Section title="最近字" desc="它是哪个字的异体就写哪个字，说不上就写字形最像的">
+                    {u.near ? (
+                        <button type="button" onClick={() => onGo(u.near!)} className="rounded-lg border border-border bg-white px-3 py-1 font-serif text-[34px] hover:border-ink">{u.near}</button>
+                    ) : <p className="text-sm text-secondary">登记册里还没写</p>}
+                </Section>
+            </div>
+            <Section title="刻例图" desc="这个字唯一的最终依据；字体只为显示">
+                {img ? (
+                    <figure className="inline-block rounded-lg border border-border bg-white p-2">
+                        <a href={img} target="_blank" rel="noreferrer"><img src={img} alt={`${u.ids ?? ''} 刻例`} className="h-32 w-auto [image-rendering:auto]" /></a>
+                        {u.fs && <figcaption className="mt-1 text-xs text-secondary">首见：{firstSeenText(u.fs)}</figcaption>}
+                    </figure>
+                ) : <p className="text-sm text-secondary">{u.ex ? '刻例图还没随这一版数据发出。' : '无'}{u.fs ? ` 首见：${firstSeenText(u.fs)}` : ''}</p>}
+            </Section>
+            <Section title="登记">
+                <table className="w-full max-w-[640px] text-sm">
+                    <tbody>
+                        <tr className="border-b border-border"><th className="w-24 py-1.5 text-left font-normal text-secondary">码位</th><td className="font-mono">U+{hex(ch)}（{ZONE_NAME[u.z ?? ''] ?? '—'}）</td></tr>
+                        <tr className="border-b border-border"><th className="py-1.5 text-left font-normal text-secondary">状态</th><td>{s?.name ?? u.st}{s ? `：${s.desc}` : ''}</td></tr>
+                        {u.xr && <tr className="border-b border-border"><th className="py-1.5 text-left font-normal text-secondary">别家编号</th><td className="font-mono">{u.xr.split(';').join(' · ')}</td></tr>}
+                        <tr className="border-b border-border"><th className="py-1.5 text-left font-normal text-secondary">字形</th><td>{u.g === 'auto' ? '由 IDS 自动合成' : u.g === 'hand' ? '人修过' : '字体里还没有'}</td></tr>
+                        <tr className="border-b border-border"><th className="py-1.5 text-left font-normal text-secondary">登记</th><td>{[u.by, u.at].filter(Boolean).join(' · ') || '—'}</td></tr>
+                        {u.note && <tr className="border-b border-border"><th className="py-1.5 text-left font-normal text-secondary">说明</th><td>{u.note}</td></tr>}
+                    </tbody>
+                </table>
+            </Section>
+        </>
+    );
+}
+
+/** 最近字页上：以本字为最近字的本项目私用码 */
+function OwnCodesSection({ codes, onGo }: { codes: string[]; onGo: (c: string) => void }) {
+    return (
+        <Section title={`本项目私用码（${codes.length}）`} desc="Unicode 未收、本项目登记发码的字，最近字是本字">
+            <div className="flex flex-wrap gap-2">
+                {codes.map((c) => {
+                    const cp = c.codePointAt(0)!;
+                    return (
+                        <button key={c} type="button" onClick={() => onGo(c)} title={`U+${hex(c)}`} className="flex flex-col items-center gap-1 rounded-lg border border-border bg-white px-2 pb-1.5 pt-2 hover:border-ink">
+                            <PuaPlaceholder cp={cp} />
+                            <span className="font-mono text-[11px] text-secondary">U+{hex(c)}</span>
+                        </button>
+                    );
+                })}
+            </div>
+        </Section>
+    );
+}
+
+/** 外来私用码：不当字头，指回它对应的形与正字 */
+function AliasView({ ch, alias, onGo }: { ch: string; alias: ZiAlias[]; onGo: (c: string) => void }) {
+    return (
+        <Section title="外来私用码" desc="别的来源自用的私用区码，不是本项目的码；这里只记它对应哪个形、归哪个正字">
+            {alias.length ? (
+                <ul className="space-y-2">
+                    {alias.map(([src, ids, regular]) => (
+                        <li key={`${src}${ids}${regular}`} className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-white px-3 py-2 text-sm">
+                            <SourceTag src={src} />
+                            {ids ? <span className="font-serif text-xl">{ids}</span> : <span className="text-secondary">库里没有它的字形信息</span>}
+                            {regular && (
+                                <span>归 <button type="button" onClick={() => onGo(regular)} className="font-serif text-2xl hover:text-vermilion">{regular}</button></span>
+                            )}
+                        </li>
+                    ))}
+                </ul>
+            ) : <p className="text-sm text-secondary">库里没有 U+{hex(ch)} 的来源记录。</p>}
+        </Section>
     );
 }
