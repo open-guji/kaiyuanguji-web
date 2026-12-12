@@ -1,7 +1,8 @@
 'use client';
 
 /**
- * 汉字字典（/zi?c=字）。三栏：左·检字（查字框、分区）｜中·字页｜右·关系网（本字往外两层，见 lib/zi/graph.ts）。
+ * 汉字字典。/zi 不带 c 是首页（ZiHome：查字框、示例字、规模、来源）；/zi?c=字 是字页：
+ * 上·查字条｜下两栏：字页｜右·关系网（本字往外两层，见 lib/zi/graph.ts）。左栏检字（分区）12-12 起先隐藏，分区挪到首页。
  * 页面结构跟 hanzi 库的表走：中栏主体是关系（异体、繁简、通假、人定、部件对应、形近），每条标出处。
  * 设计见 open-guji/hanzi `doc/字典网站-设计初稿-2026-12-11.md`；数据读法见 lib/zi/data.ts。
  */
@@ -14,34 +15,37 @@ import {
     partners, roleText, sourceLabel, type Group, type Options, type Partner,
 } from '@/lib/zi/relations';
 import { GLYPH_REGIONS, REGION_FONT_FAMILY, regionFontCovers } from '@/lib/zi/region';
+import ZiHome from './ZiHome';
 
-const DEFAULT_CHAR = '歷';
-
+/** 地址里的字；没有 c（或认不出）是首页，返回 '' */
 function readCharFromUrl(): string {
-    if (typeof window === 'undefined') return DEFAULT_CHAR;
+    if (typeof window === 'undefined') return '';
     const c = new URLSearchParams(window.location.search).get('c');
-    if (!c) return DEFAULT_CHAR;
+    if (!c) return '';
     const q = parseQuery(c);
-    return q.kind === 'char' ? q.ch : DEFAULT_CHAR;
+    return q.kind === 'char' ? q.ch : '';
 }
+
+type CodeHitsData = { q: string; wb: [string, string[]][]; cj: [string, string[]][] };
 
 type Loaded = { ch: string; rec: ZiRecord | null; shard: ZiShard | null };
 
 export default function ZiDictionary() {
     const [index, setIndex] = useState<ZiIndex | null>(null);
     const [error, setError] = useState<string>('');
-    const [ch, setCh] = useState<string>('');
+    // null：还没读地址；''：首页
+    const [ch, setCh] = useState<string | null>(null);
     const [loaded, setLoaded] = useState<Loaded | null>(null);
     const [opt, setOpt] = useState<Options>(DEFAULT_OPTIONS);
     const [showRelated, setShowRelated] = useState(true);
     const [showNear, setShowNear] = useState(true);
-    const [codeHits, setCodeHits] = useState<{ q: string; wb: [string, string[]][]; cj: [string, string[]][] } | null>(null);
+    const [codeHits, setCodeHits] = useState<CodeHitsData | null>(null);
 
     // 首次：取入口索引、读地址里的字
     useEffect(() => {
         setCh(readCharFromUrl());
         getZiIndex().then(setIndex).catch((e) => setError(String(e?.message ?? e)));
-        const onPop = () => setCh(readCharFromUrl());
+        const onPop = () => { setCodeHits(null); setCh(readCharFromUrl()); };
         window.addEventListener('popstate', onPop);
         return () => window.removeEventListener('popstate', onPop);
     }, []);
@@ -59,14 +63,15 @@ export default function ZiDictionary() {
 
     useEffect(() => {
         if (ch) document.title = `${ch} U+${hex(ch)} - 汉字字典`;
+        else if (ch === '') document.title = '汉字字典';
     }, [ch]);
 
     const go = useCallback((next: string) => {
         setCodeHits(null);
         setCh(next);
-        const url = `${window.location.pathname}?c=${encodeURIComponent(next)}`;
+        const url = next ? `${window.location.pathname}?c=${encodeURIComponent(next)}` : window.location.pathname;
         if (url !== `${window.location.pathname}${window.location.search}`) window.history.pushState(null, '', url);
-        document.getElementById('zi-main')?.scrollIntoView({ block: 'start', behavior: 'auto' });
+        window.scrollTo({ top: 0, behavior: 'auto' });
     }, []);
 
     const search = useCallback(async (raw: string) => {
@@ -93,35 +98,38 @@ export default function ZiDictionary() {
         });
     }, [index, go]);
 
-    const curBlock = ch ? blockOf(ch.codePointAt(0)!)?.key : undefined;
+
+    if (ch === null) return <div className="min-h-[70vh]" />;
+
+    const hitsView = codeHits && <CodeHits hits={codeHits} onGo={go} onClose={() => setCodeHits(null)} />;
+
+    if (ch === '') {
+        return (
+            <ZiHome
+                index={index}
+                error={error}
+                onSearch={search}
+                onGo={go}
+                onBlock={goBlock}
+                searchBox={<SearchBox onSearch={search} size="large" />}
+                codeHits={hitsView}
+            />
+        );
+    }
 
     return (
-        <div className="mx-auto grid w-full max-w-[1600px] grid-cols-1 gap-0 tablet:grid-cols-[minmax(0,1fr)_300px] desktop:grid-cols-[230px_minmax(0,1fr)_340px]">
-            <nav aria-label="检字" className="hidden border-r border-border bg-paper/60 desktop:block">
-                <div className="sticky top-16 max-h-[calc(100vh-4rem)] overflow-y-auto">
-                    <SearchBox onSearch={search} />
-                    <p className="px-4 pb-1 pt-3 text-xs text-secondary">分区（数字是库里收的字数）</p>
-                    <ul className="px-2 pb-4">
-                        {BLOCKS.filter((b) => index?.blocks[b.key]).map((b) => (
-                            <li key={b.key}>
-                                <button
-                                    type="button"
-                                    onClick={() => goBlock(b.key)}
-                                    className={`flex w-full justify-between rounded px-3 py-1.5 text-left text-sm ${curBlock === b.key ? 'bg-vermilion/10 text-vermilion' : 'hover:bg-black/5'}`}
-                                >
-                                    <span>{b.name}</span>
-                                    <span className="tabular-nums text-secondary">{index!.blocks[b.key].toLocaleString()}</span>
-                                </button>
-                            </li>
-                        ))}
-                    </ul>
-                    <p className="px-4 pb-4 text-xs leading-relaxed text-secondary">查字框可输一个字、码位（U+6B77），或五笔、仓颉码。</p>
-                </div>
-            </nav>
-
+        <div className="mx-auto w-full max-w-[1440px]">
+            <div className="flex items-center gap-3 border-b border-border px-4 py-3 tablet:gap-5 tablet:px-8">
+                <a
+                    href="/zi"
+                    onClick={(e) => { e.preventDefault(); go(''); }}
+                    className="shrink-0 font-serif text-base tracking-widest hover:text-vermilion mobile:text-xl"
+                >汉字字典</a>
+                <div className="min-w-0 flex-1 tablet:max-w-[640px]"><SearchBox onSearch={search} /></div>
+            </div>
+            <div className="grid grid-cols-1 gap-0 tablet:grid-cols-[minmax(0,1fr)_300px] desktop:grid-cols-[minmax(0,1fr)_340px]">
             <div id="zi-main" className="min-h-[70vh] px-4 py-6 tablet:px-8">
-                <div className="mb-5 desktop:hidden"><SearchBox onSearch={search} compact /></div>
-                {codeHits && <CodeHits hits={codeHits} onGo={go} onClose={() => setCodeHits(null)} />}
+                {hitsView}
                 {error ? (
                     <p className="text-secondary">字典数据没读到（{error}）。稍后再试。</p>
                 ) : !index || !loaded || loaded.ch !== ch ? (
@@ -156,31 +164,29 @@ export default function ZiDictionary() {
                     )}
                 </div>
             </aside>
+            </div>
         </div>
     );
 }
 
-function SearchBox({ onSearch, compact = false }: { onSearch: (q: string) => void; compact?: boolean }) {
+function SearchBox({ onSearch, size = 'normal' }: { onSearch: (q: string) => void; size?: 'normal' | 'large' }) {
     const [v, setV] = useState('');
+    const large = size === 'large';
     return (
-        <form
-            role="search"
-            className={compact ? 'flex gap-2' : 'p-3'}
-            onSubmit={(e) => { e.preventDefault(); onSearch(v); }}
-        >
+        <form role="search" className="flex gap-2" onSubmit={(e) => { e.preventDefault(); onSearch(v); }}>
             <input
                 value={v}
                 onChange={(e) => setV(e.target.value)}
                 placeholder="查字：一个字、U+6B77、五笔或仓颉码"
                 aria-label="查字"
-                className="w-full rounded-md border border-border bg-white px-3 py-2 text-base text-ink outline-none focus:border-vermilion"
+                className={`w-full rounded-md border border-border bg-white text-ink outline-none focus:border-vermilion ${large ? 'px-4 py-3 text-lg shadow-sm' : 'px-3 py-2 text-base'}`}
             />
-            {compact && <button type="submit" className="shrink-0 rounded-md bg-vermilion px-4 text-white">查</button>}
+            <button type="submit" className={`shrink-0 rounded-md bg-vermilion text-white hover:bg-vermilion/90 ${large ? 'px-7 text-lg' : 'px-4'}`}>查</button>
         </form>
     );
 }
 
-function CodeHits({ hits, onGo, onClose }: { hits: { q: string; wb: [string, string[]][]; cj: [string, string[]][] }; onGo: (c: string) => void; onClose: () => void }) {
+function CodeHits({ hits, onGo, onClose }: { hits: CodeHitsData; onGo: (c: string) => void; onClose: () => void }) {
     const block = (title: string, rows: [string, string[]][]) => (
         <div className="min-w-0 flex-1">
             <h3 className="mb-1 text-sm font-medium text-secondary">{title}</h3>
