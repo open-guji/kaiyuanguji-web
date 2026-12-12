@@ -331,4 +331,22 @@ describe('GET /api/version', () => {
       globalThis.fetch = realFetch;
     }
   });
+
+  it('onRequestGet 指针缓存：新鲜期内不再读 COS，并带 pointerAgeMs', async () => {
+    const realFetch = globalThis.fetch;
+    let n = 0;
+    const base = okFetch(POINTER);
+    globalThis.fetch = (async (u: string) => { n += 1; return base(u); }) as unknown as typeof fetch;
+    try {
+      const ctx = { request: new Request('https://x/api/version'), env: {} };
+      const a = await (await v.onRequestGet(ctx)).json();
+      const after1 = n;
+      const b = await (await v.onRequestGet(ctx)).json();
+      expect(n).toBe(after1);
+      expect(typeof b.pointerAgeMs).toBe('number');
+      expect(b.data).toBe(a.data);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
 });
