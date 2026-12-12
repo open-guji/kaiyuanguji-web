@@ -8,6 +8,8 @@ import { useFeedback } from '@/components/feedback/FeedbackProvider';
 import { useConvert } from 'book-index-ui';
 import { boardLabel, boardOf } from '@/lib/discuss-boards';
 import { useActiveBooks } from './useActiveBooks';
+import { useSource } from '@/components/common/SourceContext';
+import { getTransport } from '@/lib/transport';
 import PostCard from '@/components/discuss/PostCard';
 
 const line = { borderColor: 'var(--color-tint-2)' };
@@ -31,12 +33,23 @@ export default function DiscussHome() {
     const { open } = useFeedback();
     const { rows, titles } = useActiveBooks();
     const { convert } = useConvert();
+    const { source } = useSource();
+    const [fbTitles, setFbTitles] = useState<Record<string, string>>({});
     const [fbs, setFbs] = useState<FbRow[] | null | undefined>(undefined);
     useEffect(() => {
         let live = true;
         fetch(`${FEEDBACK_API}?limit=30`).then((r) => r.json()).then((d) => { if (live) setFbs(d?.success ? (d.items ?? []) : null); }).catch(() => { if (live) setFbs(null); });
         return () => { live = false; };
     }, []);
+    // 反馈指向的书：不一定在「最近有动静的书」里，单独查书名（同一本只查一次）
+    useEffect(() => {
+        let live = true;
+        const ids = [...new Set((fbs ?? []).map((f) => normalizeResourceId(f.resourceId)).filter(Boolean))].slice(0, 40);
+        for (const id of ids) {
+            Promise.resolve(getTransport(source).getEntry?.(id)).then((e) => { if (live && e?.title) setFbTitles((t) => ({ ...t, [id]: e.title })); }).catch(() => { /* 查不到就显示书号 */ });
+        }
+        return () => { live = false; };
+    }, [fbs, source]);
     const events = useMemo(() => buildTimeline(fbs ?? [], rows ?? []).slice(0, 40), [fbs, rows]);
     const loading = fbs === undefined || rows === undefined;
     let lastDay = '';
@@ -67,7 +80,7 @@ export default function DiscussHome() {
                                 <PostCard id={e.fb!.id} refKind="feedback" body={e.fb!.content} replyHint={(e.fb!.reply ? 1 : 0) + (e.fb!.comments?.length ?? 0)}
                                     head={<>
                                         <Link href={`/discuss?board=${boardOf(e.fb!.type)}`} className="underline">{boardLabel(e.fb!.type)}</Link>
-                                        {rid && <> · <Link href={`/discuss?book=${rid}&tab=meta`} className="underline">{titles[rid] ? convert(titles[rid]) : '这本书的元数据讨论'}</Link></>}
+                                        {rid && <> · 《<Link href={`/discuss?book=${rid}&tab=meta`} className="underline">{convert(fbTitles[rid] || titles[rid] || rid)}</Link>》</>}
                                         {' · '}{new Date(e.at).toISOString().slice(0, 10)}
                                     </>} />
                             )}
