@@ -4,8 +4,9 @@
  * 汉字字典首页（/zi 不带 c）：大查字框、怎么查、示例字、数据规模与分区、关系怎么读、来源表。
  * 规模、分区字数、来源表都从入口索引 index.<sha>.json 读，跟库版本走；示例字是手挑的，挑时（2026.12.3）都核过库里有对应关系。
  */
-import type { ReactNode } from 'react';
-import type { ZiIndex, ZiSourceRow } from '@/lib/zi/data';
+import { useEffect, useState, type ReactNode } from 'react';
+import { getUcharList, type ZiIndex, type ZiSourceRow, type ZiUcharRow } from '@/lib/zi/data';
+import { UCHAR_STATUS } from '@/lib/zi/pua';
 import { BLOCKS } from '@/lib/zi/meta';
 import { GROUPS, sourceLabel } from '@/lib/zi/relations';
 
@@ -138,6 +139,8 @@ export default function ZiHome({ index, error, onSearch, onGo, onBlock, searchBo
                 ) : <p className="text-sm text-secondary">读取数据…</p>}
             </section>
 
+            {index?.files['u:list'] && <OwnCodes index={index} onGo={onGo} />}
+
             {/* 来源 */}
             <section className="pt-10">
                 <h2 className="mb-1 text-lg font-semibold">数据来源</h2>
@@ -192,5 +195,33 @@ function SourceTable({ rows }: { rows: ZiSourceRow[] }) {
                 );
             })}
         </div>
+    );
+}
+
+/** 本项目私用码：Unicode 未收、本项目登记发码的字（hanzi 登记册） */
+function OwnCodes({ index, onGo }: { index: ZiIndex; onGo: (ch: string) => void }) {
+    const [rows, setRows] = useState<ZiUcharRow[] | null>(null);
+    useEffect(() => { getUcharList(index).then(setRows).catch(() => setRows([])); }, [index]);
+    return (
+        <section className="pt-10">
+            <h2 className="mb-1 text-lg font-semibold">本项目私用码</h2>
+            <p className="mb-4 text-sm leading-relaxed text-secondary">
+                Unicode 没收、刻本里确实出现的字，本项目在第 16 平面私用区给它发码：正式区 U+100000 起给审定过的字，草稿区 U+10C000 起给还不确定的字。
+            </p>
+            {!rows ? <p className="text-sm text-secondary">读取数据…</p> : rows.length === 0 ? <p className="text-sm text-secondary">还没有发码。</p> : (
+                <div className="flex flex-wrap gap-2">
+                    {rows.map(([c, zone, st, ids, near]) => (
+                        <button key={c} type="button" onClick={() => onGo(c)} className="flex items-center gap-2 rounded-lg border border-border bg-white px-3 py-2 text-left text-sm hover:border-vermilion">
+                            <span className="font-mono text-secondary">U+{c.codePointAt(0)!.toString(16).toUpperCase()}</span>
+                            <span className="font-serif text-lg">{ids || '？'}</span>
+                            {near && <span className="text-secondary">近 <span className="font-serif text-ink">{near}</span></span>}
+                            <span className={`rounded-full px-2 text-xs leading-5 ${st === 'draft' ? 'bg-[#fdf3d8] text-[#8a5a00]' : 'bg-black/5 text-secondary'}`}>
+                                {UCHAR_STATUS[st]?.name ?? st}{zone === 'draft' && st !== 'draft' ? '（草稿区）' : ''}
+                            </span>
+                        </button>
+                    ))}
+                </div>
+            )}
+        </section>
     );
 }
