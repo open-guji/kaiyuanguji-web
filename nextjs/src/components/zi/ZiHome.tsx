@@ -5,18 +5,67 @@
  * 规模、分区字数、来源表都从入口索引 index.<sha>.json 读，跟库版本走；示例字是手挑的，挑时（2026.12.3）都核过库里有对应关系。
  */
 import { useEffect, useState, type ReactNode } from 'react';
-import { getUcharList, type ZiIndex, type ZiSourceRow, type ZiUcharRow } from '@/lib/zi/data';
+import { getShard, getUcharList, type ZiIndex, type ZiSourceRow, type ZiUcharRow } from '@/lib/zi/data';
 import { UCHAR_STATUS } from '@/lib/zi/pua';
 import { BLOCKS } from '@/lib/zi/meta';
 import { GROUPS, sourceLabel } from '@/lib/zi/relations';
 
-/** 示例字：按「查了能看到什么」分组 */
-const EXAMPLES: { title: string; desc: string; chars: string[] }[] = [
-    { title: '异体字多的字', desc: '一个字头下几十个异体，红框是两家以上字典都认的', chars: ['國', '發', '鬱', '萬', '歷'] },
-    { title: '一简对多繁', desc: '简化字合并了几个繁体，各自出处分开列', chars: ['干', '台', '发', '后'] },
-    { title: '通假', desc: '古书里借用的字，是不同的词，不算异体', chars: ['說', '已', '蚤', '末'] },
-    { title: '人定「不是同一个字」', desc: '本项目审定的负边，查异体族时剔除', chars: ['乾', '葉', '云', '未'] },
-    { title: '形近易混', desc: '刻本、OCR 里容易认错的字', chars: ['己', '已', '巳', '戌', '末'] },
+/**
+ * 示例字：按「查了能看到什么」分卡，每卡几组，每组讲清楚这几个字怎么对。
+ * 字对都在 2026.12.3 核过：异体／繁简／通假／人定负边／形近各在库里有对应的边；说明文字是给读者的常识注解，不来自库。
+ */
+const EXAMPLES: { title: string; desc: string; rows: { chars: string[]; note: string }[] }[] = [
+    {
+        title: '异体',
+        desc: '同一个字的不同写法；两家以上字典都认的，字页上加红框',
+        rows: [
+            { chars: ['國', '囯', '圀', '国'], note: '國的异体库里有 30 多个，这几个多家字典都认' },
+            { chars: ['峯', '峰'], note: '部件挪位：山在上或在左' },
+            { chars: ['淚', '泪', '涙'], note: '换部件：戾换成目；涙是日本通行写法' },
+            { chars: ['衆', '眾', '众'], note: '上部写法不同，众是古字也是简化字' },
+        ],
+    },
+    {
+        title: '一简对多繁',
+        desc: '一个简化字合并了几个繁体字，各管不同的词',
+        rows: [
+            { chars: ['发', '發', '髮'], note: '發：出发、发展；髮：头发' },
+            { chars: ['台', '臺', '檯', '颱'], note: '臺：楼台；檯：桌台；颱：台风；台本身也是古字（三台、台州）' },
+            { chars: ['里', '裏', '裡'], note: '裏、裡是里外的里，两者互为异体；里本身是邻里、里程' },
+            { chars: ['后', '後'], note: '後：前后；后本身是皇后，古书里两字分用' },
+        ],
+    },
+    {
+        title: '通假',
+        desc: '古书借一个音同音近的字来写，本字和借字是两个词，不算异体',
+        rows: [
+            { chars: ['說', '悅'], note: '說借为悅：「學而時習之，不亦說乎」' },
+            { chars: ['蚤', '早'], note: '蚤借为早：「蚤起」' },
+            { chars: ['信', '伸'], note: '信借为伸：「屈信」即屈伸' },
+            { chars: ['罷', '疲'], note: '罷借为疲：「罷弊」' },
+        ],
+    },
+    {
+        title: '人定「不是同一个字」',
+        desc: '有繁简对应或被个别字表并在一起，但本项目审定不能当同一个字',
+        rows: [
+            { chars: ['干', '乾'], note: '乾坤的乾（qián）不简化，和干戈的干是两个字' },
+            { chars: ['云', '雲'], note: '云是「子曰诗云」的云，雲是云彩' },
+            { chars: ['葉', '叶'], note: '叶古读 xié（叶韵），本与葉无关' },
+            { chars: ['鬱', '郁'], note: '郁是馥郁、郁郁乎文，鬱是忧鬱、鬱结' },
+        ],
+    },
+    {
+        title: '形近易混',
+        desc: '刻本、OCR 里容易认错的几组，字页上列在「形近易混」',
+        rows: [
+            { chars: ['己', '已', '巳'], note: '己不封口，已半封，巳全封' },
+            { chars: ['戊', '戌', '戍', '戎'], note: '戊中空，戌一横，戍一点，戎一十字' },
+            { chars: ['未', '末'], note: '未上横短下横长，末上横长' },
+            { chars: ['日', '曰'], note: '日瘦长，曰扁宽' },
+            { chars: ['大', '太', '犬'], note: '差一点，看点的有无和位置' },
+        ],
+    },
 ];
 
 /** 查字框下的输入示例：[显示, 填进去的] */
@@ -52,6 +101,7 @@ export default function ZiHome({ index, error, onSearch, onGo, onBlock, searchBo
     searchBox: ReactNode;
     codeHits: ReactNode;
 }) {
+    const pua = usePuaCount(index);
     const blocks = BLOCKS.filter((b) => index?.blocks[b.key]);
     const maxBlock = Math.max(1, ...blocks.map((b) => index!.blocks[b.key]));
 
@@ -79,7 +129,7 @@ export default function ZiHome({ index, error, onSearch, onGo, onBlock, searchBo
             {/* 规模 */}
             <section aria-label="数据规模" className="grid grid-cols-2 border-y border-border tablet:grid-cols-4">
                 <Stat n={index ? index.chars.toLocaleString() : '…'} label="收字" />
-                <Stat n={index ? String(blocks.length) : '…'} label="Unicode 汉字区" />
+                <Stat n={pua === null ? '…' : pua.toLocaleString()} label="PUA 收字（私用区自编码）" />
                 <Stat n={index ? String(index.sources.length) : '…'} label="关系来源" />
                 <Stat n={index ? (index.release || index.version) : '…'} label="数据版本" small />
             </section>
@@ -89,21 +139,29 @@ export default function ZiHome({ index, error, onSearch, onGo, onBlock, searchBo
             <section className="pt-10">
                 <h2 className="mb-1 text-lg font-semibold">从这些字看起</h2>
                 <p className="mb-4 text-sm text-secondary">点字进字页。</p>
-                <div className="grid grid-cols-1 gap-3 mobile:grid-cols-2 desktop:grid-cols-3">
+                <div className="grid grid-cols-1 gap-3 tablet:grid-cols-2">
                     {EXAMPLES.map((ex) => (
                         <div key={ex.title} className="rounded-lg border border-border bg-white p-4">
                             <h3 className="font-medium">{ex.title}</h3>
-                            <p className="mb-3 mt-0.5 text-[13px] leading-relaxed text-secondary">{ex.desc}</p>
-                            <div className="flex flex-wrap gap-2">
-                                {ex.chars.map((c) => (
-                                    <button
-                                        key={c}
-                                        type="button"
-                                        onClick={() => onGo(c)}
-                                        className="grid h-12 w-12 place-items-center rounded-md border border-border bg-paper/40 font-serif text-[28px] leading-none hover:border-vermilion hover:text-vermilion"
-                                    >{c}</button>
+                            <p className="mb-2 mt-0.5 text-[13px] leading-relaxed text-secondary">{ex.desc}</p>
+                            <ul className="divide-y divide-border">
+                                {ex.rows.map((row) => (
+                                    <li key={row.chars.join('')} className="flex items-center gap-3 py-2">
+                                        <span className="flex shrink-0 gap-1">
+                                            {row.chars.map((c) => (
+                                                <button
+                                                    key={c}
+                                                    type="button"
+                                                    onClick={() => onGo(c)}
+                                                    title={`查「${c}」`}
+                                                    className="grid h-10 w-10 place-items-center rounded-md border border-border bg-paper/40 font-serif text-[24px] leading-none hover:border-vermilion hover:text-vermilion"
+                                                >{c}</button>
+                                            ))}
+                                        </span>
+                                        <span className="text-[13px] leading-snug text-secondary">{row.note}</span>
+                                    </li>
                                 ))}
-                            </div>
+                            </ul>
                         </div>
                     ))}
                     <div className="rounded-lg border border-dashed border-border p-4 text-[13px] leading-relaxed text-secondary">
@@ -145,7 +203,7 @@ export default function ZiHome({ index, error, onSearch, onGo, onBlock, searchBo
             <section className="pt-10">
                 <h2 className="mb-1 text-lg font-semibold">数据来源</h2>
                 <p className="mb-4 text-sm leading-relaxed text-secondary">
-                    关系不替读者选边：同一对字不同来源、不同说法都摆出来，各标出处。来源的许可各不相同，见每行右侧。
+                    关系不替读者选边：同一对字不同来源、不同说法都摆出来，各标出处。
                 </p>
                 {index ? <SourceTable rows={index.sources} /> : <p className="text-sm text-secondary">读取数据…</p>}
                 {index && (
@@ -156,6 +214,31 @@ export default function ZiHome({ index, error, onSearch, onGo, onBlock, searchBo
             </section>
         </div>
     );
+}
+
+/** 私用区码位范围（BMP 私用区、补充私用区 A、B） */
+const PUA_RANGES: [number, number][] = [[0xe000, 0xf8ff], [0xf0000, 0xffffd], [0x100000, 0x10fffd]];
+const isPua = (cp: number) => PUA_RANGES.some(([lo, hi]) => cp >= lo && cp <= hi);
+
+/** 库里私用区的字数：入口索引没有这一项，取私用区的几个分片数（2026.12.3 是两片共约 4 KB） */
+function usePuaCount(index: ZiIndex | null): number | null {
+    const [n, setN] = useState<number | null>(null);
+    useEffect(() => {
+        if (!index) return;
+        let live = true;
+        const his = Object.keys(index.files)
+            .filter((k) => k.startsWith('c:'))
+            .map((k) => parseInt(k.slice(2), 16))
+            .filter((hi) => isPua(hi << 8) || isPua((hi << 8) + 0xff));
+        Promise.all(his.map((hi) => getShard(index, hi << 8)))
+            .then((shards) => {
+                if (!live) return;
+                setN(shards.reduce((sum, sh) => sum + Object.keys(sh ?? {}).filter((c) => isPua(c.codePointAt(0)!)).length, 0));
+            })
+            .catch(() => { if (live) setN(null); });
+        return () => { live = false; };
+    }, [index]);
+    return n;
 }
 
 function Stat({ n, label, small = false }: { n: string; label: string; small?: boolean }) {
@@ -179,7 +262,7 @@ function SourceTable({ rows }: { rows: ZiSourceRow[] }) {
                             {k.title}<small className="text-xs font-normal text-secondary">{k.desc}</small>
                         </h3>
                         <ul className="mt-2 divide-y divide-border border-y border-border text-sm">
-                            {list.map(([label, name, url, license]) => (
+                            {list.map(([label, name, url]) => (
                                 <li key={label} className="flex items-baseline gap-2 py-1.5">
                                     <span className={`shrink-0 whitespace-nowrap rounded px-1.5 text-xs leading-5 ${k.cls}`}>{sourceLabel(label)}</span>
                                     <span className="min-w-0 flex-1">
@@ -187,7 +270,6 @@ function SourceTable({ rows }: { rows: ZiSourceRow[] }) {
                                             ? <a href={url} target="_blank" rel="noreferrer" className="hover:text-vermilion hover:underline">{name}</a>
                                             : name}
                                     </span>
-                                    <span className="max-w-[40%] shrink-0 text-right text-xs text-secondary">{license}</span>
                                 </li>
                             ))}
                         </ul>
