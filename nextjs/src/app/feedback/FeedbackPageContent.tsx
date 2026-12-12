@@ -12,6 +12,7 @@ import { FEEDBACK_API, FEEDBACK_TYPES, normalizeResourceId, readMine, type Feedb
 import { useSiteT } from '@/i18n/use-site-t';
 import type { SiteMessageKey } from '@/i18n/translate';
 import { boardLabel, boardOf } from '@/lib/discuss-boards';
+import PostCard from '@/components/discuss/PostCard';
 
 const TYPE_LABEL_KEY: Record<string, SiteMessageKey> = {
     ...Object.fromEntries(FEEDBACK_TYPES.map((t) => [t.value, t.labelKey])),
@@ -182,6 +183,36 @@ export default function FeedbackPageContent({ board }: { board?: string } = {}) 
                 <ul className="og-fb-list">
                     {shown.map((item) => {
                         const rid = normalizeResourceId(item.resourceId);
+                        if (embedded) {
+                            const extra = item as typeof item & OwnerFields;
+                            return (
+                                <li key={item.id} data-mine={mine.has(item.id) ? 'true' : undefined} className="og-fb-post">
+                                    <PostCard id={item.id} refKind="feedback" defaultOpen mine={mine.has(item.id)} body={item.content}
+                                        replyHint={(item.reply ? 1 : 0) + (extra.comments?.length ?? 0)}
+                                        head={<div className="og-fb-meta">
+                                    <span className="og-fb-meta-type">{embedded ? boardLabel(item.type) : TYPE_LABEL_KEY[item.type] ? t(TYPE_LABEL_KEY[item.type]) : item.type}</span>
+                                    {mine.has(item.id) && <> · <span className="og-fb-mine">{t('feedback.page.mine')}</span></>}
+                                    {rid && <> · <RelatedLink id={rid} /></>}
+                                    {formatDate(item.createdAt) && <> · {formatDate(item.createdAt)}</>}
+                                    {(item as typeof item & OwnerFields).editedAt && <> · {t('feedback.page.edited')}</>}
+                                    {' · '}
+                                    <span className={item.status === 'resolved' ? 'og-fb-meta-ok' : undefined}>
+                                        {STATUS_LABEL_KEY[item.status] ? t(STATUS_LABEL_KEY[item.status]) : item.status}
+                                    </span>
+</div>}>
+                                        {(() => {
+                                    const a = (item as typeof item & PublicTriage).assignee;
+                                    // 已结的不再提「已认领」；未知块名（后端新加了块而前端没跟上）不显示，免得露英文代号
+                                    if (!a || DONE_STATUSES.has(item.status) || !BLOCK_LABEL_KEY[a]) return null;
+                                    return (
+                                        <p className="og-fb-claimed">{t('feedback.page.claimed', { block: t(BLOCK_LABEL_KEY[a]) })}</p>
+                                    );
+                                })()}
+                                        <FeedbackExtras item={extra} hideComments onChanged={() => { reloadMine(); void load(true); }} />
+                                    </PostCard>
+                                </li>
+                            );
+                        }
                         return (
                             <li key={item.id} data-mine={mine.has(item.id) ? 'true' : undefined}>
                                 <div className="og-fb-meta">
