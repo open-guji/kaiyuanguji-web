@@ -3,8 +3,8 @@ import { defineMessages } from './define';
 /** 反馈：/feedback 列表页、全站反馈弹窗、阅读页选字浮条、lib/feedback 的类型与上下文标签 */
 export const feedback = defineMessages({
     types: {
-        bug: '內容有誤',
-        resource: '補充資源',
+        bug: '問題反饋',
+        resource: '資源信息',
         suggestion: '功能建議',
         contact: '想參與',
         other: '其他',
@@ -14,6 +14,7 @@ export const feedback = defineMessages({
         resource: '哪裡有這部書的影印本、文本或其他資料？請附上鏈接或出處',
         suggestion: '希望網站增加或改進什麼？',
         contact: '想參與整理、校對或合作？簡單介紹一下自己（這類留言不公開）',
+        other: '想討論什麼？',
     },
     subtypes: {
         char: '錯字',
@@ -87,7 +88,7 @@ export const feedback = defineMessages({
         },
     },
     dialog: {
-        title: '反饋',
+        title: '發起討論',
         close: '關閉',
         thanks: '謝謝，已經收到。',
         privateDone: '這類留言不公開，我們會通過你留的方式聯繫你。',
@@ -105,11 +106,11 @@ export const feedback = defineMessages({
         contactPlaceholder: '聯繫方式（選填，只有站方能看到）',
         privateNote: '這類留言不公開，只有站方能看到',
         addImage: '添加截圖',
-        imageHint: '截圖只有站方能看到，請避開個人信息（最多 3 張）',
+        imageHint: '截圖會公開顯示，請避開個人信息（最多 3 張）',
         imageRemove: '移除這張截圖',
         imageFailed: '這張圖片無法處理，請換一張（支持 jpg／png／webp）',
-        publicBefore: '反饋會公開在',
-        publicAfter: '，聯繫方式不公開',
+        contactJoin: '想參與整理、校對？留言給站方（不公開）',
+        contactBack: '返回公開討論',
         submitting: '提交中…',
         submit: '提交',
     },
@@ -121,8 +122,8 @@ export const feedback = defineMessages({
     },
 }, {
     types: {
-        bug: '内容有误',
-        resource: '补充资源',
+        bug: '问题反馈',
+        resource: '资源信息',
         suggestion: '功能建议',
         contact: '想参与',
         other: '其他',
@@ -132,6 +133,7 @@ export const feedback = defineMessages({
         resource: '哪里有这部书的影印本、文本或其他资料？请附上链接或出处',
         suggestion: '希望网站增加或改进什么？',
         contact: '想参与整理、校对或合作？简单介绍一下自己（这类留言不公开）',
+        other: '想讨论什么？',
     },
     subtypes: {
         char: '错字',
@@ -200,7 +202,7 @@ export const feedback = defineMessages({
         },
     },
     dialog: {
-        title: '反馈',
+        title: '发起讨论',
         close: '关闭',
         thanks: '谢谢，已经收到。',
         privateDone: '这类留言不公开，我们会通过你留的方式联系你。',
@@ -217,11 +219,11 @@ export const feedback = defineMessages({
         contactPlaceholder: '联系方式（选填，只有站方能看到）',
         privateNote: '这类留言不公开，只有站方能看到',
         addImage: '添加截图',
-        imageHint: '截图只有站方能看到，请避开个人信息（最多 3 张）',
+        imageHint: '截图会公开显示，请避开个人信息（最多 3 张）',
         imageRemove: '移除这张截图',
         imageFailed: '这张图片无法处理，请换一张（支持 jpg／png／webp）',
-        publicBefore: '反馈会公开在',
-        publicAfter: '，联系方式不公开',
+        contactJoin: '想参与整理、校对？留言给站方（不公开）',
+        contactBack: '返回公开讨论',
         submitting: '提交中…',
         submit: '提交',
     },

@@ -21,9 +21,9 @@ describe('CitationBar', () => {
         render(<FeedbackProvider><CitationBar id={WORK} transport={transportWith({ revision: '1.0.3', title: '史记' })} /></FeedbackProvider>);
         await screen.findByText(/rev\. 1\.0\.3/);
         fireEvent.click(screen.getByRole('button', { name: '这条有误？' }));
-        const dialog = screen.getByRole('dialog', { name: '反馈' });
+        const dialog = screen.getByRole('dialog', { name: '发起讨论' });
         expect(within(dialog).getByText(`史记 · 作品 · ${WORK}`)).toBeInTheDocument();
-        expect(within(dialog).getByRole('radio', { name: '内容有误' })).toHaveAttribute('aria-checked', 'true');
+        expect(within(dialog).getByRole('radio', { name: '问题反馈' })).toHaveAttribute('aria-checked', 'true');
     });
 
     it('草稿条目（没有修订号）也有「这条有误？」', async () => {

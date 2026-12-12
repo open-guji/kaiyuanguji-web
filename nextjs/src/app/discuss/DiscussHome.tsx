@@ -11,10 +11,11 @@ import { useActiveBooks } from './useActiveBooks';
 import { useSource } from '@/components/common/SourceContext';
 import { getTransport } from '@/lib/transport';
 import PostCard from '@/components/discuss/PostCard';
+import FeedbackImages from '@/components/feedback/FeedbackImages';
 
 const line = { borderColor: 'var(--color-tint-2)' };
 
-export interface FbRow { id: string; type: string; status: string; content: string; resourceId?: string; createdAt?: string; reply?: string; comments?: unknown[] }
+export interface FbRow { id: string; type: string; status: string; content: string; resourceId?: string; createdAt?: string; reply?: string; comments?: unknown[]; imageCount?: number }
 export interface TimelineEvent { key: string; at: number; kind: 'feedback' | 'book'; fb?: FbRow; book?: string; open?: number; done?: number }
 
 const ts = (s?: string) => { const n = s ? Date.parse(s) : NaN; return Number.isFinite(n) ? n : 0; };
@@ -82,7 +83,9 @@ export default function DiscussHome() {
                                         <Link href={`/discuss?board=${boardOf(e.fb!.type)}`} className="underline">{boardLabel(e.fb!.type)}</Link>
                                         {rid && <> · 《<Link href={`/discuss?book=${rid}&tab=meta`} className="underline">{convert(fbTitles[rid] || titles[rid] || rid)}</Link>》</>}
                                         {' · '}{new Date(e.at).toISOString().slice(0, 10)}
-                                    </>} />
+                                    </>}>
+                                    <FeedbackImages id={e.fb!.id} count={e.fb!.imageCount} />
+                                </PostCard>
                             )}
                         </li>
                     );

@@ -15,7 +15,7 @@ import { getSiteT, type SiteMessageKey, type SiteT } from '@/i18n/translate';
 /** 不传 t 时用简体（与服务端首帧、单测一致）；组件里传 useSiteT() 的结果，跟随繁简偏好 */
 const HANS_T: SiteT = getSiteT('zh-Hans');
 
-export type FeedbackKind = 'bug' | 'resource' | 'suggestion' | 'contact';
+export type FeedbackKind = 'bug' | 'resource' | 'suggestion' | 'contact' | 'other';
 
 export interface FeedbackTypeOption {
     value: FeedbackKind;
@@ -27,8 +27,8 @@ export interface FeedbackTypeOption {
     placeholder: string;
 }
 
-/** 类型页签的顺序。contact（想参与）后端永远不公开；文案在字典 feedback.types／feedback.placeholders */
-export const FEEDBACK_TYPES: FeedbackTypeOption[] = (['bug', 'resource', 'suggestion', 'contact'] as const).map((value) => {
+/** 类型页签的顺序（前四个与讨论区四板块一致）。contact（想参与）后端永远不公开；文案在字典 feedback.types／feedback.placeholders */
+export const FEEDBACK_TYPES: FeedbackTypeOption[] = (['suggestion', 'resource', 'bug', 'other', 'contact'] as const).map((value) => {
     const labelKey = `feedback.types.${value}` as const;
     const placeholderKey = `feedback.placeholders.${value}` as const;
     return { value, labelKey, placeholderKey, label: HANS_T(labelKey), placeholder: HANS_T(placeholderKey) };

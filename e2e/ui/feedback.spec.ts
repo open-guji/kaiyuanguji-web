@@ -52,7 +52,7 @@ async function requireN7(page: Page) {
 }
 
 async function fillAndSubmit(page: Page, text: string) {
-    const dialog = page.getByRole('dialog', { name: '反馈' });
+    const dialog = page.getByRole('dialog', { name: '发起讨论' });
     await dialog.getByRole('textbox', { name: '反馈内容' }).fill(text);
     await dialog.getByRole('button', { name: '提交' }).click();
     await expect(dialog.getByRole('status')).toContainText('已经收到');
@@ -72,7 +72,7 @@ test.describe('反馈入口（N7）', () => {
         await expect(page.getByRole('button', { name: '反馈', exact: true })).toHaveCount(1);
 
         await page.locator('header').getByRole('button', { name: '反馈' }).click();
-        const dialog = page.getByRole('dialog', { name: '反馈' });
+        const dialog = page.getByRole('dialog', { name: '发起讨论' });
         await expect(dialog).toBeVisible();
         await expect(dialog.getByRole('radio', { name: '功能建议' })).toHaveAttribute('aria-checked', 'true');
         await expect(dialog.getByText('关于', { exact: true })).toHaveCount(0);
@@ -88,9 +88,9 @@ test.describe('反馈入口（N7）', () => {
         await requireN7(page);
         const fb = page.locator('header').getByRole('button', { name: '反馈' });
         await fb.click();
-        await expect(page.getByRole('dialog', { name: '反馈' })).toBeVisible();
+        await expect(page.getByRole('dialog', { name: '发起讨论' })).toBeVisible();
         await page.keyboard.press('Escape');
-        await expect(page.getByRole('dialog', { name: '反馈' })).toHaveCount(0);
+        await expect(page.getByRole('dialog', { name: '发起讨论' })).toHaveCount(0);
         await expect(fb).toBeFocused();
     });
 
@@ -101,9 +101,9 @@ test.describe('反馈入口（N7）', () => {
         await expect(report).toBeVisible({ timeout: 30_000 });
         await report.click();
 
-        const dialog = page.getByRole('dialog', { name: '反馈' });
+        const dialog = page.getByRole('dialog', { name: '发起讨论' });
         await expect(dialog.getByText(new RegExp(WORK))).toBeVisible();
-        await expect(dialog.getByRole('radio', { name: '内容有误' })).toHaveAttribute('aria-checked', 'true');
+        await expect(dialog.getByRole('radio', { name: '问题反馈' })).toHaveAttribute('aria-checked', 'true');
 
         await fillAndSubmit(page, 'e2e：条目页报错');
         expect(captured.posts[0]).toMatchObject({ type: 'bug', content: 'e2e：条目页报错', resourceId: WORK });
@@ -121,9 +121,9 @@ test.describe('反馈入口（N7）', () => {
         test.skip((await report.count()) === 0, `${SITE.host} 的阅读器还没有「报告错字」（book-index-ui < 0.28）`);
 
         await report.click();
-        const dialog = page.getByRole('dialog', { name: '反馈' });
+        const dialog = page.getByRole('dialog', { name: '发起讨论' });
         await expect(dialog).toBeVisible();
-        await expect(dialog.getByRole('radio', { name: '内容有误' })).toHaveAttribute('aria-checked', 'true');
+        await expect(dialog.getByRole('radio', { name: '问题反馈' })).toHaveAttribute('aria-checked', 'true');
         // 「关于」一行是「书名 · 版本名 · 第 N 章」：版本名只写来源（維基文庫），不出现「整理本」等类别词（不含条目 id；id 在下面的提交体 resourceId 里断言）
         // 书名按繁简偏好转（overview#337），默认简体
         await expect(dialog.getByText(new RegExp(`(${C.title}|${C.titleSimplified}) · (维基文库|維基文庫) · 第 ${Number(JUAN)} 章`))).toBeVisible();
@@ -141,7 +141,7 @@ test.describe('反馈入口（N7）', () => {
         await requireN7(page);
         await expect(page.getByText('（e2e 示意数据）')).toBeVisible();
         await page.getByRole('button', { name: '写反馈' }).click();
-        await expect(page.getByRole('dialog', { name: '反馈' })).toBeVisible();
+        await expect(page.getByRole('dialog', { name: '发起讨论' })).toBeVisible();
     });
 
     test.describe('手机 390 宽', () => {
@@ -158,7 +158,7 @@ test.describe('反馈入口（N7）', () => {
             await expect(fb.locator('.og-nav-fb-label')).toBeHidden();
 
             await fb.click();
-            const dialog = page.getByRole('dialog', { name: '反馈' });
+            const dialog = page.getByRole('dialog', { name: '发起讨论' });
             await expect(dialog).toBeVisible();
             const d = (await dialog.boundingBox())!;
             expect(Math.round(d.y + d.height)).toBeGreaterThanOrEqual(844 - 1);

@@ -21,7 +21,7 @@ describe('FeedbackDialog', () => {
     it('是模态对话框，焦点落在正文输入框；Esc、点遮罩、关闭按钮都能关', () => {
         const onClose = jest.fn();
         const { container } = render(<FeedbackDialog initialContext={null} initialType="suggestion" onClose={onClose} />);
-        const dialog = screen.getByRole('dialog', { name: '反馈' });
+        const dialog = screen.getByRole('dialog', { name: '发起讨论' });
         expect(dialog).toHaveAttribute('aria-modal', 'true');
         expect(screen.getByRole('textbox', { name: '反馈内容' })).toHaveFocus();
 
@@ -55,10 +55,10 @@ describe('FeedbackDialog', () => {
         render(<FeedbackDialog initialContext={null} initialType="suggestion" onClose={() => {}} />);
         const group = screen.getByRole('radiogroup', { name: '反馈类型' });
         const radios = within(group).getAllByRole('radio');
-        expect(radios.map((r) => r.textContent)).toEqual(['内容有误', '补充资源', '功能建议', '想参与']);
+        expect(radios.map((r) => r.textContent)).toEqual(['功能建议', '资源信息', '问题反馈', '其他']);
         expect(within(group).getByRole('radio', { name: '功能建议' })).toHaveAttribute('aria-checked', 'true');
-        fireEvent.click(within(group).getByRole('radio', { name: '补充资源' }));
-        expect(within(group).getByRole('radio', { name: '补充资源' })).toHaveAttribute('aria-checked', 'true');
+        fireEvent.click(within(group).getByRole('radio', { name: '资源信息' }));
+        expect(within(group).getByRole('radio', { name: '资源信息' })).toHaveAttribute('aria-checked', 'true');
         expect(screen.getByRole('textbox', { name: '反馈内容' })).toHaveAttribute('placeholder', expect.stringContaining('影印本'));
     });
 
@@ -139,12 +139,20 @@ describe('FeedbackDialog', () => {
     it('「想参与」写明不公开，成功后不引去反馈列表', async () => {
         const fetchImpl = okFetch();
         render(<FeedbackDialog initialContext={null} initialType="contact" onClose={() => {}} fetchImpl={fetchImpl} />);
-        expect(screen.getByText('这类留言不公开，只有站方能看到')).toBeInTheDocument();
+        expect(screen.getByText(/这类留言不公开，只有站方能看到/)).toBeInTheDocument();
         fireEvent.change(screen.getByRole('textbox', { name: '反馈内容' }), { target: { value: '想参与校对' } });
         fireEvent.click(screen.getByRole('button', { name: '提交' }));
         await screen.findByRole('status');
         expect(screen.queryByRole('link', { name: '反馈列表' })).not.toBeInTheDocument();
         expect(sentBody(fetchImpl).type).toBe('contact');
+    });
+
+    it('弹窗里不再有「反馈会公开」那句；截图提示说明会公开；想参与走单独入口', () => {
+        render(<FeedbackDialog initialContext={null} initialType="bug" onClose={() => {}} />);
+        expect(screen.queryByText(/联系方式不公开/)).not.toBeInTheDocument();
+        expect(screen.getByText(/截图会公开显示/)).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: /想参与整理、校对/ }));
+        expect(screen.getByText(/这类留言不公开/)).toBeInTheDocument();
     });
 });
 
@@ -155,11 +163,11 @@ function PageWith({ ctx }: { ctx: { resourceId?: string; label?: string } | null
 }
 
 describe('FeedbackProvider 与页面上下文', () => {
-    it('页面登记了上下文，从别处（导航栏）打开也带上，类型默认「内容有误」', () => {
+    it('页面登记了上下文，从别处（导航栏）打开也带上，类型默认「问题反馈」', () => {
         render(<FeedbackProvider><PageWith ctx={{ resourceId: WORK, label: '史记 · 作品' }} /></FeedbackProvider>);
         fireEvent.click(screen.getByRole('button', { name: '打开' }));
         expect(screen.getByText('史记 · 作品')).toBeInTheDocument();
-        expect(screen.getByRole('radio', { name: '内容有误' })).toHaveAttribute('aria-checked', 'true');
+        expect(screen.getByRole('radio', { name: '问题反馈' })).toHaveAttribute('aria-checked', 'true');
     });
 
     it('没有上下文时不显示「关于」，类型默认「功能建议」', () => {

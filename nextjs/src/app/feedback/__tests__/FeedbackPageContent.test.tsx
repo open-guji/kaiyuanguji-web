@@ -52,11 +52,11 @@ describe('FeedbackPageContent', () => {
         await screen.findByText('（示例）希望能调行距');
         fireEvent.click(screen.getByRole('checkbox', { name: '显示已处理' }));
         const group = screen.getByRole('radiogroup', { name: '按类型筛选' });
-        expect(within(group).getAllByRole('radio').map((r) => r.textContent)).toEqual(['全部', '内容有误', '补充资源', '功能建议']);
+        expect(within(group).getAllByRole('radio').map((r) => r.textContent)).toEqual(['全部', '功能建议', '资源信息', '问题反馈', '其他']);
         fireEvent.click(within(group).getByRole('radio', { name: '功能建议' }));
         expect(screen.queryByText('（示例）作者朝代写错了')).not.toBeInTheDocument();
         expect(screen.getByText('（示例）希望能调行距')).toBeInTheDocument();
-        fireEvent.click(within(group).getByRole('radio', { name: '补充资源' }));
+        fireEvent.click(within(group).getByRole('radio', { name: '资源信息' }));
         expect(screen.getByText('暂无反馈')).toBeInTheDocument();
     });
 
@@ -64,7 +64,7 @@ describe('FeedbackPageContent', () => {
         renderPage();
         await screen.findByText('（示例）希望能调行距');
         fireEvent.click(screen.getByRole('button', { name: '写反馈' }));
-        const dialog = screen.getByRole('dialog', { name: '反馈' });
+        const dialog = screen.getByRole('dialog', { name: '发起讨论' });
         expect(within(dialog).queryByText('关于')).not.toBeInTheDocument();
     });
 

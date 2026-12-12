@@ -86,15 +86,21 @@ describe('提交带图', () => {
 });
 
 describe('读', () => {
-    it('公开列表不含 images，管理读含；取图只给管理凭证', async () => {
+    it('公开列表只露 imageCount；错令牌不能取图；公开反馈的截图人人可取，想参与（不公开）的只给管理凭证', async () => {
         const { id } = await (await fn.onRequestPost(post({ ...base, images: [JPEG()] }))).json();
         const pub = await (await fn.onRequestGet(get('fresh=1'))).json();
         expect(JSON.stringify(pub)).not.toContain('images');
+        expect(pub.items[0].imageCount).toBe(1);
         const adm = await (await fn.onRequestGet(get('fresh=1', { Authorization: 'Bearer right' }))).json();
         expect(adm.items[0].images).toHaveLength(1);
 
-        expect((await fn.onRequestGet(get(`image=${id}.0`))).status).toBe(401);
-        expect((await fn.onRequestGet(get(`image=${id}.0`, { Authorization: 'Bearer bad' }))).status).toBe(401);
+        const anon = await fn.onRequestGet(get(`image=${id}.0`));
+        expect(anon.status).toBe(200);
+        expect(anon.headers.get('Cache-Control')).toBe('public, max-age=300');
+        const priv = await (await fn.onRequestPost(post({ ...base, type: 'contact', images: [JPEG()] }))).json();
+        expect((await fn.onRequestGet(get(`image=${priv.id}.0`))).status).toBe(404);
+        expect((await fn.onRequestGet(get(`image=${priv.id}.0`, { Authorization: 'Bearer bad' }))).status).toBe(404);
+        expect((await fn.onRequestGet(get(`image=${priv.id}.0`, { Authorization: 'Bearer right' }))).status).toBe(200);
         const ok = await fn.onRequestGet(get(`image=${id}.0`, { Authorization: 'Bearer right' }));
         expect(ok.status).toBe(200);
         expect(ok.headers.get('Content-Type')).toBe('image/jpeg');

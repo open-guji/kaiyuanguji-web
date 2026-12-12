@@ -168,7 +168,7 @@ export default function FeedbackDialog({ initialContext, initialType, onClose, o
                 ) : (
                     <form onSubmit={submit} noValidate>
                         <div className="og-fb-types" role="radiogroup" aria-label={t('feedback.dialog.typeGroup')}>
-                            {FEEDBACK_TYPES.map((o) => (
+                            {FEEDBACK_TYPES.filter((o) => o.value !== 'contact').map((o) => (
                                 <button
                                     key={o.value}
                                     type="button"
@@ -266,9 +266,10 @@ export default function FeedbackDialog({ initialContext, initialType, onClose, o
 
                         <div className="og-fb-foot">
                             <p className="og-fb-note">
-                                {isPrivate
-                                    ? t('feedback.dialog.privateNote')
-                                    : <>{t('feedback.dialog.publicBefore')}<Link href="/feedback" onClick={onClose}>{t('feedback.dialog.listLink')}</Link>{t('feedback.dialog.publicAfter')}</>}
+                                {isPrivate && <>{t('feedback.dialog.privateNote')}{' · '}</>}
+                                <button type="button" className="og-fb-link" onClick={() => setType(isPrivate ? 'suggestion' : 'contact')}>
+                                    {t(isPrivate ? 'feedback.dialog.contactBack' : 'feedback.dialog.contactJoin')}
+                                </button>
                             </p>
                             <button type="submit" className="og-fb-submit" disabled={!canSubmit}>
                                 {status === 'submitting' ? t('feedback.dialog.submitting') : t('feedback.dialog.submit')}
