@@ -8,10 +8,11 @@ import { useFeedback } from '@/components/feedback/FeedbackProvider';
 import { useConvert } from 'book-index-ui';
 import { boardLabel, boardOf } from '@/lib/discuss-boards';
 import { useActiveBooks } from './useActiveBooks';
+import PostCard from '@/components/discuss/PostCard';
 
 const line = { borderColor: 'var(--color-tint-2)' };
 
-export interface FbRow { id: string; type: string; status: string; content: string; resourceId?: string; createdAt?: string }
+export interface FbRow { id: string; type: string; status: string; content: string; resourceId?: string; createdAt?: string; reply?: string; comments?: unknown[] }
 export interface TimelineEvent { key: string; at: number; kind: 'feedback' | 'book'; fb?: FbRow; book?: string; open?: number; done?: number }
 
 const ts = (s?: string) => { const n = s ? Date.parse(s) : NaN; return Number.isFinite(n) ? n : 0; };
@@ -63,13 +64,12 @@ export default function DiscussHome() {
                                     <span className="ml-3 text-[13px]" style={{ color: 'var(--color-ink-3)' }}>有新进展 · 待处理 {e.open} · 已处理 {e.done}</span>
                                 </div>
                             ) : (
-                                <div className="rounded border p-3 text-[14px]" style={{ ...line, backgroundColor: 'var(--color-raise)' }}>
-                                    <div className="text-[12px]" style={{ color: 'var(--color-ink-3)' }}>
+                                <PostCard id={e.fb!.id} refKind="feedback" body={e.fb!.content} replyHint={(e.fb!.reply ? 1 : 0) + (e.fb!.comments?.length ?? 0)}
+                                    head={<>
                                         <Link href={`/discuss?board=${boardOf(e.fb!.type)}`} className="underline">{boardLabel(e.fb!.type)}</Link>
                                         {rid && <> · <Link href={`/discuss?book=${rid}&tab=meta`} className="underline">{titles[rid] ? convert(titles[rid]) : '这本书的元数据讨论'}</Link></>}
-                                    </div>
-                                    <p className="og-fb-body my-1">{e.fb!.content.length > 140 ? `${e.fb!.content.slice(0, 140)}…` : e.fb!.content}</p>
-                                </div>
+                                        {' · '}{new Date(e.at).toISOString().slice(0, 10)}
+                                    </>} />
                             )}
                         </li>
                     );

@@ -103,14 +103,16 @@ const dateOf = (iso: string) => (Number.isNaN(new Date(iso).getTime()) ? '' : ne
  * 一条反馈下面的「读者追加的评论」，以及（本机记着这条的 editKey 时）修改／追加评论／删除。
  * /feedback 列表与讨论区的元数据讨论共用。
  */
-export default function FeedbackExtras({ item, onChanged }: {
+export default function FeedbackExtras({ item, onChanged, hideComments = false }: {
     item: OwnerFields & { id: string; content: string; status: string };
     onChanged: () => void;
+    /** 讨论区的帖子卡片里评论已在回复串里显示，不再重复列 */
+    hideComments?: boolean;
 }) {
     const t = useSiteT();
     return (
         <>
-            {(item.comments ?? []).map((c) => (
+            {!hideComments && (item.comments ?? []).map((c) => (
                 <p key={c.id} className="og-fb-comment">
                     <span className="og-fb-comment-tag">{t('feedback.page.commentTag')}{dateOf(c.at) && ` · ${dateOf(c.at)}`}</span>
                     {c.text}
