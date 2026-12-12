@@ -92,7 +92,7 @@ describe('首页（N1）', () => {
         expect(screen.queryByRole('region', { name: '一起把古籍做成开放数据' })).not.toBeInTheDocument();
         expect(screen.queryByText('一起把古籍做成开放数据')).not.toBeInTheDocument();
         const footer = within(screen.getByRole('contentinfo'));
-        for (const href of ['/about', '/about#联系', '/feedback']) {
+        for (const href of ['/about', '/about#contact', '/feedback']) {
             expect(footer.getAllByRole('link').map((a) => a.getAttribute('href'))).toContain(href);
         }
     });

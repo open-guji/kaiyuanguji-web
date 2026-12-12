@@ -179,6 +179,8 @@ export default function FeedbackDialog({ initialContext, initialType, onClose, o
                                     {t(o.labelKey)}
                                 </button>
                             ))}
+                            {/* 第五个页签：想参与不在这里填，直接去关于页的联系方式 */}
+                            <Link href="/about#contact" onClick={onClose}>{t('feedback.types.contact')}</Link>
                         </div>
 
                         {context && (context.label || quote) && (
@@ -266,10 +268,7 @@ export default function FeedbackDialog({ initialContext, initialType, onClose, o
 
                         <div className="og-fb-foot">
                             <p className="og-fb-note">
-                                {isPrivate && <>{t('feedback.dialog.privateNote')}{' · '}</>}
-                                <button type="button" className="og-fb-link" onClick={() => setType(isPrivate ? 'suggestion' : 'contact')}>
-                                    {t(isPrivate ? 'feedback.dialog.contactBack' : 'feedback.dialog.contactJoin')}
-                                </button>
+                                {isPrivate && t('feedback.dialog.privateNote')}
                             </p>
                             <button type="submit" className="og-fb-submit" disabled={!canSubmit}>
                                 {status === 'submitting' ? t('feedback.dialog.submitting') : t('feedback.dialog.submit')}

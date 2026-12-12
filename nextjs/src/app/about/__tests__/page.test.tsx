@@ -18,7 +18,7 @@ describe('关于页（N6）', () => {
         const toc = screen.getByRole('navigation', { name: '本页目录' });
         const hrefs = within(toc).getAllByRole('link').map((a) => a.getAttribute('href'));
         // 「项目介绍」「开源仓库」两节已删（用户意见，overview#267）
-        expect(hrefs).toEqual(['#license', '#thanks', '#联系']);
+        expect(hrefs).toEqual(['#license', '#thanks', '#contact']);
         expect(document.getElementById('intro')).toBeNull();
         expect(document.getElementById('repos')).toBeNull();
         expect(screen.queryByRole('heading', { name: '项目介绍' })).toBeNull();
@@ -56,9 +56,9 @@ describe('关于页（N6）', () => {
         expect(container.textContent).not.toMatch(/〔|待定|待提供/);
     });
 
-    it('联系页内容展开在 #联系：去反馈、GitHub Issues、邮箱、QQ 群号（无二维码）', () => {
+    it('联系页内容展开在 #contact：去反馈、GitHub Issues、邮箱、QQ 群号（无二维码）', () => {
         render(<AboutPage />);
-        const sec = within(document.getElementById('联系')!);
+        const sec = within(document.getElementById('contact')!);
         expect(sec.getByRole('heading', { level: 2, name: '联系我们' })).toBeInTheDocument();
         expect(sec.getByRole('link', { name: '去反馈' })).toHaveAttribute('href', '/feedback');
         expect(sec.getByRole('link', { name: 'book-index Issues' })).toHaveAttribute('href', 'https://github.com/open-guji/book-index/issues');

@@ -7,10 +7,10 @@ import { icpForHost } from '@/lib/site-hosts';
 import { useSiteT } from '@/i18n/use-site-t';
 
 // 用户 9-30 反馈（overview#322）：页脚左边只留这四项，「站内」一栏（古籍元数据、古籍总目、整理平台、路线图、小工具）删掉。
-// 「联系我们」并进关于页（/contact 跳到 /about#联系）。
+// 「联系我们」并进关于页（/contact 跳到 /about#contact）。
 const links: { labelKey: 'footer.about' | 'footer.contact' | 'footer.feedback'; href: string }[] = [
   { labelKey: 'footer.about', href: '/about' },
-  { labelKey: 'footer.contact', href: '/about#联系' },
+  { labelKey: 'footer.contact', href: '/about#contact' },
   { labelKey: 'footer.feedback', href: '/feedback' },
 ];
 

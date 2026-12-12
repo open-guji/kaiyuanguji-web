@@ -9,7 +9,7 @@ describe('Footer（9-30 反馈）', () => {
         const links = within(col).getAllByRole('link');
         expect(links.map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
             ['关于我们', '/about'],
-            ['联系我们', '/about#联系'],
+            ['联系我们', '/about#contact'],
             ['反馈与纠错', '/feedback'],
             ['项目源码', 'https://github.com/open-guji'],
         ]);

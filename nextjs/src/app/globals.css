@@ -2116,8 +2116,11 @@
     gap: 0 20px;
     margin-bottom: 12px;
   }
-  .og-fb-types button {
+  .og-fb-types button,
+  .og-fb-types a {
     position: relative;
+    display: inline-flex;
+    align-items: center;
     min-height: 40px;
     padding: 0;
     border: 0;
@@ -2126,6 +2129,7 @@
     font: inherit;
     font-size: var(--fs-base);
     cursor: pointer;
+    text-decoration: none;
   }
   .og-fb-types button[aria-checked="true"] {
     color: var(--color-ink);
@@ -2305,16 +2309,6 @@
     color: var(--color-ink-3);
     font-size: var(--fs-xs);
     line-height: 1.6;
-  }
-  .og-fb-link {
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--color-ink-2);
-    font: inherit;
-    text-decoration: underline;
-    text-underline-offset: 2px;
-    cursor: pointer;
   }
   .og-fb-images-public {
     display: flex;
