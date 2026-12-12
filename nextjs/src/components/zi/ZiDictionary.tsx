@@ -2,7 +2,7 @@
 
 /**
  * 汉字字典。/zi 不带 c 是首页（ZiHome：查字框、示例字、规模、来源）；/zi?c=字 是字页：
- * 上·查字条｜下两栏：字页｜右·关系网（本字往外两层，见 lib/zi/graph.ts）。左栏检字（分区）12-12 起先隐藏，分区挪到首页。
+ * 上·查字条｜下两栏：字页｜右·关系网（本字往外两层，见 lib/zi/graph.ts）。左栏检字（分区）12-12 起去掉。
  * 页面结构跟 hanzi 库的表走：中栏主体是关系（异体、繁简、通假、人定、部件对应、形近），每条标出处。
  * 设计见 open-guji/hanzi `doc/字典网站-设计初稿-2026-12-11.md`；数据读法见 lib/zi/data.ts。
  */
@@ -12,7 +12,7 @@ import {
     type ZiAlias, type ZiIndex, type ZiRecord, type ZiShard, type ZiUchar,
 } from '@/lib/zi/data';
 import { DEFAULT_GRAPH_OPTIONS, buildGraph, expandable, layoutGraph, type GraphEdge, type GraphOptions } from '@/lib/zi/graph';
-import { BLOCKS, REGIONS, blockName, blockOf, hex, idsRegionLabel, parseQuery, parseRs } from '@/lib/zi/meta';
+import { REGIONS, blockName, blockOf, hex, idsRegionLabel, parseQuery, parseRs } from '@/lib/zi/meta';
 import {
     DEFAULT_OPTIONS, GROUPS, isOwnSource, isWeakSource,
     partners, roleText, sourceLabel, type Group, type Options, type Partner,
@@ -99,20 +99,6 @@ export default function ZiDictionary() {
         }
     }, [go, index]);
 
-    const goBlock = useCallback((key: string) => {
-        if (!index) return;
-        const b = BLOCKS.find((x) => x.key === key);
-        if (!b) return;
-        const [lo] = b.ranges[0];
-        // 区里第一个库里有的分片的第一个字
-        const keys = Object.keys(index.files).filter((k) => k.startsWith('c:')).map((k) => parseInt(k.slice(2), 16)).sort((a, z) => a - z);
-        const hi = keys.find((h) => (h << 8) + 0xff >= lo && b.ranges.some(([l, r]) => (h << 8) <= r && (h << 8) + 0xff >= l));
-        if (hi === undefined) return;
-        getShard(index, hi << 8).then((shard) => {
-            const first = Object.keys(shard ?? {}).map((c) => c.codePointAt(0)!).filter((cp) => blockOf(cp)?.key === key).sort((a, z) => a - z)[0];
-            if (first !== undefined) go(String.fromCodePoint(first));
-        });
-    }, [index, go]);
 
 
     if (ch === null) return <div className="min-h-[70vh]" />;
@@ -126,7 +112,6 @@ export default function ZiDictionary() {
                 error={error}
                 onSearch={search}
                 onGo={go}
-                onBlock={goBlock}
                 searchBox={<SearchBox onSearch={search} size="large" />}
                 codeHits={hitsView}
             />

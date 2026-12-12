@@ -1,13 +1,12 @@
 'use client';
 
 /**
- * 汉字字典首页（/zi 不带 c）：大查字框、怎么查、示例字、数据规模与分区、关系怎么读、来源表。
- * 规模、分区字数、来源表都从入口索引 index.<sha>.json 读，跟库版本走；示例字是手挑的，挑时（2026.12.3）都核过库里有对应关系。
+ * 汉字字典首页（/zi 不带 c）：大查字框、怎么查、示例字、数据规模、关系怎么读、来源表。
+ * 规模、来源表都从入口索引 index.<sha>.json 读，跟库版本走；示例字是手挑的，挑时（2026.12.3）都核过库里有对应关系。
  */
 import { useEffect, useState, type ReactNode } from 'react';
 import { getShard, getUcharList, type ZiIndex, type ZiSourceRow, type ZiUcharRow } from '@/lib/zi/data';
 import { UCHAR_STATUS } from '@/lib/zi/pua';
-import { BLOCKS } from '@/lib/zi/meta';
 import { GROUPS, sourceLabel } from '@/lib/zi/relations';
 
 /**
@@ -92,18 +91,15 @@ function kindOf(label: string): SourceKind {
     return 'dict';
 }
 
-export default function ZiHome({ index, error, onSearch, onGo, onBlock, searchBox, codeHits }: {
+export default function ZiHome({ index, error, onSearch, onGo, searchBox, codeHits }: {
     index: ZiIndex | null;
     error: string;
     onSearch: (q: string) => void;
     onGo: (ch: string) => void;
-    onBlock: (key: string) => void;
     searchBox: ReactNode;
     codeHits: ReactNode;
 }) {
     const pua = usePuaCount(index);
-    const blocks = BLOCKS.filter((b) => index?.blocks[b.key]);
-    const maxBlock = Math.max(1, ...blocks.map((b) => index!.blocks[b.key]));
 
     return (
         <div className="mx-auto w-full max-w-[1080px] px-4 pb-16 tablet:px-8">
@@ -173,28 +169,6 @@ export default function ZiHome({ index, error, onSearch, onGo, onBlock, searchBo
                         </ul>
                     </div>
                 </div>
-            </section>
-
-            {/* 分区 */}
-            <section className="pt-10">
-                <h2 className="mb-1 text-lg font-semibold">按分区浏览</h2>
-                <p className="mb-4 text-sm text-secondary">Unicode 中日韩统一表意文字各区，数字是库里收的字数；点一区从它的第一个字看起。</p>
-                {index ? (
-                    <div className="grid grid-cols-1 gap-x-8 gap-y-1 mobile:grid-cols-2">
-                        {blocks.map((b) => {
-                            const n = index.blocks[b.key];
-                            return (
-                                <button key={b.key} type="button" onClick={() => onBlock(b.key)} className="group grid grid-cols-[72px_minmax(0,1fr)_64px] items-center gap-3 rounded px-2 py-1.5 text-left text-sm hover:bg-black/5">
-                                    <span className="group-hover:text-vermilion">{b.name}</span>
-                                    <span className="h-2 overflow-hidden rounded-full bg-black/5">
-                                        <span className="block h-full rounded-full bg-vermilion/60" style={{ width: `${Math.max(1.5, (n / maxBlock) * 100)}%` }} />
-                                    </span>
-                                    <span className="text-right tabular-nums text-secondary">{n.toLocaleString()}</span>
-                                </button>
-                            );
-                        })}
-                    </div>
-                ) : <p className="text-sm text-secondary">读取数据…</p>}
             </section>
 
             {index?.files['u:list'] && <OwnCodes index={index} onGo={onGo} />}
