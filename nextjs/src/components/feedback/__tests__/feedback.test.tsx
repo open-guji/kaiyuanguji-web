@@ -147,12 +147,11 @@ describe('FeedbackDialog', () => {
         expect(sentBody(fetchImpl).type).toBe('contact');
     });
 
-    it('弹窗里不再有「反馈会公开」那句；截图提示说明会公开；想参与走单独入口', () => {
+    it('弹窗里不再有「反馈会公开」那句；截图提示说明会公开；「想参与」是第五个页签，直接去关于页', () => {
         render(<FeedbackDialog initialContext={null} initialType="bug" onClose={() => {}} />);
         expect(screen.queryByText(/联系方式不公开/)).not.toBeInTheDocument();
         expect(screen.getByText(/截图会公开显示/)).toBeInTheDocument();
-        fireEvent.click(screen.getByRole('button', { name: /想参与整理、校对/ }));
-        expect(screen.getByText(/这类留言不公开/)).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: '想参与' })).toHaveAttribute('href', '/about#contact');
     });
 });
 

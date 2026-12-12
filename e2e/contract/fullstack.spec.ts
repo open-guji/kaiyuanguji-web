@@ -477,10 +477,10 @@ test.describe('用户意见（overview#267、#322）：分支页有页脚、页�
         expect(html).toContain('og-paper');
     });
 
-    test('/contact 永久跳到 /about#联系（9-30 反馈，overview#322）', async ({ request }) => {
+    test('/contact 永久跳到 /about#contact（9-30 反馈，overview#322）', async ({ request }) => {
         const r = await request.get(`${TARGET}/contact`, noFollow);
         expect(r.status()).toBe(308);
-        expect(decodeURI(r.headers()['location'] ?? '')).toMatch(/\/about#联系$/);
+        expect(decodeURI(r.headers()['location'] ?? '')).toMatch(/\/about#contact$/);
     });
 
     test('顶栏只有一个「目录」指向 /index，没有「元数据」（12-11：目录与元数据合并）', async ({ request }) => {
@@ -662,7 +662,7 @@ test.describe('新架构：sitemap', () => {
         const xml = await (await request.get(`${TARGET}/sitemap.xml`)).text();
         const paths = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => new URL(m[1]).pathname);
         for (const p of ['/catalog', '/read']) expect(paths, `sitemap.xml 缺 ${p}`).toContain(p);
-        expect(paths, '/contact 已 308 到 /about#联系，不该再进 sitemap').not.toContain('/contact');
+        expect(paths, '/contact 已 308 到 /about#contact，不该再进 sitemap').not.toContain('/contact');
     });
 });
 
