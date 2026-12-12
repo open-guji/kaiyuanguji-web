@@ -107,7 +107,8 @@ test.describe('搜索页 v4：筛选、表格／卡片（overview#298）', () =>
             expect(n).toBeGreaterThan(0);
             const eras = await page.locator('.bim-sr-table td.bim-sr-c-era').allInnerTexts();
             const cls = await page.locator('.bim-sr-table td.bim-sr-c-cls').allInnerTexts();
-            for (const e of eras) expect(e.trim(), '朝代筛选「清」后仍出现非清').toBe('清');
+            // 年代列带小标「成书／刊刻」（book-index-ui 0.66.24 起），先去掉再比
+            for (const e of eras) expect(e.replace(/^\s*(成书|成書|刊刻)\s*/, '').trim(), '朝代筛选「清」后仍出现非清').toBe('清');
             for (const c of cls) expect(c.trim(), '部类筛选「史部」后仍出现非史部').toBe('史部');
         }).toPass({ timeout: 60_000 });
         await expect(page.getByText(/筛出|篩出/)).toBeVisible();
@@ -151,10 +152,10 @@ test.describe('搜索页 v4：筛选、表格／卡片（overview#298）', () =>
         await expect(page).not.toHaveURL(/sort=/);
     });
 
-    test('翻页：点作品页签有页码，点第 2 页换一批', async ({ page }) => {
+    test('翻页：点书目页签有页码，点第 2 页换一批', async ({ page }) => {
         await page.goto(`${TARGET}/index?q=${Q}`);
         await expect(rows(page).first()).toBeVisible({ timeout: 90_000 });
-        await page.locator('.bim-sr-main [aria-label="结果分类"], .bim-sr-main [aria-label="結果分類"]').getByRole('button', { name: /^(作品)/ }).click();
+        await page.locator('.bim-sr-main [aria-label="结果分类"], .bim-sr-main [aria-label="結果分類"]').getByRole('button', { name: /^(书目|書目)/ }).click();
         const pager = page.getByRole('navigation', { name: /翻页|翻頁/ });
         await expect(pager).toBeVisible({ timeout: 60_000 });
         const before = await rows(page).first().innerText();
@@ -165,14 +166,14 @@ test.describe('搜索页 v4：筛选、表格／卡片（overview#298）', () =>
         }).toPass({ timeout: 60_000 });
     });
 
-    test('页签进地址：点作品写 ?tab=work，刷新后仍在作品页签（overview#359 P2-3）', async ({ page }) => {
+    test('页签进地址：点书目写 ?tab=work，刷新后仍在书目页签（overview#359 P2-3）', async ({ page }) => {
         await page.goto(`${TARGET}/index?q=${Q}`);
         await expect(rows(page).first()).toBeVisible({ timeout: 90_000 });
         const tabs = page.locator('.bim-sr-main [aria-label="结果分类"], .bim-sr-main [aria-label="結果分類"]');
-        await tabs.getByRole('button', { name: /^(作品)/ }).click();
+        await tabs.getByRole('button', { name: /^(书目|書目)/ }).click();
         await expect(page).toHaveURL(/[?&]tab=work(&|$)/);
         await page.reload();
-        await expect(tabs.getByRole('button', { name: /^(作品)/ })).toHaveAttribute('aria-pressed', 'true', { timeout: 90_000 });
+        await expect(tabs.getByRole('button', { name: /^(书目|書目)/ })).toHaveAttribute('aria-pressed', 'true', { timeout: 90_000 });
         await tabs.getByRole('button', { name: /^全部/ }).click();
         await expect(page).not.toHaveURL(/[?&]tab=/);
     });
@@ -181,7 +182,7 @@ test.describe('搜索页 v4：筛选、表格／卡片（overview#298）', () =>
         await page.goto(`${TARGET}/index?q=${Q}`);
         await expect(rows(page).first()).toBeVisible({ timeout: 90_000 });
         const tabs = page.locator('.bim-sr-main [aria-label="结果分类"], .bim-sr-main [aria-label="結果分類"]');
-        await tabs.getByRole('button', { name: /^(作品)/ }).click();
+        await tabs.getByRole('button', { name: /^(书目|書目)/ }).click();
         const pager = page.getByRole('navigation', { name: /翻页|翻頁/ });
         await expect(pager).toBeVisible({ timeout: 60_000 });
         await pager.scrollIntoViewIfNeeded();
