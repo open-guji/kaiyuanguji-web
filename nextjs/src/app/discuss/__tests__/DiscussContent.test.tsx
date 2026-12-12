@@ -131,6 +131,20 @@ describe('讨论区书内页', () => {
         expect(await screen.findByText('作者写错了')).toBeInTheDocument();
         search = 'book=96mid1ogzk&vol=002';
     });
+    it('首页：反馈指向的书显示书名链接，不写「这本书」', async () => {
+        search = '';
+        const base = (global.fetch as jest.Mock).getMockImplementation()!;
+        (global.fetch as jest.Mock).mockImplementation(async (url: string, init?: { body?: string }) => {
+            const u = String(url);
+            if (u.startsWith('/api/feedback')) return { ok: true, status: 200, json: async () => ({ success: true, items: [{ id: 'fb_1', type: 'bug', status: 'pending', content: '书名错了', resourceId: 'd59f2870u874', createdAt: '2026-12-11T00:00:00Z' }] }) };
+            return base(url, init);
+        });
+        render(<DiscussContent />);
+        const link = await screen.findByRole('link', { name: '欽定四庫全書總目' });
+        expect(link).toHaveAttribute('href', '/discuss?book=d59f2870u874&tab=meta');
+        expect(screen.queryByText('这本书的元数据讨论')).toBeNull();
+        search = 'book=96mid1ogzk&vol=002';
+    });
     it('首页：左栏常驻（版块、正在被讨论的书），中间是最近讨论时间线', async () => {
         search = '';
         const base = (global.fetch as jest.Mock).getMockImplementation()!;
