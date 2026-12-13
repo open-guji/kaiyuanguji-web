@@ -38,7 +38,7 @@ import { bundleRead } from './build-read-index.mjs';
 import { bundleMetaHome } from './build-meta-home.mjs';
 import { bundleSiteStats } from './build-site-stats.mjs';
 import { assertDerivedDir, derivedDir, derivedPath, indexDirFor, readEntryDoc, reportEntryReads, taxonomyFileFor } from './lib/derived.mjs';
-import { filterTextsShard, isExtraPath, isInternal, isSideFile, isTextKey, newStructureReadable, publicManifest, publicVersions, readManifest } from './lib/text-layout.mjs';
+import { buildTextInfo, filterTextsShard, isExtraPath, isInternal, isSideFile, isTextKey, newStructureReadable, publicManifest, publicVersions, readManifest } from './lib/text-layout.mjs';
 import { collectReadTexts } from './lib/read-texts.mjs';
 import { buildReadSeed, READ_SEED_VERSION } from './lib/read-seed.mjs';
 import { applyFontResults, chapterFontContext, collectFontJobs, runFontJobs } from './lib/chapter-fonts.mjs';
@@ -215,6 +215,13 @@ function bundleL1() {
                     if (newText) {
                         detail.text_count = newText.versions.length;
                         detail.text_kinds = [...new Set(newText.versions.map((v) => v.kind))].sort();
+                    }
+                    // `text`：book-text 里的文本情况（有没有、几份、来源、有没有本站自己整理的原件），没有文本也明确写 readable:false。
+                    // 取代旧 has_text（外部资源标志）的用途；只给作品与版本写（丛编、人物没有文本）。
+                    if (typeName === 'works' || typeName === 'books') {
+                        detail.text = buildTextInfo(join(TEXT_DIR, dirname(path), id));
+                        // 谱系图 lineage_graph.json 在文本目录里；写明有没有，网页不再对每个作品都去取一次
+                        if (typeName === 'works') detail.has_lineage_graph = existsSync(join(TEXT_DIR, dirname(path), id, 'lineage_graph.json'));
                     }
                     // 文本来源汇总（自建本在前）；只有一个来源的条目不加
                     const rt = readTexts.get(id);
