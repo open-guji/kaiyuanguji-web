@@ -626,4 +626,54 @@ describe('meili-storage 代理模式：搜索页 v4 筛选（overview#298）', (
         expect((wrapWithMeiliSearch(makeBase(), { proxyUrl: '/api/search' }) as any).supportsSearchFilters).toBe(true);
         expect((wrapWithMeiliSearch(makeBase(), { baseUrl: 'https://meili.example', apiKey: 'k' }) as any).supportsSearchFilters).toBeUndefined();
     });
+
+    describe('书目折叠（searchCatalog / loadVersions）', () => {
+        const grp = (r: any) => ({ ok: true, json: async () => ({ results: [r] }) });
+
+        it('代理模式提供 searchCatalog，并把 groups 映射成 CatalogGroup', async () => {
+            const fetchMock = jest.fn().mockResolvedValue(grp({
+                indexUid: 'catalog',
+                estimatedTotalHits: 7,
+                groups: [
+                    { work: { id: 'w1', type: 'work', title: '史记', juan_count: 130 },
+                      versions: { total: 8, hits: [{ id: 'b1', type: 'book', title: '史记', edition: '宋刻本', holder: '国家图书馆', work_id: 'w1', hit: true }] } },
+                    { work: null, versions: { total: 1, hits: [{ id: 'b9', type: 'book', title: '孤本', work_id: 'b9' }] } },
+                ],
+            }));
+            global.fetch = fetchMock as any;
+            const { wrapWithMeiliSearch } = freshModule();
+            const wrapped: any = wrapWithMeiliSearch(makeBase(), { proxyUrl: '/api/search' });
+            const r = await wrapped.searchCatalog('史记', { page: 2, pageSize: 50 });
+            const url = String(fetchMock.mock.calls[0][0]);
+            expect(url).toContain('index=catalog');
+            expect(url).toContain('offset=50');
+            expect(r.total).toBe(7);
+            expect(r.groups[0].work).toMatchObject({ id: 'w1', title: '史记' });
+            expect(r.groups[0].versionTotal).toBe(8);
+            expect(r.groups[0].versions[0]).toMatchObject({ id: 'b1', holder: '国家图书馆', work_id: 'w1', hit: true });
+            expect(r.groups[1].work).toBeNull();
+        });
+
+        it('响应缺 groups（旧后端）→ 抛错，不静默当空结果', async () => {
+            global.fetch = jest.fn().mockResolvedValue(grp({ indexUid: 'catalog', hits: [], estimatedTotalHits: 0 })) as any;
+            const { wrapWithMeiliSearch } = freshModule();
+            const wrapped: any = wrapWithMeiliSearch(makeBase(), { proxyUrl: '/api/search' });
+            await expect(wrapped.searchCatalog('史记', {})).rejects.toThrow();
+        });
+
+        it('loadVersions 按 work_id 过滤', async () => {
+            const fetchMock = jest.fn().mockResolvedValue(grp({
+                indexUid: 'versions', estimatedTotalHits: 1,
+                hits: [{ id: 'b2', type: 'book', title: '史记', edition: '明刻本', work_id: 'w1' }],
+            }));
+            global.fetch = fetchMock as any;
+            const { wrapWithMeiliSearch } = freshModule();
+            const wrapped: any = wrapWithMeiliSearch(makeBase(), { proxyUrl: '/api/search' });
+            const r = await wrapped.loadVersions('w1', '史记');
+            const url = decodeURIComponent(String(fetchMock.mock.calls[0][0]).replace(/\+/g, " "));
+            expect(url).toContain('index=versions');
+            expect(url).toContain('work_id = "w1"');
+            expect(r[0]).toMatchObject({ id: 'b2', edition: '明刻本' });
+        });
+    });
 });

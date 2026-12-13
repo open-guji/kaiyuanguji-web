@@ -24,6 +24,9 @@
 
 import type { IndexStorage } from 'book-index-ui/storage';
 import type { IndexEntry, IndexType, PageResult, LoadOptions, GroupedSearchResult } from 'book-index-ui/core';
+// book-index-ui 子入口没单独导出这两个类型，从 IndexStorage 的方法签名推出
+type CatalogPage = Awaited<ReturnType<NonNullable<IndexStorage['searchCatalog']>>>;
+type CatalogGroup = CatalogPage['groups'][number];
 import { SNIPPET_MARK_START, SNIPPET_MARK_END, buildMeiliFilter, hasSearchOptions, sortFor } from 'book-index-ui/core';
 import type { SearchFilters } from 'book-index-ui/core';
 
@@ -71,6 +74,12 @@ interface MeiliHit {
     death_year?: number;
     cbdb_id?: number;
     completeness?: number;
+    /** 馆藏（书目折叠版本用） */
+    holder?: string;
+    /** 版本所属作品 id */
+    work_id?: string;
+    /** 书目分组里命中查询的那一条 */
+    hit?: boolean;
     /** 简介命中片段（A4，2026-09-27）：仅 works/books 请求了 attributesToHighlight 时才有 */
     _formatted?: { description_search?: string };
 }
@@ -181,6 +190,9 @@ function hitToEntry(h: MeiliHit): IndexEntry {
         ...textFlags(h),
         classification: h.classification || undefined,
         loss_status: h.loss_status || undefined,
+        ...(h.holder ? { holder: h.holder } : {}),
+        ...(h.work_id ? { work_id: h.work_id } : {}),
+        ...(h.hit ? { hit: true } : {}),
         primary_name: h.primary_name,
         birth_year: h.birth_year,
         death_year: h.death_year,
@@ -473,6 +485,15 @@ function wrapWithSearchProxy<T extends IndexStorage>(base: T, config: MeiliConfi
         }
     }
 
+    interface CatalogGroupRaw { work: MeiliHit | null; versions: { total: number; hits: MeiliHit[] } }
+    interface CatalogResult { hits?: unknown; groups?: CatalogGroupRaw[]; estimatedTotalHits?: number }
+
+    async function proxyCatalog(params: Record<string, string>): Promise<CatalogResult> {
+        const [r] = await proxySearch(params) as unknown as CatalogResult[];
+        if (!r || !Array.isArray(r.groups)) throw new Error(BAD_PROXY_RESPONSE);
+        return r;
+    }
+
     function onFailure(e: unknown, where: string): void {
         const status = (e as { status?: number })?.status;
         // 400 是请求本身的问题（如查询超长），不代表 L1 挂了，不计入熔断
@@ -523,6 +544,49 @@ function wrapWithSearchProxy<T extends IndexStorage>(base: T, config: MeiliConfi
                 if (filtered) throw filterError(err);
                 return base.searchAll!(query, limit);
             }
+        },
+
+        /** 书目按作品折叠版本（index=catalog）；失败时抛错，由 UI 回退到平铺 */
+        async searchCatalog(query: string, options: { page?: number; pageSize?: number; filters?: SearchFilters }): Promise<CatalogPage> {
+            const q = query.trim();
+            const page = options.page ?? 1;
+            const pageSize = options.pageSize ?? 50;
+            if (!q) return { groups: [], total: 0 };
+            const filterStr = options.filters ? buildMeiliFilter(options.filters, 'work') : '';
+            if (filterStr === null) return { groups: [], total: 0 };
+            if (!breaker.canCall()) { setDegraded(true); throw new Error(FILTER_UNAVAILABLE); }
+            const sort = options.filters ? sortFor('work', options.filters) : undefined;
+            try {
+                const r = await withRetry(() => proxyCatalog({
+                    q,
+                    index: 'catalog',
+                    limit: String(pageSize),
+                    offset: String((page - 1) * pageSize),
+                    ...(filterStr ? { filter: filterStr } : {}),
+                    ...(sort ? { sort } : {}),
+                }), 'searchCatalog');
+                breaker.recordSuccess();
+                setDegraded(false);
+                const groups: CatalogGroup[] = r.groups!.map(g => ({
+                    work: g.work ? hitToEntry(g.work) : null,
+                    versionTotal: g.versions?.total ?? 0,
+                    versions: (g.versions?.hits ?? []).map(hitToEntry),
+                }));
+                return { groups, total: r.estimatedTotalHits ?? groups.length };
+            } catch (err) {
+                onFailure(err, 'searchCatalog');
+                throw filterError(err);
+            }
+        },
+
+        async loadVersions(workId: string, query: string): Promise<IndexEntry[]> {
+            const [r] = await withRetry(() => proxySearch({
+                q: query.trim(),
+                index: 'versions',
+                limit: '50',
+                filter: `work_id = "${workId.replace(/["\\]/g, '')}"`,
+            }), 'loadVersions');
+            return (r?.hits ?? []).map(hitToEntry);
         },
 
         async search(query: string, type: IndexType, options: LoadOptions): Promise<PageResult<IndexEntry>> {

@@ -138,6 +138,8 @@ function buildBookDoc(entry, detail, isDraft = true, { siteText = false } = {}) 
         type: 'book',
         is_draft: isDraft,
         title, author, edition, holder,
+        // 所属作品（搜索结果按作品折叠版本用）；查不到就用自己的 id，当作「没有作品页的独立版本」
+        work_id: (detail && typeof detail.work_id === 'string' && detail.work_id) || entry.work_id || entry.id,
         dynasty: entry.dynasty || '',          // 撰人朝代
         era: entry.era || '',                  // 刊刻朝代（2026-09 投影自 Book.dating，与 dynasty 不是一回事）
         sort_year: entry.sort_year ?? null,
