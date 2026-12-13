@@ -146,7 +146,7 @@ export function newStructureReadable(itemDir) {
 /**
  * entry JSON 里的 `text` 对象：这个条目在 book-text 里有没有站内可读文本、有几份、来自哪些来源、有没有「原件」。
  * 只记 book-text 里的文本（本站自己整理的、维基文库、Kanripo 等）；不记外部资源链接（旧的 has_text）。
- * - readable：有没有可读文本（公开、章目录非空）。没有文本也明确写 false，网页据此不再去探测取不到的文件。
+ * - readable：有没有可读文本（公开、章目录非空）。打包时只给 readable 的条目写 `text`（见 bundle-data），条目上没有 `text` 就是站内没有文本。
  * - count／kinds：可读版本数、各版本 kind（self_collated／transcription／collated…）。
  * - sources：可读版本在 manifest 里的 source（original＝本站自己整理，其余如 wikisource、kanripo、daizhige-wyg），去重排序。
  * - original：可读版本里有 manifest 标了 is_original 的（本站自己整理的文本，如史记文渊阁、全唐文）。
