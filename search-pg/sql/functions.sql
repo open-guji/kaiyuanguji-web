@@ -197,3 +197,65 @@ BEGIN
   RETURN jsonb_build_object('hits', res);
 END $$;
 ALTER FUNCTION search_fuzzy(text,text,int,text[],text[],text[],bool,bool,bool,text) SET plan_cache_mode = force_custom_plan;
+
+-- ───────── 书目按作品折叠版本（2026-12，sheldon 定）─────────
+-- 版本（book）靠 payload->>'work_id' 归到作品；没有作品页的版本，work_id 是它自己的 id（独立版本）。
+-- 由 search-api 的 catalog 查询调用：先 search_one('work') 取作品页，不够再 catalog_extras 补「只有版本命中」的作品，
+-- 最后 catalog_versions 一次取这一页各作品的前 N 个版本。
+
+-- 一批作品 id → { 作品id: { total: 版本总数, hits: [前 p_per 个版本] } }。
+-- 版本排序：自己命中查询的（name_tsv，含版本说明／馆藏）在前，其次可阅读、有影印，最后刊刻年代由早到晚；hit 字段标出是否命中。
+CREATE OR REPLACE FUNCTION catalog_versions(p_ids text[], p_q text, p_per int DEFAULT 3) RETURNS jsonb LANGUAGE sql STABLE AS $$
+  SELECT coalesce(jsonb_object_agg(g.wid, jsonb_build_object('total', g.total, 'hits', coalesce(g.hits, '[]'::jsonb))), '{}'::jsonb)
+  FROM (
+    SELECT t.wid, max(t.total) AS total,
+           jsonb_agg(hit_json(t.r, false) || jsonb_build_object('hit', t.hit) ORDER BY t.rn) FILTER (WHERE t.rn <= p_per) AS hits
+    FROM (
+      SELECT d AS r, d.payload->>'work_id' AS wid,
+             (q.tq IS NOT NULL AND d.name_tsv @@ q.tq) AS hit,
+             count(*) OVER (PARTITION BY d.payload->>'work_id') AS total,
+             row_number() OVER (PARTITION BY d.payload->>'work_id' ORDER BY
+               (q.tq IS NOT NULL AND d.name_tsv @@ q.tq) DESC,
+               coalesce((d.payload->>'has_site_text')::bool, false) DESC, coalesce(d.has_text, false) DESC, coalesce(d.has_image, false) DESC,
+               CASE WHEN jsonb_typeof(d.payload->'sort_year') = 'number' THEN (d.payload->>'sort_year')::numeric END NULLS LAST,
+               d.id) AS rn
+      FROM search_doc d, (SELECT q2tsq(p_q) AS tq) q
+      WHERE d.kind = 'book' AND d.payload->>'work_id' = ANY (p_ids)
+    ) t
+    GROUP BY t.wid
+  ) g
+$$;
+
+-- 「只有版本命中」的作品：版本的书名／版本说明／馆藏命中查询，而作品自己（书名／名称／简介）没命中。
+-- 返回 { total, items: [{ wid, work: <作品 hit 或 null（没有作品页）> }] }，按版本完整度、书名字数排；total 封顶 1000。
+-- 筛选：朝代／有文本／有影印按版本；部类／存佚按作品（没有作品页的独立版本不满足部类／存佚筛选）。
+CREATE OR REPLACE FUNCTION catalog_extras(p_q text, p_limit int, p_offset int,
+  p_dynasty text[] DEFAULT NULL, p_class text[] DEFAULT NULL, p_loss text[] DEFAULT NULL,
+  p_has_text bool DEFAULT NULL, p_has_image bool DEFAULT NULL, p_has_collated bool DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
+DECLARE tq tsquery := q2tsq(p_q); res jsonb;
+BEGIN
+  IF tq IS NULL OR p_has_collated IS NOT NULL THEN RETURN jsonb_build_object('total', 0, 'items', '[]'::jsonb); END IF;
+  SELECT jsonb_build_object('total', least(coalesce(max(x.cnt), 0), 1000),
+           'items', coalesce(jsonb_agg(jsonb_build_object('wid', x.wid,
+                      'work', (SELECT hit_json(w, false) FROM search_doc w WHERE w.kind = 'work' AND w.id = x.wid)) ORDER BY x.rn)
+                    FILTER (WHERE x.rn > p_offset AND x.rn <= p_offset + p_limit), '[]'::jsonb))
+    INTO res
+    FROM (
+      SELECT c.wid, count(*) OVER () AS cnt, row_number() OVER (ORDER BY c.comp DESC, c.tc, c.wid) AS rn
+      FROM (
+        SELECT b.payload->>'work_id' AS wid, max(b.completeness) AS comp, min(b.title_chars) AS tc
+        FROM search_doc b
+        WHERE b.kind = 'book' AND b.name_tsv @@ tq AND coalesce(b.payload->>'work_id', '') <> ''
+          AND (p_dynasty IS NULL OR b.dynasty = ANY (p_dynasty))
+          AND (p_has_text IS NULL OR b.has_text = p_has_text) AND (p_has_image IS NULL OR b.has_image = p_has_image)
+        GROUP BY 1
+      ) c
+      WHERE NOT EXISTS (SELECT 1 FROM search_doc w WHERE w.kind = 'work' AND w.id = c.wid
+                          AND (w.title_tsv @@ tq OR w.name_tsv @@ tq OR w.desc_tsv @@ tq))
+        AND ((p_class IS NULL AND p_loss IS NULL) OR EXISTS (SELECT 1 FROM search_doc w WHERE w.kind = 'work' AND w.id = c.wid
+               AND (p_class IS NULL OR coalesce(w.classification, '') = ANY (p_class))
+               AND (p_loss IS NULL OR coalesce(w.loss_status, '') = ANY (p_loss))))
+    ) x;
+  RETURN res;
+END $$;

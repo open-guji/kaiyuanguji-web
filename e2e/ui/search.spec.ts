@@ -105,8 +105,8 @@ test.describe('搜索页 v4：筛选、表格／卡片（overview#298）', () =>
         await expect(async () => {
             const n = await rows(page).count();
             expect(n).toBeGreaterThan(0);
-            const eras = await page.locator('.bim-sr-table td.bim-sr-c-era').allInnerTexts();
-            const cls = await page.locator('.bim-sr-table td.bim-sr-c-cls').allInnerTexts();
+            const eras = await page.locator('.bim-sr-table tr:not(.bim-sr-ver) td.bim-sr-c-era').allInnerTexts();
+            const cls = await page.locator('.bim-sr-table tr:not(.bim-sr-ver) td.bim-sr-c-cls').allInnerTexts();
             // 年代列带小标「成书／刊刻」（book-index-ui 0.66.24 起），先去掉再比
             for (const e of eras) expect(e.replace(/^\s*(成书|成書|刊刻)\s*/, '').trim(), '朝代筛选「清」后仍出现非清').toBe('清');
             for (const c of cls) expect(c.trim(), '部类筛选「史部」后仍出现非史部').toBe('史部');

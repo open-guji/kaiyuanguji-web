@@ -10,7 +10,7 @@
 import http from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
 import pg from 'pg';
-import { toCall, shapeResult, BadRequest, MAX_QUERIES, wantsFuzzy, fuzzyArgs, mergeFuzzy } from './lib/query.mjs';
+import { toCall, shapeResult, BadRequest, MAX_QUERIES, wantsFuzzy, fuzzyArgs, mergeFuzzy, extrasArgs, shapeCatalog, CATALOG_VERSIONS } from './lib/query.mjs';
 
 const KEY = process.env.SEARCH_API_KEY || '';
 if (!KEY) { console.error('需要设置 SEARCH_API_KEY'); process.exit(1); }
@@ -54,15 +54,70 @@ async function runFuzzy(call) {
 let waiting = 0;
 const SQL = 'SELECT search_one($1,$2,$3,$4,$5::text[],$6::text[],$7::text[],$8::bool,$9::bool,$10::bool,$11::text,$12::text) AS r';
 
+const EXTRAS_SQL = 'SELECT catalog_extras($1,$2,$3,$4::text[],$5::text[],$6::text[],$7::bool,$8::bool,$9::bool) AS r';
+const VERSIONS_SQL = 'SELECT catalog_versions($1::text[],$2,$3) AS r';
+const EXTRAS_TIMEOUT_MS = Number(process.env.CATALOG_EXTRAS_TIMEOUT_MS) || 800;
+
+/** 补「只有版本命中」的作品：独立事务、更短的超时；失败（含函数还没建）只当没有，作品结果照给 */
+async function runExtras(call, limit, offset) {
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        await client.query(`SET LOCAL statement_timeout = ${EXTRAS_TIMEOUT_MS}`);
+        const { rows } = await client.query(EXTRAS_SQL, extrasArgs(call, limit, offset));
+        await client.query('COMMIT');
+        return rows[0].r;
+    } catch (e) {
+        try { await client.query('ROLLBACK'); } catch { /* 连接坏了由池回收 */ }
+        console.error('[catalog extras]', e && e.message);
+        return null;
+    } finally {
+        client.release();
+    }
+}
+
+/** 书目：作品页 → 补只有版本命中的作品 → 取这一页各作品的前几个版本 */
+async function runCatalog(call, row, t0) {
+    const worksShaped = shapeResult(call, row, 0);
+    const worksTotal = worksShaped.estimatedTotalHits;
+    const room = call.limit - worksShaped.hits.length;
+    const extras = await runExtras(call, Math.max(0, room), Math.max(0, call.offset - worksTotal));
+    const ids = [...worksShaped.hits.map((h) => h.id), ...((extras && extras.items) || []).map((i) => i.wid)];
+    let versions = {};
+    if (ids.length) {
+        const { rows } = await pool.query(VERSIONS_SQL, [ids, call.q, CATALOG_VERSIONS]);
+        versions = rows[0].r || {};
+    }
+    return shapeCatalog(call, worksShaped, extras, versions, Math.round(performance.now() - t0));
+}
+
+/** 某部作品的全部版本（展开折叠）：一次取到上限，总数＝实际版本数 */
+async function runVersions(call, t0) {
+    const { rows } = await pool.query(VERSIONS_SQL, [[call.workId], call.q, MAX_LIMIT_VERSIONS]);
+    const v = (rows[0].r || {})[call.workId] || { total: 0, hits: [] };
+    const hits = v.hits.slice(call.offset, call.offset + call.limit).map((h) => shapeResult(call, { hits: [h], estimatedTotalHits: 1 }, 0).hits[0]);
+    return { indexUid: 'versions', hits, estimatedTotalHits: v.total, limit: call.limit, offset: call.offset, processingTimeMs: Math.round(performance.now() - t0) };
+}
+const MAX_LIMIT_VERSIONS = 200;
+
 async function runCall(call) {
-    if (call.empty || !call.q) return shapeResult(call, { hits: [], estimatedTotalHits: 0 }, 0);
+    if (call.versions) {
+        if (waiting >= MAX_QUEUE) throw Object.assign(new Error('queue full'), { status: 503 });
+        waiting++;
+        try { return await runVersions(call, performance.now()); } finally { waiting--; }
+    }
+    if (call.empty || !call.q) return call.catalog
+        ? { indexUid: 'catalog', groups: [], estimatedTotalHits: 0, limit: call.limit, offset: call.offset, processingTimeMs: 0 }
+        : shapeResult(call, { hits: [], estimatedTotalHits: 0 }, 0);
     if (waiting >= MAX_QUEUE) throw Object.assign(new Error('queue full'), { status: 503 });
     waiting++;
     const t0 = performance.now();
     try {
+        // 书目的作品页：offset 已超过作品总数时 search_one 返回空页，由 catalog_extras 接着给（见 runCatalog）
         const { rows } = await pool.query(SQL, call.args);
         let row = rows[0].r;
         if (FUZZY_ON && wantsFuzzy(call, row)) row = mergeFuzzy(call, row, await runFuzzy(call));
+        if (call.catalog) return await runCatalog(call, row, t0);
         return shapeResult(call, row, Math.round(performance.now() - t0));
     } finally {
         waiting--;
