@@ -105,8 +105,8 @@ test.describe('搜索页 v4：筛选、表格／卡片（overview#298）', () =>
         await expect(async () => {
             const n = await rows(page).count();
             expect(n).toBeGreaterThan(0);
-            const eras = await page.locator('.bim-sr-table td.bim-sr-c-era').allInnerTexts();
-            const cls = await page.locator('.bim-sr-table td.bim-sr-c-cls').allInnerTexts();
+            const eras = await page.locator('.bim-sr-table tr:not(.bim-sr-ver) td.bim-sr-c-era').allInnerTexts();
+            const cls = await page.locator('.bim-sr-table tr:not(.bim-sr-ver) td.bim-sr-c-cls').allInnerTexts();
             for (const e of eras) expect(e.trim(), '朝代筛选「清」后仍出现非清').toBe('清');
             for (const c of cls) expect(c.trim(), '部类筛选「史部」后仍出现非史部').toBe('史部');
         }).toPass({ timeout: 60_000 });
