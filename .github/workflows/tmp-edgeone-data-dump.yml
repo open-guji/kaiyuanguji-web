@@ -1,0 +1,19 @@
+name: tmp edgeone data dump
+on:
+  push:
+    branches: [claude/project-thread-jkfhyi]
+    paths: [ops/edgeone_data_dump.py, .github/workflows/tmp-edgeone-data-dump.yml]
+permissions:
+  contents: read
+jobs:
+  dump:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m pip install --user tencentcloud-sdk-python-teo -q
+      - env:
+          TENCENT_SECRET_ID: ${{ secrets.TENCENT_SECRET_ID }}
+          TENCENT_SECRET_KEY: ${{ secrets.TENCENT_SECRET_KEY }}
+          EDGEONE_DATA_ZONE_ID: ${{ secrets.EDGEONE_DATA_ZONE_ID }}
+        run: python3 ops/edgeone_data_dump.py
