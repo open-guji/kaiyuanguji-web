@@ -318,12 +318,41 @@ describe('按条目记票（待审条目化）', () => {
         expect(crKeys()[0]).toMatch(/^cr:i:/);
     });
     it('管理读 ?items=1&book= 按 cr:i:<book>: 前缀列；缺 book 400', async () => {
-        await fn.onRequestPost(post({ ...base, item: ITEM, choice: 'none' }));
+        // 12-13 起新票存 text_decision（不进 web_inbox）；这里只读得到 web_inbox 里还没迁走的旧按条目票
+        const key = `cr:i:d59f2870u874:${ITEM}:aaaaaaaaaaaaaaaa`;
+        const value = { v: 1, book: 'd59f2870u874', vol: '001', a: '12:3:7', item: ITEM, choice: 'none', voter: 'aaaaaaaaaaaaaaaa', ts: Date.now() };
+        inbox.rows.set(`cellreview\u0000${key}`, { kind: 'cellreview', key, value, ts: value.ts, seq: 2000 });
         seedLegacy(REV, '12:3:7');
         const body = await json(await fn.onRequestGet(get('items=1&book=d59f2870u874', ADMIN)));
         expect(body.items.map((i: { item: string }) => i.item)).toEqual([ITEM]);
         expect(inboxGets().pop()!.searchParams.get('prefix')).toBe('cr:i:d59f2870u874:');
         expect((await fn.onRequestGet(get('items=1', ADMIN))).status).toBe(400);
+    });
+});
+
+describe('普通精校票存 text_decision（12-13）', () => {
+    const ITEM = 'pi_0123456789ab';
+    it('POST 走 Worker /v1/web/vote（整张票，含 role、voter、ts），不写 web_inbox；放行错判／参校复核等别的票种仍写 web_inbox', async () => {
+        const res = await fn.onRequestPost(post({ ...base, item: ITEM, choice: 'char', char: '于', u: 969 }));
+        expect(res.status).toBe(200);
+        expect(inbox.ballots).toHaveLength(1);
+        expect(inbox.ballots[0].vote).toMatchObject({ book: 'd59f2870u874', vol: '001', item: ITEM, choice: 'char', char: '于', u: 969, role: 'anon' });
+        expect(typeof inbox.ballots[0].vote.voter).toBe('string');
+        expect(typeof inbox.ballots[0].vote.ts).toBe('number');
+        expect(inbox.calls.filter((c: { method: string; url: string }) => c.method === 'POST' && c.url.endsWith('/v1/web/inbox'))).toHaveLength(0);
+        expect(crKeys()).toEqual([inbox.ballots[0].key]);
+        const rw = await fn.onRequestPost(post({ ...base, item: undefined, kind: 'released_wrong', u: 969, choice: 'char', char: '于' }));
+        expect(rw.status).toBe(200);
+        expect(inbox.calls.filter((c: { method: string; url: string }) => c.method === 'POST' && c.url.endsWith('/v1/web/inbox'))).toHaveLength(1);
+        expect(inbox.ballots).toHaveLength(1);
+    });
+    it('Worker 写不成回 500（读者端会排队重试）', async () => {
+        const real = g.fetch as typeof fetch;
+        g.fetch = async () => new Response('{}', { status: 503 });
+        try {
+            const res = await fn.onRequestPost(post({ ...base, item: ITEM, choice: 'none' }));
+            expect(res.status).toBe(500);
+        } finally { g.fetch = real; }
     });
 });
 

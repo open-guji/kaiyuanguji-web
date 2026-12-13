@@ -1,7 +1,8 @@
 // 精校页意见端点（GUJI-551，设计 team/整理/设计/文本整理三阶段流程.md §6.2）
 //
 //   POST  公开 —— 读者对「某册某格」提交一条意见（choice 八档之一）。同格同来源重复提交覆盖旧票。
-//   GET   **只开管理读**（管理 token 或成员 cookie）——按 rev 前缀导出全部票，供每日导入脚本用。
+//   GET   **只开管理读**（管理 token 或成员 cookie）——按 rev 前缀导出全部票，供每日导入脚本用。12-13 起普通精校票存在 text_decision（Worker），
+//         这里只读得到 web_inbox 里没迁的旧票；要读新票走 Worker /v1/decision/list（manager `web_inbox.fetch` 已接）。
 //         公开读一律 401，不返回任何内容。
 //
 // 沿用 feedback.js：CORS、管理员 token／成员 cookie、按 IP 限速（sha256，不存明文 IP）。
@@ -29,7 +30,7 @@
 
 import {
   getCorsHeaders, ALLOWED_ORIGINS, checkAdminAuth, checkMemberCookie, bearerToken, getClientIp, sha256Hex, submitterVoter, writeInboxStrict, readInboxPage,
-  optU, optUPair, U_MAX, getLastWriteDiag,
+  optU, optUPair, U_MAX, getLastWriteDiag, writeBallotStrict,
 } from './feedback.js';
 import { ratePass } from './ops-store.js';
 
@@ -336,7 +337,10 @@ export async function onRequestPost(context) {
     // D1 是真源：写不成回 500，读者端会排队重试（同键同值幂等）
     stage = 'write';
     const tw = Date.now();
-    await writeInboxStrict(context, rest.kind === 'released_wrong' || rest.kind === 'ref_review' || rest.kind === 'cluster_vote' ? rest.kind : 'cellreview', key, record, record.ts);
+    // 12-13 Sheldon：普通精校票直接存 text_decision（Worker POST /v1/web/vote，一票一行未确定的读者意见，整张票在 extra._vote）；
+    // 放行错判、参校复核、字形簇投票、补描述这几类没迁，仍写 web_inbox
+    if (!rest.kind) await writeBallotStrict(context, record);
+    else await writeInboxStrict(context, rest.kind === 'released_wrong' || rest.kind === 'ref_review' || rest.kind === 'cluster_vote' ? rest.kind : 'cellreview', key, record, record.ts);
     const total = Date.now() - t0;
     // 成功只记慢的（>2s）或写第一次没成功的，免得刷日志
     const diag = getLastWriteDiag();

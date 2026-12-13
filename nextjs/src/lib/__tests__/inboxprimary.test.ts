@@ -39,16 +39,17 @@ const post = (body: unknown, env: Record<string, string> = PRIMARY) => {
 const get = (qs: string, env: Record<string, string> = PRIMARY) => ({ request: new Request(`https://x/api/cellreview?${qs}`, { headers: { Authorization: 'Bearer right' } }), env });
 
 describe('cellreview · D1 为真源', () => {
-    it('POST：只写 D1（一次），不写 KV', async () => {
+    it('POST：只写 Worker（一次，/v1/web/vote 存 text_decision），不写 KV、不写 web_inbox', async () => {
         const res = await fn.onRequestPost(post(base));
         expect(res.status).toBe(200);
         expect(store.size).toBe(0);
         expect(calls).toHaveLength(1);
-        expect(calls[0].url).toBe('https://w.example/v1/web/inbox');
-        const item = JSON.parse(calls[0].init.body as string).items[0];
-        expect(item.kind).toBe('cellreview');
-        expect(item.key).toMatch(/^cr:i:d59f2870u874:pi_0123456789ab:[0-9a-f]{16}$/);
-        expect(item.value.char).toBe('于');
+        expect(calls[0].url).toBe('https://w.example/v1/web/vote');
+        const { vote } = JSON.parse(calls[0].init.body as string);
+        expect(vote.item).toBe('pi_0123456789ab');
+        expect(vote.voter).toMatch(/^[0-9a-f]{16}$/);
+        expect(vote.role).toBe('anon');
+        expect(vote.char).toBe('于');
     });
     it('POST：Worker 5xx 重试一次，仍失败回 500，且不写 KV', async () => {
         respond = () => new Response('x', { status: 502 });

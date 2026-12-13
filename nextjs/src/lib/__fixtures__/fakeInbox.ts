@@ -3,6 +3,7 @@ export function installFakeInbox(g: Record<string, unknown>) {
     const rows = new Map<string, { kind: string; key: string; value: Record<string, unknown>; ts: number; seq: number }>();
     const store = new Map<string, string>(); // key → JSON(value)，便于测试直接看键
     const calls: Array<{ method: string; url: string }> = [];
+    const ballots: Array<{ key: string; vote: Record<string, unknown> }> = [];
     let seq = 0;
     /** /v1/web/pending-live 的假回复：null＝Worker 没这个接口（404）；函数＝按 (book, vol) 回；数字＝回这个状态码 */
     const liveBox: { reply: null | number | ((book: string, vol: string) => unknown) } = { reply: null };
@@ -24,6 +25,14 @@ export function installFakeInbox(g: Record<string, unknown>) {
         if (url.pathname === '/v1/web/pending-doc') {
             const r = docBox.reply;
             return r ? res(200, r(url.searchParams.get('book') || '', url.searchParams.get('vol') || '')) : res(404, {});
+        }
+        if (url.pathname === '/v1/web/vote' && method === 'POST') {
+            // 假 Worker：普通精校票存 text_decision（读者行，整张票在 extra._vote）；测试里看 ballots／store（键＝原键）
+            const { vote } = JSON.parse(String(init.body));
+            const key = `cr:i:${vote.book}:${vote.item}:${vote.voter}`;
+            ballots.push({ key, vote });
+            store.set(key, JSON.stringify(vote));
+            return res(201, { id: `${key}~${vote.ts}` });
         }
         if (url.pathname !== '/v1/web/inbox') return res(404, {});
         if (method === 'POST') {
@@ -51,9 +60,9 @@ export function installFakeInbox(g: Record<string, unknown>) {
         return res(200, { items: page, next: more ? page[page.length - 1].seq : null, hasMore: more });
     };
     return {
-        store, rows, calls, liveBox, docBox,
+        store, rows, calls, ballots, liveBox, docBox,
         install() { g.fetch = fake; g.WEB_INBOX_URL = 'https://w.example'; g.WEB_INBOX_TOKEN = 't'; },
-        reset() { rows.clear(); store.clear(); calls.length = 0; seq = 0; liveBox.reply = null; docBox.reply = null; },
+        reset() { rows.clear(); store.clear(); ballots.length = 0; calls.length = 0; seq = 0; liveBox.reply = null; docBox.reply = null; },
         restore() { g.fetch = real; delete g.WEB_INBOX_URL; delete g.WEB_INBOX_TOKEN; },
     };
 }
