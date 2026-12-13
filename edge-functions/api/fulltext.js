@@ -494,11 +494,11 @@ function logUpstream(key, ms, status, kind, up, err) {
 }
 
 /** 打上游，返回 { status, body(string), headers, cacheable }；失败与慢请求经 logUpstream 留痕（kind：timeout／network／auth／bad_json／upstream_error／slow） */
-async function callUpstream(config, key, ip) {
+async function callUpstream(config, key, ip, timeoutMs = UPSTREAM_TIMEOUT_MS) {
   const [path, query] = key.split('|');
   const t0 = Date.now();
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), UPSTREAM_TIMEOUT_MS);
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   let res;
   try {
     res = await fetch(`${config.origin}${path}?${query}`, {
@@ -513,7 +513,7 @@ async function callUpstream(config, key, ip) {
   } catch {
     const timedOut = ctrl.signal.aborted;
     logUpstream(key, Date.now() - t0, timedOut ? 504 : 503, timedOut ? 'timeout' : 'network');
-    return { status: timedOut ? 504 : 503, body: JSON.stringify({ error: timedOut ? 'timeout' : 'upstream' }), cacheable: false };
+    return { status: timedOut ? 504 : 503, body: JSON.stringify({ error: timedOut ? 'timeout' : 'upstream' }), cacheable: false, errCode: timedOut ? 'timeout' : 'upstream' };
   } finally {
     clearTimeout(timer);
   }
@@ -529,12 +529,12 @@ async function callUpstream(config, key, ip) {
   if (res.status === 401 || res.status === 403 || (res.status === 404 && !(path === '/v1/fetch' && parsed && parsed.error && parsed.error.code === 'not_found'))) {
     console.error(`全文搜索上游回 ${res.status}：多半是 FULLTEXT_TOKEN 或 FULLTEXT_ORIGIN 配错`);
     logUpstream(key, ms, 503, 'auth', res.status);
-    return { status: 503, body: JSON.stringify({ error: 'upstream' }), cacheable: false };
+    return { status: 503, body: JSON.stringify({ error: 'upstream' }), cacheable: false, errCode: 'upstream' };
   }
   if (res.ok) {
     if (!parsed || typeof parsed !== 'object') {
       logUpstream(key, ms, 503, 'bad_json', res.status);
-      return { status: 503, body: JSON.stringify({ error: 'upstream' }), cacheable: false };
+      return { status: 503, body: JSON.stringify({ error: 'upstream' }), cacheable: false, errCode: 'upstream' };
     }
     if (ms >= SLOW_UPSTREAM_MS) logUpstream(key, ms, 200, 'slow', res.status);
     if (path === '/v1/search') parsed = withTitles(parsed, await loadTitles(config.titlesUrl));
@@ -545,15 +545,39 @@ async function callUpstream(config, key, ip) {
   if (parsed && typeof parsed === 'object') {
     const flat = flattenError(parsed);
     logUpstream(key, ms, res.status, 'upstream_error', res.status, flat && flat.error);
-    return { status: res.status, body: JSON.stringify(flat), headers, cacheable: false };
+    // 引擎自己说「排队满」或「复核超预算」：值得重试一次（超预算时后台已接着算并缓存，重试多半直接命中）
+    const code = flat && typeof flat.error === 'string' ? flat.error : '';
+    const retryable = (res.status === 503 && code === 'busy') || (res.status === 504 && code === 'timeout');
+    return { status: res.status, body: JSON.stringify(flat), headers, cacheable: false, retryable, errCode: code };
   }
   const outStatus = res.status >= 500 ? res.status : 503;
   logUpstream(key, ms, outStatus, 'upstream_error', res.status);
-  return { status: outStatus, body: JSON.stringify({ error: 'upstream' }), headers, cacheable: false };
+  return { status: outStatus, body: JSON.stringify({ error: 'upstream' }), headers, cacheable: false, errCode: 'upstream' };
+}
+
+// 引擎并发只有 1～2、排队很短：503 busy（排队满）与 504 timeout（复核超预算）常是瞬时的，边缘自动重试一次。
+// 总时长不超过 TOTAL_BUDGET_MS（浏览器等 13 秒）；自己超时（abort）、网络错、令牌错不重试。
+const TOTAL_BUDGET_MS = 12500;
+const RETRY_DELAY_MS = { busy: 500, timeout: 200 };
+
+function sleep(ms) { return new Promise((resolve) => setTimeout(resolve, ms)); }
+
+async function callUpstreamWithRetry(config, key, ip) {
+  const t0 = Date.now();
+  let r = await callUpstream(config, key, ip);
+  if (!r.retryable) return r;
+  const delay = r.errCode === 'busy' ? RETRY_DELAY_MS.busy : RETRY_DELAY_MS.timeout;
+  const left = TOTAL_BUDGET_MS - (Date.now() - t0) - delay;
+  if (left < 2000) return r;
+  await sleep(delay);
+  const first = r.errCode;
+  r = await callUpstream(config, key, ip, Math.min(UPSTREAM_TIMEOUT_MS, left));
+  logUpstream(key, Date.now() - t0, r.status, r.status === 200 ? 'retry_ok' : 'retry_failed', null, first);
+  return { ...r, retried: first };
 }
 
 async function loadFromUpstream(context, config, key, ip) {
-  const r = await callUpstream(config, key, ip);
+  const r = await callUpstreamWithRetry(config, key, ip);
   if (r.status === 200 && r.cacheable) {
     const entry = { t: Date.now(), body: r.body };
     memorySet(key, entry);
@@ -612,7 +636,7 @@ async function handle(context) {
   let t0 = clock();
   const s = await currentSwitch(config);
   timing.add('switch', t0);
-  if (!s.enabled) return json(503, { error: 'disabled' }, { ...NO_STORE, 'Server-Timing': timing.header() });
+  if (!s.enabled) return json(503, { error: 'disabled' }, { ...NO_STORE, 'Server-Timing': timing.header(), 'X-Fulltext-Err': 'disabled' });
 
   t0 = clock();
   let key;
@@ -649,7 +673,7 @@ async function handle(context) {
   const r = await loadOnce(context, config, key, ip);
   timing.add('upstream', t0);
   if (r.status === 200) return json(200, r.body, okHeaders('MISS'));
-  return json(r.status, r.body, { ...NO_STORE, ...(r.headers || {}), 'Server-Timing': timing.header() });
+  return json(r.status, r.body, { ...NO_STORE, ...(r.headers || {}), 'Server-Timing': timing.header(), ...(r.errCode ? { 'X-Fulltext-Err': r.errCode } : {}), ...(r.retried ? { 'X-Fulltext-Retried': r.retried } : {}) });
 }
 
 // ─── 响应压缩（同 search.js，overview#487：EdgeOne 站点压缩对函数响应不生效，函数出口自己压 gzip） ───
@@ -686,6 +710,7 @@ export async function onRequestGet(context) {
   // status 探活不计；搜索与取段都计（metric 分开）。结果为空＝total.passages 为 0
   const res = op === 'status' || op === 'health' ? await handle(context) : await observe(op === 'fetch' ? 'fulltext_fetch' : 'fulltext', context, handle, {
     cacheHeader: 'X-Fulltext-Cache',
+    errHeader: 'X-Fulltext-Err',
     zeroOf: op === 'fetch' ? undefined : (b) => (b && b.total && typeof b.total.passages === 'number' ? b.total.passages === 0 : undefined),
   });
   return withCompression(res);
