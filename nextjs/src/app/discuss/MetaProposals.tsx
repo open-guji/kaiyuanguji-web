@@ -2,9 +2,11 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import {
-    ACTION_LABEL, BASIS_LABEL, META_FIELDS, STATUS_LABEL, decideMeta, fieldLabel, listMeta, metaKeyOf, metaRecordType, proposeMeta, showValue, withdrawMeta,
+    ACTION_LABEL, BASIS_LABEL, META_FIELDS, STATUS_LABEL, decideMeta, fieldLabel, listMeta, metaKeyOf, metaRecordType, proposeMeta, withdrawMeta,
     type MetaAction, type MetaBasis, type MetaItemView, type MetaProposal,
 } from '@/lib/meta';
+import { buildValue, formatValue, specOf, type Draft } from '@/lib/metaForm';
+import { MetaValueEditor } from './MetaValueEditor';
 
 const line = { borderColor: 'var(--color-tint-2)' } as const;
 const btn = 'rounded border px-3 py-1 text-[13px]';
@@ -40,7 +42,7 @@ function SuggestForm({ record, title, type, onDone }: { record: string; title: s
     const [field, setField] = useState(fields[0]?.key ?? 'title');
     const f = META_FIELDS.find((x) => x.key === field) ?? fields[0];
     const [action, setAction] = useState<MetaAction>('set');
-    const [value, setValue] = useState('');
+    const [draft, setDraft] = useState<Draft>({});
     const [basisType, setBasisType] = useState('catalog');
     const [basisRef, setBasisRef] = useState('');
     const [note, setNote] = useState('');
@@ -51,11 +53,12 @@ function SuggestForm({ record, title, type, onDone }: { record: string; title: s
     const act: MetaAction = record_ ? 'report' : action;
     const submit = async () => {
         setErr('');
-        if (act !== 'report' && !value.trim()) { setErr('请写出你认为对的内容'); return; }
+        const built = buildValue(field, act, draft);
+        if ('error' in built) { setErr(built.error); return; }
         if (act === 'report' && !note.trim()) { setErr('请写一句说明：哪里不对'); return; }
         setBusy(true);
         const basis: MetaBasis[] = basisRef.trim() ? [{ type: basisType, ref: basisRef.trim(), note: '' }] : [];
-        const r = await proposeMeta({ record, field, action: act, value: act === 'report' ? undefined : value.trim(), basis, note: note.trim(), title, contact: contact.trim() || undefined });
+        const r = await proposeMeta({ record, field, action: act, value: built.value, basis, note: note.trim(), title, contact: contact.trim() || undefined });
         setBusy(false);
         if (r.error) setErr(r.error); else onDone();
     };
@@ -63,7 +66,7 @@ function SuggestForm({ record, title, type, onDone }: { record: string; title: s
         <div className="mb-3 rounded border p-3 text-[14px]" style={{ ...line, backgroundColor: 'var(--color-raise)' }} data-testid="meta-form">
             <div className="flex flex-wrap items-center gap-3">
                 <label>哪里不对　
-                    <select value={field} onChange={(e) => { setField(e.target.value); setValue(''); if (e.target.value === '_record') setAction('report'); }} className="rounded border px-2 py-1" style={line} aria-label="字段">
+                    <select value={field} onChange={(e) => { setField(e.target.value); setDraft({}); if (e.target.value === '_record') setAction('report'); }} className="rounded border px-2 py-1" style={line} aria-label="字段">
                         {fields.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
                     </select>
                 </label>
@@ -78,18 +81,7 @@ function SuggestForm({ record, title, type, onDone }: { record: string; title: s
                     </label>
                 )}
             </div>
-            {act !== 'report' && (
-                <div className="mt-2">
-                    {f?.options ? (
-                        <select value={value} onChange={(e) => setValue(e.target.value)} className="rounded border px-2 py-1" style={line} aria-label="应作">
-                            <option value="">请选择</option>
-                            {f.options.map((o) => <option key={o} value={o}>{f.key === 'loss_status' ? ({ lost: '已佚', partially_extant: '部分存世', extant: '存世', undetermined: '存佚未详' } as Record<string, string>)[o] : o}</option>)}
-                        </select>
-                    ) : (
-                        <input value={value} onChange={(e) => setValue(e.target.value)} placeholder={f?.hint} maxLength={500} className="w-full rounded border px-2 py-1" style={line} aria-label="应作" />
-                    )}
-                </div>
-            )}
+            {act !== 'report' && specOf(field) && <div className="mt-2" data-testid="meta-value">{act === 'remove' && <div className="mb-1 text-[12px]" style={{ color: 'var(--color-ink-3)' }}>填写要删去的那一项，与现有内容一致</div>}<MetaValueEditor field={field} draft={draft} onChange={setDraft} /></div>}
             <div className="mt-2 flex flex-wrap items-center gap-2">
                 <select value={basisType} onChange={(e) => setBasisType(e.target.value)} className="rounded border px-2 py-1" style={line} aria-label="依据类型">
                     {Object.entries(BASIS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
@@ -107,7 +99,9 @@ function SuggestForm({ record, title, type, onDone }: { record: string; title: s
 function ItemCard({ it, canDecide, onChanged }: { it: MetaItemView; canDecide: boolean; onChanged: () => void }) {
     const open = it.status === 'open' || it.status === 'deferred';
     const [note, setNote] = useState('');
-    const [modify, setModify] = useState('');
+    const [editing, setEditing] = useState(false);
+    const [mdraft, setMdraft] = useState<Draft>({});
+    const modifiable = !!specOf(it.field);
     const [msg, setMsg] = useState('');
     const run = async (p: Promise<string | null>) => { const e = await p; if (e) setMsg(e); else { setMsg(''); onChanged(); } };
     return (
@@ -119,18 +113,28 @@ function ItemCard({ it, canDecide, onChanged }: { it: MetaItemView; canDecide: b
             {it.decisions.slice(-3).map((d) => (
                 <p key={d.id} className="my-1 text-[13px]" style={{ color: 'var(--color-ink-2)' }}>
                     裁决：{({ adopt: '采纳', adopt_modified: '采纳（有修改）', reject: '不采纳', defer: '暂缓', route: '转交', reopen: '重开' } as Record<string, string>)[d.kind] ?? d.kind}
-                    {d.kind.startsWith('adopt') && showValue(it.field, d.value) ? `：${showValue(it.field, d.value)}` : ''}
+                    {d.kind.startsWith('adopt') && formatValue(it.field, d.value) ? `：${formatValue(it.field, d.value)}` : ''}
                     {d.note ? `——${d.note}` : ''}{d.kind.startsWith('adopt') ? (d.landed ? '（已写入目录）' : '（待写入目录）') : ''}
                 </p>
             ))}
             {canDecide && open && (
                 <div className="mt-2 flex flex-wrap items-center gap-2 text-[13px]" data-testid="meta-decide">
                     <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="给读者的一句话" maxLength={500} className="min-w-[12rem] flex-1 rounded border px-2 py-1" style={line} aria-label="裁决说明" />
-                    <input value={modify} onChange={(e) => setModify(e.target.value)} placeholder="改为（有修改时填）" maxLength={500} className="min-w-[10rem] rounded border px-2 py-1" style={line} aria-label="修改后的值" />
-                    {modify.trim() && <button type="button" className={btn} style={line} onClick={() => run(decideMeta({ item: it.id, kind: 'adopt_modified', ref: it.proposals[0]?.id, value: modify.trim(), note }))}>按此值采纳</button>}
+                    {modifiable && <button type="button" className={btn} style={line} onClick={() => setEditing((v) => !v)} data-testid="meta-modify">{editing ? '不改写' : '改写后采纳'}</button>}
                     <button type="button" className={btn} style={line} onClick={() => run(decideMeta({ item: it.id, kind: 'reject', note }))}>不采纳</button>
                     <button type="button" className={btn} style={line} onClick={() => run(decideMeta({ item: it.id, kind: 'defer', note }))}>暂缓</button>
                     <button type="button" className={btn} style={line} onClick={() => run(decideMeta({ item: it.id, kind: 'route', to: 'resource', note }))}>转资源团队</button>
+                </div>
+            )}
+            {canDecide && open && editing && modifiable && (
+                <div className="mt-2 rounded border p-2" style={line} data-testid="meta-modify-form">
+                    <MetaValueEditor field={it.field} draft={mdraft} onChange={setMdraft} />
+                    <button type="button" className={`${btn} mt-2`} style={line} onClick={() => {
+                        const act = it.proposals[0]?.action === 'remove' || it.proposals[0]?.action === 'add' ? it.proposals[0].action : 'set';
+                        const built = buildValue(it.field, act, mdraft);
+                        if ('error' in built) { setMsg(built.error); return; }
+                        void run(decideMeta({ item: it.id, kind: 'adopt_modified', ref: it.proposals[0]?.id, value: built.value, note }));
+                    }}>按此值采纳</button>
                 </div>
             )}
             {msg && <p role="alert" className="my-1 text-[13px]" style={{ color: 'var(--color-red, #b00020)' }}>{msg}</p>}
@@ -145,7 +149,7 @@ function ProposalRow({ field, p, item, open, canDecide, note, run }: {
     return (
         <li className="my-1 text-[14px]">
             <span style={{ color: 'var(--color-ink-3)' }}>{p.whoKind === 'member' ? `会员 ${p.who}` : '匿名'}：</span>
-            {ACTION_LABEL[p.action]}{p.action !== 'report' ? `「${showValue(field, p.value)}」` : ''}
+            {ACTION_LABEL[p.action]}{p.action !== 'report' ? `「${formatValue(field, p.value)}」` : ''}
             {p.note ? <span style={{ color: 'var(--color-ink-2)' }}>　{p.note}</span> : null}
             {p.basis.length > 0 && <span className="text-[12px]" style={{ color: 'var(--color-ink-3)' }}>　依据：{p.basis.map((b) => `${BASIS_LABEL[b.type] ?? b.type} ${b.ref || b.note}`).join('；')}</span>}
             {p.edited ? <span className="text-[12px]" style={{ color: 'var(--color-ink-3)' }}>（已修改）</span> : null}

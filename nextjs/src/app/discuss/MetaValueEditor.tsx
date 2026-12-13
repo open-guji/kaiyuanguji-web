@@ -1,0 +1,76 @@
+'use client';
+
+import { useId } from 'react';
+import { specOf, type Draft, type Input } from '@/lib/metaForm';
+
+const line = { borderColor: 'var(--color-tint-2)' } as const;
+
+/** 目录纠错：按字段渲染的结构化编辑表单（责任者、年代、资源等各有各的输入项）。值的转换见 lib/metaForm.ts 的 buildValue。 */
+export function MetaValueEditor({ field, draft, onChange }: { field: string; draft: Draft; onChange: (d: Draft) => void }) {
+    const spec = specOf(field);
+    const uid = useId();
+    if (!spec) return null;
+    const set = (k: string, v: string | string[] | boolean) => onChange({ ...draft, [k]: v });
+    const single = spec.shape !== 'struct' && spec.inputs.length === 1;
+    return (
+        <div className="flex flex-wrap gap-x-4 gap-y-2" data-testid={`meta-editor-${field}`}>
+            {spec.itemHint && <div className="w-full text-[12px]" style={{ color: 'var(--color-ink-3)' }}>{spec.itemHint}</div>}
+            {spec.inputs.map((inp) => <Field key={inp.key} id={`${uid}-${inp.key}`} inp={inp} draft={draft} set={set} full={single || inp.kind === 'textarea'} />)}
+        </div>
+    );
+}
+
+function Field({ id, inp, draft, set, full }: { id: string; inp: Input; draft: Draft; set: (k: string, v: string | string[] | boolean) => void; full: boolean }) {
+    const val = draft[inp.key];
+    const label = <span className="mb-0.5 block text-[12px]" style={{ color: 'var(--color-ink-3)' }}>{inp.label}{inp.required ? ' *' : ''}</span>;
+    const wrap = full ? 'w-full' : 'min-w-[9rem] flex-1';
+    if (inp.kind === 'select') {
+        return (
+            <label className={wrap}>{label}
+                <select value={typeof val === 'string' ? val : ''} onChange={(e) => set(inp.key, e.target.value)} className="w-full rounded border px-2 py-1" style={line} aria-label={inp.label}>
+                    <option value="">请选择</option>
+                    {inp.options?.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                </select>
+            </label>
+        );
+    }
+    if (inp.kind === 'multi') {
+        const cur = Array.isArray(val) ? val : [];
+        return (
+            <fieldset className={`${wrap} m-0 border-0 p-0`}>
+                <legend className="p-0">{label}</legend>
+                <div className="flex flex-wrap gap-x-3 gap-y-1">
+                    {inp.options?.map((o) => (
+                        <label key={o.value} className="inline-flex items-center gap-1 text-[13px]">
+                            <input type="checkbox" checked={cur.includes(o.value)} onChange={(e) => set(inp.key, e.target.checked ? [...cur, o.value] : cur.filter((x) => x !== o.value))} />{o.label}
+                        </label>
+                    ))}
+                </div>
+            </fieldset>
+        );
+    }
+    if (inp.kind === 'bool') {
+        return (
+            <label className="inline-flex items-center gap-1 self-end text-[13px]">
+                <input type="checkbox" checked={!!val} onChange={(e) => set(inp.key, e.target.checked)} />{inp.label}
+            </label>
+        );
+    }
+    if (inp.kind === 'textarea') {
+        return (
+            <label className={wrap}>{label}
+                <textarea value={typeof val === 'string' ? val : ''} onChange={(e) => set(inp.key, e.target.value)} rows={4} maxLength={inp.max} placeholder={inp.hint} className="w-full rounded border px-2 py-1" style={line} aria-label={inp.label} />
+            </label>
+        );
+    }
+    const listId = inp.suggest ? `${id}-dl` : undefined;
+    return (
+        <label className={wrap}>{label}
+            <input
+                value={typeof val === 'string' ? val : ''} onChange={(e) => set(inp.key, e.target.value)} maxLength={inp.max ?? 100}
+                inputMode={inp.kind === 'int' ? 'numeric' : undefined} placeholder={inp.hint} list={listId} className="w-full rounded border px-2 py-1" style={line} aria-label={inp.label}
+            />
+            {listId && <datalist id={listId}>{inp.suggest!.map((x) => <option key={x} value={x} />)}</datalist>}
+        </label>
+    );
+}
