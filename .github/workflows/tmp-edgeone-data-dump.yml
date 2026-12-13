@@ -16,4 +16,4 @@ jobs:
           TENCENT_SECRET_ID: ${{ secrets.TENCENT_SECRET_ID }}
           TENCENT_SECRET_KEY: ${{ secrets.TENCENT_SECRET_KEY }}
           EDGEONE_DATA_ZONE_ID: ${{ secrets.EDGEONE_DATA_ZONE_ID }}
-        run: python3 ops/edgeone_data_timeout.py --apply
+        run: python3 ops/edgeone_data_timeout.py --delete
