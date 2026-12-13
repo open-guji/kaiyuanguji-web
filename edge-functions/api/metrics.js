@@ -10,7 +10,7 @@
 //   - 只在 isolate 内存里攒，isolate 被回收会丢最后一小段——计数是趋势数据，不是账，可接受。
 //
 // 行格式：{ day:'2026-12-07'(UTC), metric:'search'|'fulltext', dim:'k=v|k=v'(键按字母序), n:次数, ms_sum:耗时和(毫秒) }
-// 维度：cache(HIT/MISS/STALE/EMPTY/NONE)、status(2xx/4xx/5xx 或具体码)、zero(0/1，结果为空)、lat(耗时桶)、ua(bot/human)
+// 维度：cache(HIT/MISS/STALE/EMPTY/NONE)、status(2xx/4xx/5xx 或具体码)、err(5xx 时的细类：busy/timeout/upstream/disabled…，仅全文搜索)、zero(0/1，结果为空)、lat(耗时桶)、ua(bot/human)
 // 分位数由读者按 lat 桶估算。
 
 // 自带一份 envVar（与 feedback.js 同口径），不 import feedback.js，免得把它整个打进搜索函数
@@ -102,7 +102,7 @@ async function send(base, token, rows, now) {
  * 包一层：跑 handler、记一格、到点冲刷。zeroOf(body) 返回 true/false/undefined（undefined＝不知道，不记 zero 维度）。
  * 读响应体只在 200 且响应不大时做（clone().json()）。
  */
-export async function observe(metric, context, handler, { cacheHeader, zeroOf } = {}) {
+export async function observe(metric, context, handler, { cacheHeader, errHeader, zeroOf } = {}) {
   const t0 = Date.now();
   const res = await handler(context);
   try {
@@ -112,6 +112,11 @@ export async function observe(metric, context, handler, { cacheHeader, zeroOf } 
       status: statusClass(res.status),
       ua: uaClass(context && context.request),
     };
+    // 5xx 细分（busy／timeout／upstream）：只在 5xx 带上 err 维度，免得 2xx 的格数翻倍
+    if (errHeader && res.status >= 500) {
+      const e = res.headers.get(errHeader);
+      if (e) dims.err = e;
+    }
     if (zeroOf && res.status === 200) {
       const len = Number(res.headers.get('content-length') || 0);
       if (!len || len < 512 * 1024) {

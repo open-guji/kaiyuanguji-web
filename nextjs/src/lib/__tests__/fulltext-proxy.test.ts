@@ -394,7 +394,38 @@ describe('上游', () => {
     upstreamImpl = async () => new Response(JSON.stringify({ error: 'bad_query', message: 'x' }), { status: 400 });
     const r2 = await search(q);
     expect(r2.status).toBe(400);
+    expect(upstreamCalls).toHaveLength(3); // busy 重试了一次（2 次）＋ 400 不重试（1 次）
+  });
+
+  test('上游 503 busy：边缘重试一次，第二次成功则回 200', async () => {
+    let n = 0;
+    upstreamImpl = async () => (++n === 1 ? new Response(JSON.stringify({ error: { code: 'busy', message: 'x' } }), { status: 503 }) : ok());
+    const res = await search(uq());
+    expect(res.status).toBe(200);
     expect(upstreamCalls).toHaveLength(2);
+  });
+
+  test('上游 504 timeout（复核超预算）：重试一次，第二次命中后台缓存回 200', async () => {
+    let n = 0;
+    upstreamImpl = async () => (++n === 1 ? new Response(JSON.stringify({ error: { code: 'timeout', message: 'x' } }), { status: 504 }) : ok());
+    const res = await search(uq());
+    expect(res.status).toBe(200);
+    expect(upstreamCalls).toHaveLength(2);
+  });
+
+  test('重试后仍失败：回最后一次的错误，带 X-Fulltext-Err 与 X-Fulltext-Retried；网络错不重试', async () => {
+    upstreamImpl = async () => new Response(JSON.stringify({ error: { code: 'timeout', message: 'x' } }), { status: 504 });
+    const res = await search(uq());
+    expect(res.status).toBe(504);
+    expect(res.headers.get('X-Fulltext-Err')).toBe('timeout');
+    expect(res.headers.get('X-Fulltext-Retried')).toBe('timeout');
+    expect(upstreamCalls).toHaveLength(2);
+    upstreamCalls.length = 0;
+    upstreamImpl = async () => { throw new TypeError('connect ECONNREFUSED'); };
+    const r2 = await search(uq());
+    expect(r2.status).toBe(503);
+    expect(r2.headers.get('X-Fulltext-Err')).toBe('upstream');
+    expect(upstreamCalls).toHaveLength(1);
   });
 
   test('fetch 的 404 not_found 是正常结果，照样透传', async () => {
@@ -445,8 +476,10 @@ describe('上游', () => {
       upstreamImpl = async () => { throw new TypeError(`connect ECONNREFUSED ${ORIGIN}`); };
       await search(uq());
       const lines = err.mock.calls.map((c) => String(c[0])).filter((l) => l.startsWith('fulltext-log '));
-      expect(lines).toHaveLength(2);
-      const [a, b] = lines.map((l) => JSON.parse(l.slice('fulltext-log '.length)));
+      // 504 timeout 会重试一次：2 行 upstream_error ＋ 1 行 retry_failed；网络错不重试：1 行
+      expect(lines).toHaveLength(4);
+      const [a, , r, b] = lines.map((l) => JSON.parse(l.slice('fulltext-log '.length)));
+      expect(r).toMatchObject({ status: 504, kind: 'retry_failed', err: 'timeout' });
       expect(a).toMatchObject({ path: '/v1/search', status: 504, kind: 'upstream_error', up: 504, err: 'timeout' });
       expect(typeof a.ms).toBe('number');
       expect(b).toMatchObject({ status: 503, kind: 'network' });
