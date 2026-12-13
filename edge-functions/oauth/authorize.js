@@ -31,7 +31,7 @@
 // 角色、查不到都当作成员不存在，同样 401。否则被撤销／改过角色的旧令牌仍能经 OAuth 换到
 // id_token。这里只读 KV：成员记录不是刚写的，跨节点传播延迟不影响；code 本身仍不写 KV。
 
-import { d1Kv } from '../api/feedback.js';
+import { memberStore } from '../api/members-store.js';
 function getEnvVar(context, name) {
   if (context && context.env && context.env[name] !== undefined && context.env[name] !== null) {
     return context.env[name];
@@ -41,7 +41,6 @@ function getEnvVar(context, name) {
 }
 const getJwtSecret = (c) => getEnvVar(c, 'AUTH_JWT_SECRET');
 const getCodeSecret = (c) => getEnvVar(c, 'OAUTH_CODE_SECRET');
-const getAuthKV = (c) => d1Kv(c, 'AUTH_KV');
 function getOAuthClients(c) {
   const raw = getEnvVar(c, 'OAUTH_CLIENTS');
   if (!raw) return null;
@@ -107,9 +106,9 @@ function randomJti() {
 }
 
 // 墓碑、空记录、没有角色都当作不存在（返回 null）
-async function getMember(kv, email) {
+async function getMember(store, email) {
   let m = null;
-  try { m = await kv.get(`member:${email}`, 'json'); } catch { return null; }
+  try { m = await store.get(email); } catch { return null; }
   if (typeof m === 'string') { try { m = JSON.parse(m); } catch { return null; } }
   if (!m || typeof m !== 'object' || m._deleted || !m.role) return null;
   return m;
@@ -144,8 +143,8 @@ export async function onRequestGet(context) {
   const clients = getOAuthClients(context);
   const jwtSecret = getJwtSecret(context);
   const codeSecret = getCodeSecret(context);
-  const kv = getAuthKV(context);
-  if (!clients || !jwtSecret || !codeSecret || !kv) {
+  const store = memberStore(context);
+  if (!clients || !jwtSecret || !codeSecret || !store) {
     return jsonError(503, 'temporarily_unavailable', '服务未配置（OAUTH_CLIENTS／AUTH_JWT_SECRET／OAUTH_CODE_SECRET）');
   }
 
@@ -178,7 +177,7 @@ export async function onRequestGet(context) {
   }
 
   // FX3b：验签通过的令牌还要对得上成员记录的 tokenVersion
-  const member = await getMember(kv, email);
+  const member = await getMember(store, email);
   if (!member || !tokenVersionOk(payload, member)) {
     return jsonError(401, 'login_required', '登录已失效，请重新登录');
   }

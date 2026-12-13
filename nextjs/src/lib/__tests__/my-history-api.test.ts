@@ -3,6 +3,7 @@
  *
  * /api/my-history：身份只认服务端验出的会员号；未登录 401；转 Worker 时 voter 是会员号，且不缓存。
  */
+import { membersOver } from '../__fixtures__/fakeMembers';
 import { createHmac } from 'node:crypto';
 import { installFakeInbox } from '../__fixtures__/fakeInbox';
 
@@ -23,7 +24,7 @@ const get = (qs = '', headers: Record<string, string> = {}) => ({ request: new R
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let fn: any;
 let workerUrls: string[] = [];
-beforeAll(async () => { g.AUTH_KV = authKv; g.AUTH_JWT_SECRET = SECRET; fn = await import('../../../../edge-functions/api/my-history.js'); });
+beforeAll(async () => { g.MEMBERS_STORE = membersOver(authKv); g.AUTH_JWT_SECRET = SECRET; fn = await import('../../../../edge-functions/api/my-history.js'); });
 beforeEach(() => {
     inbox.reset(); inbox.install(); members.clear(); workerUrls = [];
     const inner = g.fetch as typeof fetch;
@@ -42,18 +43,17 @@ describe('/api/my-history', () => {
         expect(workerUrls).toHaveLength(0);
     });
     it('登录会员：voter 是服务端验出的会员号，请求里自报的 voter 被忽略；不缓存', async () => {
-        members.set('member:a@x.com', JSON.stringify({ role: 'reader', tokenVersion: 1 }));
+        members.set('member:a@x.com', JSON.stringify({ role: 'reader', tokenVersion: 1, code: 'K7QM2XRG' }));
         const r = await fn.onRequestGet(get('?voter=ZZZZZZZZ&limit=20', { cookie: cookie('a@x.com') }));
         expect(r.status).toBe(200);
         expect(r.headers.get('Cache-Control')).toBe('private, no-store');
-        const code = JSON.parse(members.get('member:a@x.com') as string).code;
-        expect(workerUrls[0]).toContain(`voter=${code}`);
+        expect(workerUrls[0]).toContain('voter=K7QM2XRG');
         expect(workerUrls[0]).not.toContain('ZZZZZZZZ');
         expect(workerUrls[0]).toContain('limit=20');
         expect(JSON.parse(await r.text()).success).toBe(true);
     });
     it('参数无效 400；Worker 读不到 503', async () => {
-        members.set('member:a@x.com', JSON.stringify({ role: 'reader', tokenVersion: 1, code: 'K7QM2XR9' }));
+        members.set('member:a@x.com', JSON.stringify({ role: 'reader', tokenVersion: 1, code: 'K7QM2XRG' }));
         const h = { cookie: cookie('a@x.com') };
         expect((await fn.onRequestGet(get('?limit=999', h))).status).toBe(400);
         g.fetch = async () => new Response('{}', { status: 502 });

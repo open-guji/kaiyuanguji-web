@@ -7,10 +7,11 @@
  * 盯的几件：
  *  1) reviewer/editor/admin 的 cookie 能过，reader 的不能过
  *  2) 墓碑成员、篡改签名、过期的 cookie 一律不能过
- *  3) 成员表只认 AUTH_KV：只绑了 ERROR_KV/FEEDBACK_KV 时 cookie 这一路不过（#24 修过、#26 曾回退）
+ *  3) 成员表只认成员库（MEMBERS_STORE）：只绑了 ERROR_KV/FEEDBACK_KV 时 cookie 这一路不过（#24 修过、#26 曾回退）
  *  4) 什么都不带仍是原来的 401/503；共享 token 那一路不受影响
  *  5) ?debug=eo 只给共享 token 或 admin
  */
+import { membersOver } from '../__fixtures__/fakeMembers';
 import { createHmac } from 'crypto';
 
 const SECRET = 'test-jwt-secret';
@@ -66,8 +67,8 @@ function envs() {
     const errKv = makeKv({ err_1_a: { id: 'err_1_a', kind: 'js', message: 'x', state: 'open', createdAt: '2026-09-01T00:00:00Z' } });
     const fbKv = makeKv({ fb_1_a: { id: 'fb_1_a', status: 'pending', reply: '' } });
     return {
-        full: { AUTH_KV: authKv, ERROR_KV: errKv, FEEDBACK_KV: fbKv, AUTH_JWT_SECRET: SECRET, ERROR_VIEW_TOKEN: VIEW, FEEDBACK_ADMIN_TOKEN: FB_ADMIN },
-        // 没绑 AUTH_KV：成员记录被故意放进了 ERROR_KV / FEEDBACK_KV，也不许被认
+        full: { MEMBERS_STORE: membersOver(authKv), ERROR_KV: errKv, FEEDBACK_KV: fbKv, AUTH_JWT_SECRET: SECRET, ERROR_VIEW_TOKEN: VIEW, FEEDBACK_ADMIN_TOKEN: FB_ADMIN },
+        // 没绑成员库：成员记录被故意放进了 ERROR_KV / FEEDBACK_KV，也不许被认
         noAuthKv: {
             ERROR_KV: makeKv({ ...MEMBERS, err_1_a: { id: 'err_1_a', message: 'x' } }),
             FEEDBACK_KV: makeKv({ ...MEMBERS, fb_1_a: { id: 'fb_1_a', status: 'pending' } }),

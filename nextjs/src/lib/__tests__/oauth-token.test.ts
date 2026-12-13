@@ -9,6 +9,7 @@
  * 验签），不再存 KV；防重放改成查/记 jti（KV，TTL 120 秒）。这里额外补三条协调者点名的测试：
  * 跨 KV 实例也能换 token、篡改 code 验签失败、jti 重放被拒。
  */
+import { membersOver } from '../__fixtures__/fakeMembers';
 
 class MockKV {
   m = new Map<string, string>();
@@ -88,6 +89,7 @@ async function baseEnv(overrideKv?: MockKV) {
     OAUTH_CODE_SECRET: CODE_SECRET,
     OAUTH_ID_TOKEN_SECRET: ID_TOKEN_SECRET,
     AUTH_KV: overrideKv ?? kv,
+    MEMBERS_STORE: membersOver(overrideKv ?? kv),
     OAUTH_CLIENTS: JSON.stringify({
       [CLIENT_ID]: { secret_hash: await sha256Hex(CLIENT_SECRET), redirect_uris: [REDIRECT_URI] },
     }),
@@ -185,6 +187,7 @@ describe('token 正确', () => {
     const authorizeEnv = {
       AUTH_JWT_SECRET: 'test-auth-jwt-secret-32bytes-xx',
       AUTH_KV: kvNodeA,
+      MEMBERS_STORE: membersOver(kvNodeA),
       OAUTH_CODE_SECRET: CODE_SECRET,
       OAUTH_CLIENTS: JSON.stringify({
         [CLIENT_ID]: { secret_hash: await sha256Hex(CLIENT_SECRET), redirect_uris: [REDIRECT_URI] },
@@ -363,7 +366,7 @@ describe('成员停用', () => {
 
 describe('缺配置', () => {
   it('OAUTH_CLIENTS 未配置 → 503', async () => {
-    const res = await fn.onRequestPost(tokenRequest({}, { OAUTH_CODE_SECRET: CODE_SECRET, OAUTH_ID_TOKEN_SECRET: ID_TOKEN_SECRET, AUTH_KV: kv }));
+    const res = await fn.onRequestPost(tokenRequest({}, { OAUTH_CODE_SECRET: CODE_SECRET, OAUTH_ID_TOKEN_SECRET: ID_TOKEN_SECRET, AUTH_KV: kv, MEMBERS_STORE: membersOver(kv) }));
     expect(res.status).toBe(503);
   });
   it('OAUTH_CODE_SECRET 未配置 → 503', async () => {

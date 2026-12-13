@@ -1,5 +1,6 @@
 // POST /api/auth/nickname — 登录会员设置（或清除）自己的昵称。身份只认已验签的 session cookie。
-import { checkMemberCookie, d1Kv } from '../feedback.js';
+import { checkMemberCookie } from '../feedback.js';
+import { memberStore } from '../members-store.js';
 import { SITE_ORIGINS } from '../hosts.js';
 const ALLOWED_ORIGINS = [...SITE_ORIGINS, 'https://open-guji.github.io', 'http://localhost:3000', 'http://localhost:5173'];
 const NICK_MAX = 20;
@@ -29,13 +30,10 @@ export async function onRequestPost(context) {
     try { body = await context.request.json(); } catch { return json(headers, 400, { success: false, error: '请求格式不对' }); }
     const v = validateNickname(body && body.nickname);
     if (v.error) return json(headers, 400, { success: false, error: v.error });
-    const kv = d1Kv(context, 'AUTH_KV');
-    if (!kv) return json(headers, 503, { success: false, error: 'KV 未绑定' });
-    const cur = await kv.get(`member:${member.email}`, 'json');
-    if (!cur || typeof cur !== 'object' || cur._deleted) return json(headers, 401, { success: false, error: '成员不存在或已移除' });
-    const next = { ...cur };
-    if (v.nickname) next.nickname = v.nickname; else delete next.nickname;
-    await kv.put(`member:${member.email}`, JSON.stringify(next));
+    const store = memberStore(context);
+    if (!store) return json(headers, 503, { success: false, error: '成员库未配置' });
+    const cur = await store.setNickname(member.email, v.nickname || null);
+    if (!cur) return json(headers, 401, { success: false, error: '成员不存在或已移除' });
     return json(headers, 200, { success: true, nickname: v.nickname });
   } catch (e) {
     console.error('nickname error', e);

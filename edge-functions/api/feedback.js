@@ -35,6 +35,7 @@
 // type 白名单：bug｜resource｜suggestion｜contact｜other（contact＝想参与/联系我们，永远不公开）
 // status 白名单：pending｜in_progress｜resolved｜wontfix｜duplicate（duplicate 时应带 duplicateOf）
 
+import { memberStore } from './members-store.js';
 import { opsMethods, ratePass } from './ops-store.js';
 import { withFeedbackD1 } from './feedback-store.js';
 import { classifyFeedback, legacyCategory, CATEGORIES, ASSIGNEES, SUBTYPES } from './feedback-classify.js';
@@ -378,9 +379,6 @@ function getJwtSecret(context) {
   if (context && context.env && context.env.AUTH_JWT_SECRET) return context.env.AUTH_JWT_SECRET;
   return (typeof AUTH_JWT_SECRET !== 'undefined') ? AUTH_JWT_SECRET : null;
 }
-function getAuthKV(context) {
-  return d1Kv(context, 'AUTH_KV');
-}
 function getCookie(request, name) {
   const c = request.headers.get('cookie') || '';
   const m = c.match(new RegExp('(?:^|;\\s*)' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '=([^;]*)'));
@@ -434,10 +432,10 @@ async function checkMemberCookie(request, context, allowedRoles) {
   if (!secret || !token) return null;
   const payload = await verifyJWT(token, secret);
   if (!payload || !payload.sub) return null;
-  const kv = getAuthKV(context);
-  if (!kv) return null;
+  const store = memberStore(context);
+  if (!store) return null;
   let member = null;
-  try { member = await kv.get(`member:${payload.sub}`, 'json'); } catch { return null; }
+  try { member = await store.get(payload.sub); } catch { return null; }
   if (!member || typeof member !== 'object' || member._deleted || !member.role) return null;
   if (!tokenVersionOk(payload, member)) return null;
   if (allowedRoles && !allowedRoles.includes(member.role)) return null;
@@ -447,7 +445,7 @@ async function checkMemberCookie(request, context, allowedRoles) {
 // --- 会员身份（提交带 ID）---
 // 会员号是整站唯一的会员 ID：8 位＝7 位随机＋1 位校验，Crockford Base32 字母表去掉易混的 I L O U，
 // 存储用紧凑形式（K7QM2XR9），给人看写成 K7QM-2XR9。随机、不由邮箱推出，改邮箱也不变；
-// 全站唯一靠索引键 membercode:<号> → email 先查后写。校验位只防抄错念错，不是密码，也不防猜号。
+// 全站唯一由认证库 member.code 的主键保证（Worker 发号）。校验位只防抄错念错，不是密码，也不防猜号。
 // 身份只从已验签的 session cookie 来，永不采信请求体里的任何「我是谁」。
 // 老成员记录里若有 uid（11-27 短暂用过 UUIDv7），原样保留当旧别名，供迁移旧票用。
 const CODE_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -457,12 +455,6 @@ function codeCheckChar(body) {
   for (let i = 0; i < 7; i += 1) sum += CODE_WEIGHTS[i] * CODE_ALPHABET.indexOf(body[i]);
   return CODE_ALPHABET[sum % 32];
 }
-function newMemberCode() {
-  const b = new Uint8Array(7);
-  crypto.getRandomValues(b);
-  const body = Array.from(b, (x) => CODE_ALPHABET[x & 31]).join('');
-  return body + codeCheckChar(body);
-}
 /** 用户输入（可带横线、空格、小写、O/I/L 写错）→ 紧凑会员号；形状或校验位不对返回 null。 */
 function normalizeMemberCode(input) {
   if (typeof input !== 'string') return null;
@@ -471,34 +463,15 @@ function normalizeMemberCode(input) {
   return codeCheckChar(c.slice(0, 7)) === c[7] ? c : null;
 }
 const formatMemberCode = (c) => (typeof c === 'string' && c.length === 8 ? `${c.slice(0, 4)}-${c.slice(4)}` : '');
-/** 成员记录没有会员号就发一个并写回；写后回读，并发时以库里最终那个为准。返回紧凑会员号，失败 null。 */
-async function ensureMemberId(context, email, member) {
-  const ok = (v) => normalizeMemberCode(v) === v;
-  if (member && ok(member.code)) return member.code;
-  const kv = getAuthKV(context);
-  if (!kv) return null;
-  try {
-    const cur = await kv.get(`member:${email}`, 'json');
-    if (!cur || typeof cur !== 'object' || cur._deleted) return null;
-    if (!ok(cur.code)) {
-      let code = '';
-      for (let i = 0; i < 8 && !code; i += 1) {
-        const c = newMemberCode();
-        if (!(await kv.get(`membercode:${c}`))) code = c;
-      }
-      if (!code) return null;
-      await kv.put(`membercode:${code}`, email);
-      await kv.put(`member:${email}`, JSON.stringify({ ...cur, code }));
-    }
-    const back = await kv.get(`member:${email}`, 'json');
-    return back && ok(back.code) ? back.code : null;
-  } catch { return null; }
+/** 成员的紧凑会员号（Worker 登录时发号并保存，边缘不再发号）；记录里没有合法号返回 null。 */
+function ensureMemberId(member) {
+  return member && normalizeMemberCode(member.code) === member.code ? member.code : null;
 }
 /** 已登录会员（任意角色）→ { id, code, email, role, nickname? }；id 紧凑、code 带横线给人看。匿名或 cookie 无效 → null。 */
 async function memberFromRequest(request, context) {
   const m = await checkMemberCookie(request, context, null);
   if (!m) return null;
-  const id = await ensureMemberId(context, m.email, m);
+  const id = ensureMemberId(m);
   if (!id) return null;
   return { id, code: formatMemberCode(id), email: m.email, role: m.role, ...(typeof m.nickname === 'string' && m.nickname ? { nickname: m.nickname } : {}) };
 }
@@ -1350,4 +1323,4 @@ export { desensitizeText };
 
 // 供 /api/cellreview（GUJI-551）沿用同一套 CORS、管理鉴权、KV 绑定、取 IP，不在那边再抄一份
 export { ALLOWED_ORIGINS, getCorsHeaders, checkAdminAuth, checkMemberCookie, bearerToken, getKV, getClientIp, sha256Hex, constantTimeEqual, invalidateListCache, IMAGE_PREFIX, MAX_IMAGES };
-export { newMemberCode, normalizeMemberCode, formatMemberCode, ensureMemberId, memberFromRequest, submitterVoter };
+export { normalizeMemberCode, formatMemberCode, ensureMemberId, memberFromRequest, submitterVoter };

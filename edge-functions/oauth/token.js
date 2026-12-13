@@ -30,6 +30,7 @@
 //   printf '%s' "kyg-oauth-id-token:collate" | openssl dgst -sha256 -hmac "$OAUTH_ID_TOKEN_SECRET"
 // 取输出的十六进制部分）。这样 A 客户端手里的密钥伪造不了发给 B 的 id_token；aud 仍照旧填。
 import { d1Kv } from '../api/feedback.js';
+import { memberStore } from '../api/members-store.js';
 import { claimJti } from '../api/ops-store.js';
 import { OAUTH_ISSUER } from '../api/hosts.js';
 
@@ -168,7 +169,8 @@ export async function onRequestPost(context) {
   const codeSecret = getCodeSecret(context);
   const idTokenSecret = getIdTokenSecret(context);
   const kv = getAuthKV(context);
-  if (!clients || !codeSecret || !idTokenSecret || !kv) {
+  const store = memberStore(context);
+  if (!clients || !codeSecret || !idTokenSecret || !kv || !store) {
     return errorResponse(503, 'temporarily_unavailable', '服务未配置（OAUTH_CLIENTS／OAUTH_CODE_SECRET／OAUTH_ID_TOKEN_SECRET）');
   }
 
@@ -221,7 +223,7 @@ export async function onRequestPost(context) {
 
   const email = payload.sub;
   let member = null;
-  try { member = await kv.get(`member:${email}`, 'json'); } catch { member = null; }
+  try { member = await store.get(email); } catch { member = null; }
   if (!member || typeof member !== 'object' || member._deleted || !member.role) {
     return errorResponse(403, 'access_denied', '成员已停用或不存在');
   }

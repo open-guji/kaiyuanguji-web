@@ -3,6 +3,7 @@
  *
  * POST /api/auth/nickname：只认验签 cookie；校验长度／邮箱网址／控制字符；空串清除；不碰别的字段。
  */
+import { membersOver } from '../__fixtures__/fakeMembers';
 import { createHmac } from 'node:crypto';
 import { installFakeInbox } from '../__fixtures__/fakeInbox';
 
@@ -25,7 +26,7 @@ const post = (body: unknown, headers: Record<string, string> = {}) => ({
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let fn: any;
 beforeAll(async () => {
-    g.AUTH_KV = authKv; g.AUTH_JWT_SECRET = SECRET;
+    g.MEMBERS_STORE = membersOver(authKv); g.AUTH_JWT_SECRET = SECRET;
     fn = await import('../../../../edge-functions/api/auth/nickname.js');
 });
 beforeEach(() => { inbox.reset(); inbox.install(); members.clear(); members.set('member:a@x.com', JSON.stringify({ role: 'editor', tokenVersion: 1, uid: 'u1', joinedAt: 5 })); });

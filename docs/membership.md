@@ -9,13 +9,14 @@
   → POST /api/ba/sign-in/magic-link        Better Auth（只负责验证邮箱与限频）
   → 腾讯云邮件推送发信（模板，链接 https://域名/{{url}}）
   → 读者点链接 → /api/ba/magic-link/verify → /api/ba-session（桥接）
-  → 读/写成员记录 member:<邮箱>（中心库 web_inbox，kind=kv）
+  → 登录成员（Worker /v1/members op=login：认证库 openguji-auth 的 member 表，原子完成注册／验证／发会员号）
   → 签发原有的 session JWT cookie（HS256，180 天，带 tokenVersion）
   → 注销 Better Auth 自己的临时会话
 ```
 
 - **成员体系没变**：成员记录、`session` cookie、`/api/auth/me`、`/admin`、`/oauth` 都照旧；已有成员邮箱相同即「平移」，角色与 `tokenVersion` 不变（不踢其他设备）。
 - Better Auth 的库是单独的 D1 `openguji-auth`（user／session／account／verification／rateLimit 表），**只经 Worker 网关 `POST /v1/auth/d1`**（`auth` 角色令牌），站点不持有 D1 令牌。表结构迁移：`nextjs/scripts/ba-d1-migrate.mts`。
+- **成员记录（角色、会员号、tokenVersion、昵称、移除标记）在同一个库的 `member` 表**（12-13 起；原先在中心库 web_inbox）。读写只经 Worker `/v1/members`（`web`／`webinbox` 令牌，列表与回填另需 `web`／`main`）：边缘函数用 `edge-functions/api/members-store.js`，Next 用 `ba-members.ssr.ts`。tokenVersion、会员号、移除（`removed_at`，留行拦自助注册回来）都由 Worker 维护，调用方不再读旧记录整条覆盖。表与规则见 guji-workspace-data `worker/src/members.ts`，备份见 `web/成员独立数据库与备份-设计.md`。
 - 全部代码是全栈构建里的 `*.ssr.ts`（静态导出不打包）：`nextjs/src/lib/server/ba-*.ssr.ts`、`d1-http.ssr.ts`、`app/api/ba/[...all]`、`app/api/ba-session`。
 - 界面：顶栏 `AccountMenu`（未登录是「登录」按钮，点开下拉邮箱框；登录后是人形图标）、`/account` 用户页（信息、登出）、`/register`（含错误提示）。
 
@@ -64,9 +65,9 @@
 ## 会员号与提交带会员身份
 
 - **会员号是整站唯一的会员 ID**：8 位＝7 位随机＋1 位校验，字母表是 Crockford Base32 去掉易混的 I L O U（`0-9 A-H J K M N P-T V-Z`）。存储用紧凑形式 `K7QM2XR9`，给人看写成 `K7QM-2XR9`。它随机生成，不由邮箱推出，改邮箱也不变。
-- 存在成员记录 `member:<email>.code`；全站唯一靠索引键 `membercode:<号>` → email，发号时先查后写（中心库没有原子「不存在才写」，两人同一毫秒抽到同一号才会撞，量级可忽略）。老成员第一次提交或访问 `/api/auth/me` 时懒补，写后回读。删除墓碑、改角色、重新加入都保留会员号。
+- 存在认证库 `member.code`（主键，全站唯一由数据库保证；Worker 登录注册时发号，撞号自动重抽）。移除、改角色、重新加入都保留会员号。12-13 之前存在中心库 web_inbox 的 `member:<email>`／`membercode:<号>`，已回填（`.github/workflows/members-backfill.yml`），旧行待 Sheldon 点头后删。
 - 校验位只防抄错念错：奇数权重（1,3,5,7,9,11,13）加权求和 mod 32，单字符错必被发现，相邻互换几乎都发现；它不是密码，别当凭证用。`normalizeMemberCode()` 宽容输入：大小写、横线、空格、O→0、I/L→1。
-- 用户在 /account 页看到并能一键复制会员号；报 bug、反馈时附上它，我们按号反查（索引键 `membercode:<号>` 取到邮箱）。
+- 用户在 /account 页看到并能一键复制会员号；报 bug、反馈时附上它，管理侧按号反查（`GET /v1/members?code=`，web／main 令牌才返回邮箱）。
 - 身份只从已验签的 `session` cookie 来（`memberFromRequest`，含 tokenVersion 校验），请求体里的任何自报身份一律不采信。
 - 精校票（cellreview）、改字（charfix）、讨论（thread）：登录会员 `voter = 会员号`（8 位，跨设备同一票）；匿名仍是 `sha256(aid|ip)` 前 16 位。下游凭长度区分：8 位＝会员，16 位十六进制＝匿名。（11-27 有数小时 voter 是 36 位 UUIDv7，那批票待迁移；成员记录里若有 `uid` 字段就是那个旧别名。）
 - 反馈：记录带 `member: <会员号>`；公开读剔除该字段，邮箱后台按号反查。

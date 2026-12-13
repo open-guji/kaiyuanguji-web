@@ -7,6 +7,7 @@
 //     **没配这个变量，读接口与 update 一律拒绝（503）**，见下面 checkViewAuth 的注释。
 //     只有 POST 上报是公开的——那是前端必须能匿名调的。
 import { d1Kv, sha256Hex, inboxBaseToken } from './feedback.js';
+import { memberStore } from './members-store.js';
 import { ratePass } from './ops-store.js';
 import { withErrLogD1 } from './err-log-store.js';
 import { SITE_ORIGINS } from './hosts.js';
@@ -123,9 +124,6 @@ function getJwtSecret(context) {
   if (context && context.env && context.env.AUTH_JWT_SECRET) return context.env.AUTH_JWT_SECRET;
   return (typeof AUTH_JWT_SECRET !== 'undefined') ? AUTH_JWT_SECRET : null;
 }
-function getAuthKV(context) {
-  return d1Kv(context, 'AUTH_KV');
-}
 function getCookie(request, name) {
   const c = request.headers.get('cookie') || '';
   const m = c.match(new RegExp('(?:^|;\\s*)' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '=([^;]*)'));
@@ -179,10 +177,10 @@ async function checkMemberCookie(request, context, allowedRoles) {
   if (!secret || !token) return null;
   const payload = await verifyJWT(token, secret);
   if (!payload || !payload.sub) return null;
-  const kv = getAuthKV(context);
-  if (!kv) return null;
+  const store = memberStore(context);
+  if (!store) return null;
   let member = null;
-  try { member = await kv.get(`member:${payload.sub}`, 'json'); } catch { return null; }
+  try { member = await store.get(payload.sub); } catch { return null; }
   if (!member || typeof member !== 'object' || member._deleted || !member.role) return null;
   if (!tokenVersionOk(payload, member)) return null;
   if (allowedRoles && !allowedRoles.includes(member.role)) return null;
