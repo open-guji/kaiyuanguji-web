@@ -23,7 +23,7 @@
 
 | 变量 | 作用 |
 |---|---|
-| `BA_ENABLED=1` | 总开关；不是 1 时 `/api/ba*` 回 404，现有邀请制登录完全不受影响 |
+| `BA_ENABLED=1` | 总开关；不是 1 时 `/api/ba*` 回 404，无人能新登录（邀请制 12-13 已下线），已有会话照旧 |
 | `BA_REGISTRATION_OPEN=1` | 开放注册；关时只有已是成员的邮箱会收到信（回包一律成功，不暴露邮箱是否存在）；被管理员移除（墓碑）的邮箱永远不能自助回来 |
 | `BETTER_AUTH_URL` | 本站地址（正式站 `https://www.openguji.com`）；仓里不写死域名（`ops/tests/hosts.test.mjs` 会拦） |
 | `BETTER_AUTH_SECRET` | 正式站、测试站**各用各的** |
@@ -57,7 +57,7 @@
 | 点链接回 `/register?error=expired` | 链接已用过或超过 10 分钟 |
 | `error=blocked` | 邮箱已被管理员移除，或注册关着而邮箱不是成员 |
 | `error=config`／`server` | `AUTH_JWT_SECRET` 没配／桥接读写成员库失败 |
-| 紧急关闭 | 把 `BA_REGISTRATION_OPEN` 改 0 重新构建（已有成员仍可登录）；全关设 `BA_ENABLED` 为空（回到纯邀请制）；整站回滚用上一版产物重新晋升 |
+| 紧急关闭 | 把 `BA_REGISTRATION_OPEN` 改 0 重新构建（已有成员仍可登录）；全关设 `BA_ENABLED` 为空（邀请制已下线，此时无人能新登录，已有会话照旧）；整站回滚用上一版产物重新晋升 |
 
 测试站联调：邮件里的链接固定写正式站域名，所以在测试站发的信点开会落到正式站；联调时用脚本从认证库取出 token，直接访问测试站自己的 `/api/ba/magic-link/verify?token=…&callbackURL=/api/ba-session`。
 

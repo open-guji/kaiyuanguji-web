@@ -2,9 +2,9 @@
  * @jest-environment node
  *
  * SEC overview#134 的鉴权修复：
- *  H1  成员记录带 tokenVersion 并写进 JWT（tv）；join／改角色／删除时 +1；
+ *  H1  成员记录带 tokenVersion 并写进 JWT（tv）；改角色／删除时 +1；
  *      所有验会话的地方都比对，旧令牌（没有 tv）一律失效。
- *      复现场景：开放邀请自填别人的邮箱 → 日后管理员给这个邮箱发绑定邀请 → 旧 cookie 不得继承新角色。
+ *      （邀请制 12-13 下线，join／invite 端点已删；成员改由 Better Auth 自助注册写入。）
  *  M1  去掉 ?token= 查询串鉴权，只认 Authorization: Bearer 或 cookie
  *  M2  成员表不回落到 ERROR_KV／FEEDBACK_KV
  *  L6  /api/auth/probe 下线
@@ -53,7 +53,7 @@ function makeKv() {
 const EP: Record<string, any> = {};
 const API = '../../../../edge-functions/api';
 beforeAll(async () => {
-    for (const n of ['invite', 'join', 'me', 'revoke']) EP[n] = await import(`${API}/auth/${n}.js`);
+    for (const n of ['me', 'revoke']) EP[n] = await import(`${API}/auth/${n}.js`);
     EP.feedback = await import(`${API}/feedback.js`);
     EP.trackError = await import(`${API}/track-error.js`);
 });
@@ -75,15 +75,11 @@ const body = async (r: Response) => JSON.parse(await r.text());
 const sessionOf = (r: Response) => (r.headers.get('set-cookie') || '').match(/session=([^;]+)/)?.[1] || '';
 const member = (email: string) => JSON.parse(kv.m.get(`member:${email}`) || 'null');
 
-async function newInvite(payload: Record<string, unknown>) {
-    const r = await EP.invite.onRequestPost(req('/api/auth/invite', { method: 'POST', headers: H(bearer), body: JSON.stringify(payload) }));
-    expect(r.status).toBe(200);
-    return (await body(r)).code as string;
-}
-async function joinWith(code: string, email?: string) {
-    const r = await EP.join.onRequestPost(req('/api/auth/join', { method: 'POST', headers: H(), body: JSON.stringify({ code, email }) }));
-    expect(r.status).toBe(200);
-    return sessionOf(r);
+/** 直接写成员记录并签同版本的会话（替代已下线的邀请登录） */
+function login(email: string, role: string, extra: Record<string, unknown> = {}) {
+    const rec = { role, joinedAt: 1, tokenVersion: 1, verified: true, ...extra };
+    kv.m.set(`member:${email}`, JSON.stringify(rec));
+    return sign({ sub: email, tv: rec.tokenVersion, iat: nowS(), exp: nowS() + 3600 });
 }
 
 /** 用某个 cookie 把所有验会话的端点都打一遍，返回各端点状态码 */
@@ -94,34 +90,23 @@ async function probeAll(session: string) {
     fb.m.set('fb_1_a', JSON.stringify({ id: 'fb_1_a', status: 'pending', reply: '' }));
     return {
         me: (await EP.me.onRequestGet(req('/api/auth/me', { headers: c }))).status,
-        invite: (await EP.invite.onRequestPost(req('/api/auth/invite', { method: 'POST', headers: H(c), body: JSON.stringify({ role: 'reader' }) }))).status,
         revoke: (await EP.revoke.onRequestPost(req('/api/auth/revoke', { method: 'POST', headers: H(c), body: JSON.stringify({ email: 'z@x.com', role: 'reader' }) }))).status,
         trackError: (await EP.trackError.onRequestGet(req('/api/track-error?limit=5', { headers: c }))).status,
         feedbackUpdate: (await EP.feedback.onRequestPost(req('/api/feedback', { method: 'POST', headers: H(c), body: JSON.stringify({ action: 'update', id: 'fb_1_a', status: 'resolved' }) }))).status,
     };
 }
-const ALL_OK = { me: 200, invite: 200, revoke: 200, trackError: 200, feedbackUpdate: 200 };
-const ALL_401 = { me: 401, invite: 401, revoke: 401, trackError: 401, feedbackUpdate: 401 };
+const ALL_OK = { me: 200, revoke: 200, trackError: 200, feedbackUpdate: 200 };
+const ALL_401 = { me: 401, revoke: 401, trackError: 401, feedbackUpdate: 401 };
 const originalFetch = global.fetch;
 afterEach(() => { global.fetch = originalFetch; });
 
-describe('H1：开放邀请抢注邮箱，日后绑定邀请不让旧 cookie 继承新角色', () => {
-    it('攻击者旧 cookie 在所有验会话的端点都失效，真主人新 cookie 全部可用', async () => {
-        // 1) 开放邀请（不绑邮箱，reader），攻击者自填了日后会成为管理员的邮箱
-        const open = await newInvite({ role: 'reader' });
-        const attacker = await joinWith(open, 'boss@x.com');
-        expect(decode(attacker).tv).toBe(1);
-        expect(member('boss@x.com')).toMatchObject({ role: 'reader', tokenVersion: 1 });
-
-        // 2) 管理员给这个邮箱发 admin 绑定邀请，真主人 join 覆盖成员记录
-        const bound = await newInvite({ role: 'admin', email: 'boss@x.com' });
-        const owner = await joinWith(bound);
-        expect(member('boss@x.com')).toMatchObject({ role: 'admin', tokenVersion: 2 });
-        expect(decode(owner).tv).toBe(2);
-
-        // 3) 攻击者的旧 cookie 处处 401；真主人的处处放行
-        expect(await probeAll(attacker)).toEqual(ALL_401);
-        expect(await probeAll(owner)).toEqual(ALL_OK);
+describe('H1：会话带 tokenVersion，版本对不上处处失效', () => {
+    it('成员版本号涨了，旧 cookie 在所有验会话的端点都失效，新 cookie 全部可用', async () => {
+        const old = login('boss@x.com', 'admin');
+        expect(await probeAll(old)).toEqual(ALL_OK);
+        const fresh = login('boss@x.com', 'admin', { tokenVersion: 2 });
+        expect(await probeAll(old)).toEqual(ALL_401);
+        expect(await probeAll(fresh)).toEqual(ALL_OK);
     });
 
     it('旧令牌没有 tv 一律失效——成员记录有没有 tokenVersion 都一样', async () => {
@@ -140,7 +125,7 @@ describe('H1：开放邀请抢注邮箱，日后绑定邀请不让旧 cookie 继
     });
 
     it('改角色 +1：保留 joinedAt，但旧 cookie 立即失效（不能只比 iat 与 joinedAt）', async () => {
-        const s = await joinWith(await newInvite({ role: 'editor', email: 'ed@x.com' }));
+        const s = login('ed@x.com', 'editor', { joinedAt: 123 });
         const joinedAt = member('ed@x.com').joinedAt;
         const r = await EP.revoke.onRequestPost(req('/api/auth/revoke', { method: 'POST', headers: H(bearer), body: JSON.stringify({ email: 'ed@x.com', role: 'reviewer' }) }));
         expect(r.status).toBe(200);
@@ -148,17 +133,12 @@ describe('H1：开放邀请抢注邮箱，日后绑定邀请不让旧 cookie 继
         expect((await EP.me.onRequestGet(req('/api/auth/me', { headers: { cookie: `session=${s}` } }))).status).toBe(401);
     });
 
-    it('删除写墓碑保留 tokenVersion；再加回来版本号接着涨，删除前的 cookie 仍然无效', async () => {
-        const s1 = await joinWith(await newInvite({ role: 'reviewer', email: 'rv@x.com' }));
+    it('删除写墓碑保留 tokenVersion，删除前的 cookie 失效', async () => {
+        const s1 = login('rv@x.com', 'reviewer');
         const del = await EP.revoke.onRequestPost(req('/api/auth/revoke', { method: 'POST', headers: H(bearer), body: JSON.stringify({ email: 'rv@x.com' }) }));
         expect(del.status).toBe(200);
         expect(member('rv@x.com')).toMatchObject({ _deleted: true, tokenVersion: 2 });
         expect((await EP.me.onRequestGet(req('/api/auth/me', { headers: { cookie: `session=${s1}` } }))).status).toBe(401);
-
-        const s2 = await joinWith(await newInvite({ role: 'reviewer', email: 'rv@x.com' }));
-        expect(decode(s2).tv).toBe(3);
-        expect((await EP.me.onRequestGet(req('/api/auth/me', { headers: { cookie: `session=${s1}` } }))).status).toBe(401);
-        expect((await EP.me.onRequestGet(req('/api/auth/me', { headers: { cookie: `session=${s2}` } }))).status).toBe(200);
     });
 
     it('me 滑动续期：续出来的令牌带同一个 tv；版本号对不上的不续', async () => {
@@ -176,10 +156,7 @@ describe('H1：开放邀请抢注邮箱，日后绑定邀请不让旧 cookie 继
 });
 
 describe('M1：不再认 ?token= 查询串，只认 Authorization: Bearer', () => {
-    it('/api/auth/invite 与 /api/auth/revoke', async () => {
-        const inv = (path: string, headers = H()) => EP.invite.onRequestPost(req(path, { method: 'POST', headers, body: JSON.stringify({ role: 'reader' }) }));
-        expect((await inv(`/api/auth/invite?token=${ADMIN_TOKEN}`)).status).toBe(401);
-        expect((await inv('/api/auth/invite', H(bearer))).status).toBe(200);
+    it('/api/auth/revoke', async () => {
         const rev = (path: string, headers = H()) => EP.revoke.onRequestPost(req(path, { method: 'POST', headers, body: JSON.stringify({ email: 'a@x.com', role: 'reader' }) }));
         expect((await rev(`/api/auth/revoke?token=${ADMIN_TOKEN}`)).status).toBe(401);
         expect((await rev('/api/auth/revoke', H(bearer))).status).toBe(200);
@@ -216,30 +193,10 @@ describe('L6：/api/auth/probe 下线', () => {
     });
 });
 
-describe('多设备：已验证成员重复登录不踢其他设备', () => {
+describe('revoke 的版本规则', () => {
     const revokeRole = (email: string, role?: string) => EP.revoke.onRequestPost(req('/api/auth/revoke', { method: 'POST', headers: H(bearer), body: JSON.stringify({ email, role }) }));
-    it('绑定邀请的重复登录沿用 tokenVersion，两台设备同时有效', async () => {
-        const a = await joinWith(await newInvite({ role: 'admin', email: 'dev@x.com' }));
-        const b = await joinWith(await newInvite({ role: 'admin', email: 'dev@x.com' }));
-        expect(member('dev@x.com')).toMatchObject({ role: 'admin', tokenVersion: 1, verified: true });
-        expect(await probeAll(a)).toEqual(ALL_OK);
-        expect(await probeAll(b)).toEqual(ALL_OK);
-    });
-    it('旧记录没有 verified：下一次绑定登录 +1 一次，之后稳定', async () => {
-        kv.m.set('member:old@x.com', JSON.stringify({ role: 'admin', joinedAt: 1, tokenVersion: 3 }));
-        await joinWith(await newInvite({ role: 'admin', email: 'old@x.com' }));
-        expect(member('old@x.com')).toMatchObject({ tokenVersion: 4, verified: true });
-        await joinWith(await newInvite({ role: 'admin', email: 'old@x.com' }));
-        expect(member('old@x.com').tokenVersion).toBe(4);
-    });
-    it('通过邀请重新登录并降角色仍 +1', async () => {
-        const a = await joinWith(await newInvite({ role: 'admin', email: 'dn@x.com' }));
-        await joinWith(await newInvite({ role: 'reader', email: 'dn@x.com' }));
-        expect(member('dn@x.com')).toMatchObject({ role: 'reader', tokenVersion: 2 });
-        expect((await EP.me.onRequestGet(req('/api/auth/me', { headers: { cookie: `session=${a}` } }))).status).toBe(401);
-    });
-    it('revoke：已验证成员升角色不 +1，降角色与删除 +1；未验证成员升角色 +1', async () => {
-        const s = await joinWith(await newInvite({ role: 'reviewer', email: 'up@x.com' }));
+    it('已验证成员升角色不 +1，降角色与删除 +1；未验证成员升角色 +1', async () => {
+        const s = login('up@x.com', 'reviewer');
         expect((await revokeRole('up@x.com', 'editor')).status).toBe(200);
         expect(member('up@x.com')).toMatchObject({ role: 'editor', tokenVersion: 1, verified: true });
         expect((await EP.me.onRequestGet(req('/api/auth/me', { headers: { cookie: `session=${s}` } }))).status).toBe(200);
@@ -248,8 +205,7 @@ describe('多设备：已验证成员重复登录不踢其他设备', () => {
         await revokeRole('up@x.com');
         expect(member('up@x.com')).toMatchObject({ _deleted: true, tokenVersion: 3 });
 
-        await joinWith(await newInvite({ role: 'reader' }), 'open@x.com');
-        expect(member('open@x.com').verified).toBe(false);
+        login('open@x.com', 'reader', { verified: false });
         await revokeRole('open@x.com', 'editor');
         expect(member('open@x.com').tokenVersion).toBe(2);
     });

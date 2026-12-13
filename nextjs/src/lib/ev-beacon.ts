@@ -6,7 +6,7 @@
  * 只记：页面类型（kind）、条目／书册 ID（id，仅 item／read）。不记查询词、完整 URL、查询串、IP、cookie。
  * 国家、爬虫标记由 Worker 按请求头判断。
  *
- * 闸：没配 NEXT_PUBLIC_EV_URL 不发；沿用 analytics.shouldTrack（自动化浏览器、/admin、/join、DNT／GPC 不发）。
+ * 闸：没配 NEXT_PUBLIC_EV_URL 不发；沿用 analytics.shouldTrack（自动化浏览器、/admin、DNT／GPC 不发）。
  * 全程静默：失败、被拦截都不影响页面。国内到 Cloudflare 约 83% 可达（Globalping 实测 12-07，30 个探针 25 个通），
  * 所以这是趋势数据，不是账；与百度统计互相印证。
  */
