@@ -45,7 +45,7 @@ describe('read-seed（overview#345 方案 B）', () => {
         expect(await loadReadSeed(ID, (async () => seed()) as never)).not.toBeNull();
     });
 
-    it('loadReadSeed：取不到的记住，10 分钟内不再发请求', async () => {
+    it('loadReadSeed：取不到的记住，1 小时内不再发请求', async () => {
         const get = jest.fn(async () => null);
         await loadReadSeed(ID, get as never);
         await loadReadSeed(ID, get as never);
