@@ -638,6 +638,16 @@ export function createCosStorage(): IndexStorage {
         async getEntry(id: string): Promise<IndexEntry | null> {
             return getEntryFromCos(id);
         }
+        /**
+         * 谱系图 lineage_graph.json 只有详情里带 version_graph 的作品才有；book-index-ui 的详情页对每个作品都会取一次，
+         * 没有谱系的书（绝大多数）每次都是 404（12-12 数据区 404 前几名：current/items/<id>/lineage_graph.json）。
+         * 先看详情（与详情页共用同一份缓存，不多发请求）：确认没有 version_graph 就不取；详情取不到时照旧取。
+         */
+        async getLineageGraph(id: string) {
+            const detail = await getItemFromCos(id).catch(() => null);
+            if (detail && !detail.version_graph) return null;
+            return super.getLineageGraph(id);
+        }
         // 阅读文本三个方法：inner 对所有文件只认一个全局版本号，这里改成每本书用自己的 bookVer（语义照抄 BundleStorage，404／出错返回 null）
         async getTextManifest(id: string) {
             if (!isSafeTextSegment(id)) return null;
