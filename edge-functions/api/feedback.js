@@ -191,6 +191,34 @@ export async function writeInboxStrictMany(context, kind, entries) {
   }
 }
 
+/** 精校票（普通单格票）直接存 text_decision：POST Worker /v1/web/vote {vote}，失败重试 1 次再抛错（同票同 ts 幂等）。 */
+export async function writeBallotStrict(context, vote) {
+  const { base, token } = inboxBaseToken(context);
+  if (!token) throw new Error('Worker 没有令牌（WEB_INBOX_TOKEN／FEEDBACK_ADMIN_TOKEN）');
+  const body = JSON.stringify({ vote });
+  let lastErr;
+  const attempts = [];
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 4000);
+    const t0 = Date.now();
+    try {
+      const res = await fetch(`${base}/v1/web/vote`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body, signal: ctl.signal });
+      attempts.push({ n: attempt, ms: Date.now() - t0, status: res.status });
+      if (res.ok) { lastWriteDiag = attempts; return; }
+      lastErr = new Error(`Worker 投票写入 HTTP ${res.status}`);
+      if (res.status >= 400 && res.status < 500 && res.status !== 429) break;
+    } catch (e) {
+      lastErr = e;
+      attempts.push({ n: attempt, ms: Date.now() - t0, err: (e && e.name === 'AbortError') ? 'timeout4s' : String((e && e.message) || e).slice(0, 60) });
+    } finally { clearTimeout(timer); }
+    if (attempt < 2) await new Promise((r) => setTimeout(r, 250));
+  }
+  lastWriteDiag = attempts;
+  if (lastErr && typeof lastErr === 'object') lastErr.attempts = attempts;
+  throw lastErr;
+}
+
 /** 最近一次 writeInboxStrictMany 的各次尝试（isolate 内最后一次，仅供日志；并发时可能串，只作参考） */
 let lastWriteDiag = [];
 export function getLastWriteDiag() { return lastWriteDiag; }
