@@ -53,3 +53,16 @@ describe('目录纠错：值的可读显示', () => {
         expect(formatValue('title', null)).toBe('');
     });
 });
+
+import { valueToDraft } from '../metaForm';
+describe('目录纠错：现值→表单（预填）', () => {
+    it('各字段', () => {
+        expect(valueToDraft('title', '史記')).toEqual({ v: '史記' });
+        expect(valueToDraft('authors', { name: '司馬遷', role: 'author', dynasty: '西漢', entity_id: 'x' })).toMatchObject({ name: '司馬遷', role: 'author', dynasty: '西漢' });
+        expect(valueToDraft('measures', { number: 4, unit: '卷' })).toMatchObject({ number: '4', unit: '卷' });
+        expect(valueToDraft('dating', { era: '清', year_range: [1736, 1795], certainty: 'inferred', source: 'edition', basis: 'x', year_uncertain: true }))
+            .toMatchObject({ era: '清', from: '1736', to: '1795', certainty: 'inferred', year_uncertain: true });
+        expect(valueToDraft('provenance', { institution: '故宮', seals: ['甲', '乙'] })).toMatchObject({ seals: '甲、乙' });
+        expect(valueToDraft('additional_titles', { book_title: '附刻', type: '附刻' })).toEqual({ v: '附刻' });
+    });
+});

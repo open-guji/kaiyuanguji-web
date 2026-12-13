@@ -30,6 +30,8 @@ import { detailUrl } from '@/lib/item-query';
 import { entryHref, parseItemId } from '@/lib/item-id';
 import type { DigitalAssets } from '@/types';
 import { useSiteT } from '@/i18n/use-site-t';
+import { metaRecordType } from '@/lib/meta';
+import { useCardEditApi } from './CardEdit';
 import { defaultReadTarget, readTextsOf } from '@/lib/read-texts';
 
 interface BookDetailContentProps {
@@ -84,6 +86,10 @@ export default function BookDetailContent({ id, initialDetail }: BookDetailConte
     const transport = useMemo(() => getTransport(source), [source]);
     // 元数据页不显示目录（回目网格）：藏掉取目录的两个方法，详情页也不再白取 manifest＋index.json
     const detailTransport = useMemo(() => withoutTextToc(transport), [transport]);
+    // 提要卡原位编辑：只对正式库的作品／版本／丛编开放（人物、草稿库首期不收纠错）
+    const cardEditApi = useCardEditApi(id, typeof initialDetail?.title === 'string' ? initialDetail.title : '');
+    const mrt = metaRecordType(id);
+    const cardEdit = mrt && !mrt.draft && (mrt.type === 'work' || mrt.type === 'book' || mrt.type === 'collection') ? cardEditApi : undefined;
 
     // Draft → Production 重定向逻辑
     //   - 默认行为：若当前 id 是已升格的 draft，自动 replace 到 production id，
@@ -288,6 +294,7 @@ export default function BookDetailContent({ id, initialDetail }: BookDetailConte
                 id={id}
                 transport={detailTransport}
                 initialDetail={seedDetail}
+                cardEdit={cardEdit}
                 activeTab={activeTab}
                 onTabChange={handleTabChange}
                 activeJuan={activeJuan}
