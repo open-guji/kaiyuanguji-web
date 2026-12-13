@@ -68,6 +68,16 @@ describe('cos-storage：getLineageGraph', () => {
         expect(calls.filter((u) => u.includes('lineage_graph.json'))).toHaveLength(1);
     });
 
+    it('打包写了 has_lineage_graph：以它为准（false 不取，true 即使没有 version_graph 也取）', async () => {
+        for (const [flag, expected] of [[false, 0], [true, 1]] as const) {
+            const calls = mockFetch(() => jsonResponse({ id: 'd59f20aowb9c', type: 'work', has_lineage_graph: flag, ...(flag ? {} : { version_graph: { enabled: true } }) }));
+            const { createCosStorage } = await freshCosStorage();
+            const storage = createCosStorage() as unknown as WithLineage;
+            await storage.getLineageGraph!('d59f20aowb9c');
+            expect(calls.filter((u) => u.includes('lineage_graph.json'))).toHaveLength(expected);
+        }
+    });
+
     it('详情取不到（404）：照旧去取谱系图，不因判断失败丢图', async () => {
         const calls = mockFetch(() => jsonResponse({}, false, 404));
         const { createCosStorage } = await freshCosStorage();

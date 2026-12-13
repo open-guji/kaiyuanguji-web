@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import {
-    collatedChapterJsons, chapterMdFile, isExtraPath, chapterTxtFile, filterTextsShard, firstChapterOf, isTextKey, newStructureReadable, publicKeys, publicManifest, publicVersions, readManifest,
+    collatedChapterJsons, chapterMdFile, isExtraPath, chapterTxtFile, filterTextsShard, firstChapterOf, isTextKey, buildTextInfo, newStructureReadable, publicKeys, publicManifest, publicVersions, readManifest,
 } from './text-layout.mjs';
 
 function item(files) {
@@ -127,5 +127,34 @@ test('collatedChapterJsons：只取可公开的整理本版本里 has_json 且�
         assert.deepEqual(got.map((c) => `${c.key}/${c.stem}`), ['default/001']);
         assert.ok(got[0].jsonPath.endsWith(join('default', '001.json')));
         assert.deepEqual(collatedChapterJsons(join(r, 'none')), []);
+    } finally { rmSync(r, { recursive: true, force: true }); }
+});
+
+test('buildTextInfo：只记 book-text 里的可读文本；来源去重、original 看 is_original；没有文本明确写 readable:false', () => {
+    const r = item({
+        'a/manifest.json': { id: 'a', versions: [
+            ver('default', { kind: 'self_collated', source: 'original', is_original: true }),
+            ver('wikisource', { kind: 'transcription', source: 'wikisource' }),
+            ver('kanripo', { kind: 'transcription', source: 'kanripo' }),
+            ver('empty', { kind: 'transcription', source: 'daizhige-wyg' }),
+            ver('hidden', { kind: 'transcription', source: 'x', visibility: 'internal' }),
+        ] },
+        'a/default/index.json': idx('001'),
+        'a/wikisource/index.json': idx('001'),
+        'a/kanripo/index.json': idx('001'),
+        'a/empty/index.json': { chapters: [] },
+        'a/hidden/index.json': idx('001'),
+        'b/manifest.json': { id: 'b', versions: [ver('default', { kind: 'transcription', source: 'wikisource' })] },
+        'b/default/index.json': idx('001'),
+        'c/manifest.json': { id: 'c', versions: [ver('default')] },
+        'c/default/index.json': { chapters: [] },
+    });
+    try {
+        assert.deepEqual(buildTextInfo(join(r, 'a')), {
+            readable: true, count: 3, kinds: ['self_collated', 'transcription'], sources: ['kanripo', 'original', 'wikisource'], original: true,
+        });
+        assert.deepEqual(buildTextInfo(join(r, 'b')), { readable: true, count: 1, kinds: ['transcription'], sources: ['wikisource'], original: false });
+        assert.deepEqual(buildTextInfo(join(r, 'c')), { readable: false }); // 章目录为空：不可读
+        assert.deepEqual(buildTextInfo(join(r, 'zzz')), { readable: false }); // 没有这个目录
     } finally { rmSync(r, { recursive: true, force: true }); }
 });

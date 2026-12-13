@@ -47,7 +47,7 @@ export const ENTRY_FIELD_TYPES = Object.freeze({
     publisher: 'string', related_books: 'array', related_collections: 'array', related_works: 'array',
     resource_groups: 'object', resources: 'array',
     revised_at: 'string', revision: 'string', schema_version: 'number', section: 'string', sections: 'array',
-    sources: 'array', subtype: 'string', text_count: 'number', text_kinds: 'array', title: 'string',
+    sources: 'array', subtype: 'string', text: 'object', has_lineage_graph: 'boolean', text_count: 'number', text_kinds: 'array', title: 'string',
     title_basis: 'string', title_emendation: 'object', title_or_office: 'string', total_volumes: 'number',
     // 人物任官（book-index 11-12）：源档 offices[]；index 分片 office_ids／office_place_ids
     offices: 'array', office_ids: 'array', office_place_ids: 'array',
