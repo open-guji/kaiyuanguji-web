@@ -58,3 +58,15 @@ if zid:
     top(zid, 'l7Flow_request_ua', '完整 UA')
     top(zid, 'l7Flow_request_sip', '客户端 IP')
     top(zid, 'l7Flow_request_url', '404 的 URL', [{'Key': 'statusCode', 'Operator': 'equals', 'Value': ['404']}])
+
+
+# 12-13 回源失败与高频 IP 细分（COS 费用排查）：570/522 的 URL，前 4 个 IP 各自在拿什么、用什么 UA。只读。
+if zid:
+    print('\n===== 数据区 近 24h：回源失败与高频 IP 细分 =====')
+    for code in ('570', '522', '403'):
+        top(zid, 'l7Flow_request_url', f'{code} 的 URL', [{'Key': 'statusCode', 'Operator': 'equals', 'Value': [code]}], limit=15)
+    r = call('DescribeTopL7AnalysisData', StartTime=fmt(start), EndTime=fmt(end), MetricName='l7Flow_request_sip', Limit=4, ZoneIds=[zid])
+    ips = [it.get('Key') for d in (r.get('Data') or [{}]) for it in (d.get('DetailData') or [])][:4]
+    for ip in ips:
+        top(zid, 'l7Flow_request_url', f'IP {ip} 的 URL', [{'Key': 'clientIp', 'Operator': 'equals', 'Value': [ip]}], limit=8)
+        top(zid, 'l7Flow_request_ua', f'IP {ip} 的 UA', [{'Key': 'clientIp', 'Operator': 'equals', 'Value': [ip]}], limit=3)
