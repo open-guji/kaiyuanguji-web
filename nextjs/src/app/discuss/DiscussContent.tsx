@@ -9,6 +9,7 @@ import { EMPTY_THREAD, NAME_MAX, REPLY_MAX, groupFixes, loadFixes, parsePublicFi
 import { useMember } from '@/lib/use-member';
 import { addReply, deleteReply, editReply, keyOf, listReplies, refOf, replyCounts, type ReplyRow } from '@/lib/discussReply';
 import FeedbackPageContent from '@/app/feedback/FeedbackPageContent';
+import { MetaProposals } from './MetaProposals';
 import FeedbackExtras, { type OwnerFields } from '@/app/feedback/FeedbackOwnerActions';
 import { useFeedback } from '@/components/feedback/FeedbackProvider';
 import { FEEDBACK_API } from '@/lib/feedback';
@@ -225,6 +226,8 @@ function MetaDiscussion({ book, title }: { book: string; title: string }) {
                     </Link>
                 </span>
             </div>
+            <MetaProposals record={book} title={title} />
+            <h2 className="mt-4 mb-2 text-[16px]" style={{ fontFamily: 'var(--font-serif)' }}>其他元数据反馈</h2>
             {rows === undefined && <p>读取中…</p>}
             {rows === null && <p role="alert">暂时读不到，请稍后再试。</p>}
             {rows && shown.length === 0 && <p className="text-[14px]" style={{ color: 'var(--color-ink-3)' }}>{rows.length === 0 ? '这本书还没有元数据（书名、作者、版本等）的反馈。' : '没有待处理的元数据反馈。'}</p>}
