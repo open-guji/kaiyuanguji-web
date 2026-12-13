@@ -63,6 +63,62 @@ afterEach(() => {
   g.fetch = realFetch;
 });
 
+describe('书目（catalog）：按作品折叠版本', () => {
+  const upstreamCatalog = async (init: RequestInit) => new Response(JSON.stringify({
+    results: JSON.parse(String(init.body)).queries.map((q: { indexUid: string }) => ({
+      indexUid: q.indexUid,
+      groups: [
+        { work: { id: 'w1', type: 'work', title: '史記', author: '司馬遷', dynasty: '漢', title_search: 'x', completeness: 9 },
+          versions: { total: 4, hits: [{ id: 'b1', type: 'book', title: '史記', edition: '宋建安黃善夫家塾刻本', era: '宋', holder: '國家圖書館', work_id: 'w1', hit: true, completeness: 5 }] } },
+        { work: null, versions: { total: 1, hits: [{ id: 'b6', type: 'book', title: '史記評林', edition: '明萬曆刻本', work_id: 'b6' }] } },
+      ],
+      estimatedTotalHits: 2,
+    })),
+  }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+
+  test('单查 catalog：放行、带筛选与排序；默认的四类分组首页不含它', async () => {
+    stubUpstream(upstreamCatalog);
+    const res = await fn.onRequestGet(ctx(`https://x/api/search?q=${encodeURIComponent(uq())}&index=catalog&limit=20&sort=era:asc&filter=${encodeURIComponent('dynasty IN ["宋"] AND has_image = true')}`));
+    expect(res.status).toBe(200);
+    expect(calls[0].body.queries).toHaveLength(1);
+    expect(calls[0].body.queries[0]).toMatchObject({ indexUid: 'catalog', limit: 20, sort: 'era_rank:asc' });
+    expect(calls[0].body.queries[0].filter).toHaveLength(2);
+    const r = (await body(res)).results[0];
+    expect(r.indexUid).toBe('catalog');
+    expect(r.estimatedTotalHits).toBe(2);
+    expect(r.hits).toBeUndefined();
+    // 作品、版本只留白名单字段；版本带 holder／work_id／hit；独立版本 work 为 null
+    expect(r.groups[0].work).toEqual({ id: 'w1', type: 'work', title: '史記', author: '司馬遷', dynasty: '漢' });
+    expect(r.groups[0].versions.total).toBe(4);
+    expect(r.groups[0].versions.hits[0]).toEqual({ id: 'b1', type: 'book', title: '史記', edition: '宋建安黃善夫家塾刻本', era: '宋', holder: '國家圖書館', work_id: 'w1', hit: true });
+    expect(r.groups[1].work).toBeNull();
+    expect(r.groups[1].versions.hits[0].hit).toBeUndefined();
+    const dflt = await fn.onRequestGet(ctx(`https://x/api/search?q=${encodeURIComponent(uq())}`));
+    expect(dflt.status).toBe(200);
+    expect(calls.at(-1)!.body.queries.map((x: { indexUid: string }) => x.indexUid)).toEqual(['works', 'books', 'collections', 'entities']);
+  });
+
+  test('versions：展开某部作品的全部版本，filter 只认 work_id', async () => {
+    stubUpstream();
+    const q = uq();
+    const ok = await fn.onRequestGet(ctx(`https://x/api/search?q=${encodeURIComponent(q)}&index=versions&limit=50&filter=${encodeURIComponent('work_id = "w1"')}`));
+    expect(ok.status).toBe(200);
+    expect(calls[0].body.queries[0]).toMatchObject({ indexUid: 'versions', filter: [{ field: 'work_id', op: 'eq', values: ['w1'] }] });
+    const bad = await fn.onRequestGet(ctx(`https://x/api/search?q=${encodeURIComponent(q)}&index=works&filter=${encodeURIComponent('work_id = "w1"')}`));
+    expect(bad.status).toBe(400);
+  });
+
+  test('locale=zh-Hans：作品与版本的显示字段都转简体，版本的馆藏也转', async () => {
+    stubUpstream(upstreamCatalog);
+    const res = await fn.onRequestGet(ctx(`https://x/api/search?q=${encodeURIComponent(uq())}&index=catalog&locale=zh-Hans`));
+    const r = (await body(res)).results[0];
+    expect(r.groups[0].work.title).toBe('史记');
+    expect(r.groups[0].versions.hits[0].edition).toBe('宋建安黄善夫家塾刻本');
+    expect(r.groups[0].versions.hits[0].holder).toBe('国家图书馆');
+    expect(r.groups[1].work).toBeNull();
+  });
+});
+
 describe('白名单', () => {
   test('GET 不带 index：四类索引一次 multi-search，filter 服务端写死', async () => {
     stubUpstream();

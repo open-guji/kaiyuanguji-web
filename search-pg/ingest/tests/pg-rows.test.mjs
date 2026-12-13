@@ -43,3 +43,9 @@ test('docToRow：title_tok 带开头词元', () => {
     const r = docToRow('works', { id: 'w', title: '史記', title_search: '史記 史记' });
     assert.ok(r.title_tok.includes('^史記') && r.title_tok.includes('史記'));
 });
+
+test('docToRow：books 的 work_id 进 payload（搜索结果按作品折叠版本靠它归组）', () => {
+    const r = docToRow('books', { id: 'b1', type: 'book', title: '史記', work_id: 'w1', edition: '宋刻本', era: '宋', sort_year: 1195, title_search: '史記' });
+    assert.equal(r.payload.work_id, 'w1');
+    assert.equal(r.payload.edition, '宋刻本');
+});

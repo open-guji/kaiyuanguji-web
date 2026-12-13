@@ -4,7 +4,11 @@
 //   { queries: [{ indexUid, q, limit, offset, filter: [{ field, op: 'eq'|'in', values: [...] }], sort: 'era_rank:asc'|null }] }
 // 不接收过滤字符串，只接收 AST；所有值走参数绑定，不拼 SQL。
 
-export const KIND_BY_INDEX = { works: 'work', books: 'book', collections: 'collection', entities: 'entity' };
+// catalog＝「书目」：作品为主、各作品下折叠它的版本（search-api 里先查作品，再补「只有版本命中」的作品，最后取每部作品的前几个版本）
+// versions＝某部作品的全部版本（展开折叠用）：filter 只认 work_id，q 可为空（有 q 时命中的版本排前面）
+export const KIND_BY_INDEX = { works: 'work', books: 'book', collections: 'collection', entities: 'entity', catalog: 'work', versions: 'book' };
+/** catalog 每部作品带出的版本数 */
+export const CATALOG_VERSIONS = 3;
 export const MAX_QUERIES = 4;
 export const MAX_LIMIT = 50;
 export const MAX_OFFSET = 1000;
@@ -14,11 +18,13 @@ export const MAX_QUERY_CHARS = 100;
 const FILTER_FIELDS = {
     works: { type: 's', dynasty: 's', classification: 's', loss_status: 's', has_image: 'b', has_text: 'b', has_collated: 'b' },
     books: { type: 's', dynasty: 's', has_image: 'b', has_text: 'b' },
+    versions: { work_id: 's' },
+    catalog: { type: 's', dynasty: 's', classification: 's', loss_status: 's', has_image: 'b', has_text: 'b', has_collated: 'b' },
     collections: { type: 's' },
     entities: { type: 's', dynasty: 's' },
 };
 const SORTS = { 'era_rank:asc': 'era:asc', 'era_rank:desc': 'era:desc', 'title_sort:asc': 'title:asc', 'title_sort:desc': 'title:desc' };
-const SORT_INDEXES = new Set(['works', 'books', 'entities']);
+const SORT_INDEXES = new Set(['works', 'books', 'entities', 'catalog']);
 
 export class BadRequest extends Error {}
 
@@ -33,6 +39,7 @@ export function toCall(raw) {
     const kind = KIND_BY_INDEX[indexUid];
     if (!kind) throw new BadRequest(`不支持的索引：${String(indexUid).slice(0, 40)}`);
     if (typeof raw.q !== 'string') throw new BadRequest('缺少 q');
+    const isVersions = indexUid === 'versions';
     const q = raw.q.trim();
     if (Array.from(q).length > MAX_QUERY_CHARS) throw new BadRequest('查询过长');
     const limit = clampInt(raw.limit, 5, 1, MAX_LIMIT);
@@ -40,6 +47,7 @@ export function toCall(raw) {
 
     const f = { dynasty: null, class: null, loss: null, has_text: null, has_image: null, has_collated: null };
     let empty = false;
+    let workId = null;
     const fields = FILTER_FIELDS[indexUid];
     const clauses = raw.filter == null ? [] : raw.filter;
     if (!Array.isArray(clauses) || clauses.length > 6) throw new BadRequest('filter 须为不超过 6 项的数组');
@@ -56,12 +64,14 @@ export function toCall(raw) {
             continue;
         }
         if (!c.values.every((v) => typeof v === 'string' && Array.from(v).length <= 20)) throw new BadRequest(`${c.field} 的值须为短字符串`);
-        if (c.field === 'type') { if (!c.values.includes(kind)) empty = true; continue; }
+        if (c.field === 'work_id') { workId = c.values[0]; continue; }
+        if (c.field === 'type') { if (!c.values.some((v) => v === kind || (indexUid === 'catalog' && v === 'book'))) empty = true; continue; }
         if (c.field === 'dynasty') f.dynasty = c.values;
         else if (c.field === 'classification') f.class = c.values;
         else if (c.field === 'loss_status') f.loss = c.values;
     }
 
+    if (isVersions && !workId) throw new BadRequest('versions 需要 filter work_id');
     let sort = null;
     if (raw.sort != null && raw.sort !== '') {
         sort = SORTS[raw.sort];
@@ -69,7 +79,7 @@ export function toCall(raw) {
         if (!SORT_INDEXES.has(indexUid)) throw new BadRequest(`${indexUid} 索引不支持 sort`);
     }
     return {
-        indexUid, kind, empty, q, limit, offset,
+        indexUid, kind, empty, q, limit, offset, catalog: indexUid === 'catalog', versions: isVersions, workId,
         args: [kind, q, limit, offset, f.dynasty, f.class, f.loss, f.has_text, f.has_image, f.has_collated, null, sort],
     };
 }
@@ -192,4 +202,34 @@ export function mergeFuzzy(call, exactRow, fuzzyRow) {
         if (!seen.has(h.id)) { seen.add(h.id); hits.push(h); }
     }
     return { ...exactRow, hits, estimatedTotalHits: Math.max(exactRow.estimatedTotalHits || 0, hits.length) };
+}
+
+// ---- 书目（catalog）：作品分组 ----
+
+/** catalog_extras 的参数：[q, limit, offset, dynasty, class, loss, has_text, has_image, has_collated] */
+export function extrasArgs(call, limit, offset) {
+    const a = call.args;
+    return [a[1], limit, offset, a[4], a[5], a[6], a[7], a[8], a[9]];
+}
+
+/**
+ * 作品页（search_one 的返回，已处理简介片段）＋补进来的「只有版本命中」的作品＋各作品的版本 → catalog 结果。
+ *   groups: [{ work: hit | null, versions: { total, hits: [...] } }]；work 为 null＝没有作品页的独立版本（versions.hits[0] 就是它）。
+ *   estimatedTotalHits＝作品数＋补进来的作品数。
+ */
+export function shapeCatalog(call, worksShaped, extras, versionsById, processingTimeMs) {
+    const none = { total: 0, hits: [] };
+    const groups = worksShaped.hits.map((w) => ({ work: w, versions: versionsById[w.id] || none }));
+    for (const it of (extras && extras.items) || []) {
+        const work = it.work ? shapeResult(call, { hits: [it.work], estimatedTotalHits: 1 }, 0).hits[0] : null;
+        groups.push({ work, versions: versionsById[it.wid] || none });
+    }
+    return {
+        indexUid: 'catalog',
+        groups,
+        estimatedTotalHits: (worksShaped.estimatedTotalHits || 0) + ((extras && extras.total) || 0),
+        limit: call.limit,
+        offset: call.offset,
+        processingTimeMs,
+    };
 }
