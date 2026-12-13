@@ -17,10 +17,9 @@ describe('shouldTrack', () => {
     it('自动化浏览器：不统计', () => {
         expect(shouldTrack('/', nav({ webdriver: true }))).toBe(false);
     });
-    it('/admin、/join 及其子页：不统计', () => {
+    it('/admin 及其子页：不统计', () => {
         expect(shouldTrack('/admin', nav())).toBe(false);
         expect(shouldTrack('/admin/errors', nav())).toBe(false);
-        expect(shouldTrack('/join', nav())).toBe(false);
     });
     it('Do Not Track / GPC：不统计', () => {
         expect(shouldTrack('/', nav({ doNotTrack: '1' }))).toBe(false);

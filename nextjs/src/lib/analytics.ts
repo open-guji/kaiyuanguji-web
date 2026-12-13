@@ -6,7 +6,7 @@
  *
  * 不统计的情形（与错误监控 error-report.ts 同一口径，免得自己人和测试给数据注水）：
  *   - 自动化浏览器（navigator.webdriver）：e2e / perf 每次部署都会跑
- *   - 管理与内部页：/admin、/join
+ *   - 管理与内部页：/admin
  *   - 读者明确拒绝追踪：Do Not Track 或 Global Privacy Control
  */
 
@@ -16,7 +16,7 @@ export const GA_ID = process.env.NEXT_PUBLIC_GA_ID || '';
 /** 这些脚本被广告拦截器挡掉时，错误监控不该记成「资源加载失败」 */
 export const ANALYTICS_HOSTS = ['hm.baidu.com', 'www.googletagmanager.com', 'www.google-analytics.com'];
 
-const EXCLUDED_PREFIXES = ['/admin', '/join'];
+const EXCLUDED_PREFIXES = ['/admin'];
 
 export function isExcludedPath(pathname: string): boolean {
   return EXCLUDED_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`));
