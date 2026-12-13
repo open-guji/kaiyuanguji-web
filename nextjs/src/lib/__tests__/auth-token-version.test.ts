@@ -9,6 +9,7 @@
  *  M2  成员表不回落到 ERROR_KV／FEEDBACK_KV
  *  L6  /api/auth/probe 下线
  */
+import { membersOver } from '../__fixtures__/fakeMembers';
 import { createHmac } from 'crypto';
 import { existsSync } from 'fs';
 import { join as pathJoin } from 'path';
@@ -63,7 +64,7 @@ let env: Record<string, unknown>;
 beforeEach(() => {
     kv = makeKv();
     env = {
-        AUTH_JWT_SECRET: SECRET, AUTH_ADMIN_TOKEN: ADMIN_TOKEN, AUTH_KV: kv,
+        AUTH_JWT_SECRET: SECRET, AUTH_ADMIN_TOKEN: ADMIN_TOKEN, AUTH_KV: kv, MEMBERS_STORE: membersOver(kv),
         ERROR_KV: makeKv(), FEEDBACK_KV: makeKv(), ERROR_VIEW_TOKEN: VIEW, FEEDBACK_ADMIN_TOKEN: FB_ADMIN,
     };
 });

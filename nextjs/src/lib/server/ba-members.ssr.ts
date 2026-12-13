@@ -1,37 +1,43 @@
-// Better Auth ↔ 现有成员体系的桥：成员记录仍在中心库 web_inbox（kind=kv，键 member:<邮箱>），
+// Better Auth ↔ 现有成员体系的桥：成员记录在认证库 openguji-auth 的 member 表（12-13 起，经 Worker /v1/members；原先是中心库 web_inbox kind=kv 的 member:<邮箱>）。
 // 会话仍是现有的 HS256 JWT cookie（session），所以 /api/auth/me、/admin、/oauth 都不用改，老成员邮箱相同即「平移」。
+// 注册／验证／发会员号／tokenVersion 都在 Worker 里一次原子完成（login），这里只做读和判断。
 import { inboxBaseToken } from './ba-config.ssr';
 
 export const COOKIE_MAX_AGE = 180 * 24 * 3600;
 export type Member = { role: string; joinedAt?: number; invitedBy?: string; tokenVersion?: number; verified?: boolean; uid?: string; code?: string; nickname?: string; _deleted?: boolean };
 
-// 与边缘函数 d1Kv 的键编码一致（feedback.js kvEnc）
-const kvEnc = (k: string) => k.replace(/[^A-Za-z0-9:_.|-]/g, (c) => `~${c.charCodeAt(0).toString(16).padStart(4, '0')}~`);
-export const memberKey = (email: string) => kvEnc(`member:${email}`);
+type Row = { role: string; token_version: number; verified: number; code: string; nickname?: string | null; uid_alias?: string | null; joined_at: number; invited_by?: string | null; removed_at?: number | null };
+// Worker 行 → 旧记录形状（被移除的带 _deleted），调用方的判断不用改
+const toMember = (r: Row): Member => ({
+  role: r.role, tokenVersion: r.token_version, verified: !!r.verified, code: r.code, joinedAt: r.joined_at,
+  ...(r.nickname ? { nickname: r.nickname } : {}), ...(r.uid_alias ? { uid: r.uid_alias } : {}), ...(r.invited_by ? { invitedBy: r.invited_by } : {}),
+  ...(r.removed_at ? { _deleted: true } : {}),
+});
 
-async function inboxFetch(path: string, init?: RequestInit) {
+async function membersFetch(qs: string, init?: RequestInit) {
   const { base, token } = inboxBaseToken();
-  if (!token) throw new Error('D1 收件箱没有令牌');
-  const res = await fetch(`${base}/v1/web/inbox${path}`, {
+  if (!token) throw new Error('成员库没有令牌');
+  const res = await fetch(`${base}/v1/members${qs}`, {
     ...init,
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, ...(init?.headers || {}) },
     cache: 'no-store',
     signal: AbortSignal.timeout(6000),
   });
-  if (!res.ok) throw new Error(`D1 收件箱 HTTP ${res.status}`);
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`成员库 HTTP ${res.status}`);
   return res.json();
 }
 
 export async function readMember(email: string): Promise<Member | null> {
-  const key = memberKey(email);
-  const page = await inboxFetch(`?${new URLSearchParams({ kind: 'kv', prefix: key, limit: '20' })}`);
-  const row = (page.items || []).find((r: { key: string }) => r.key === key);
-  if (!row || !row.value || typeof row.value.s !== 'string') return null;
-  if (row.value.exp && row.value.exp < Date.now()) return null;
-  try { return JSON.parse(row.value.s) as Member; } catch { return null; }
+  const out = await membersFetch(`?${new URLSearchParams({ email })}`);
+  return out?.member ? toMember(out.member) : null;
 }
-export async function writeMember(email: string, m: Member): Promise<void> {
-  await inboxFetch('', { method: 'POST', body: JSON.stringify({ items: [{ kind: 'kv', key: memberKey(email), value: { s: JSON.stringify(m) } }] }) });
+
+/** 魔法链接验证通过后登录：已有且未移除→标已验证；没有且开放注册→新建为 reader 并发会员号；被移除→blocked。一次调用原子完成。 */
+export async function loginMember(email: string, allowRegister: boolean, nickname?: string): Promise<{ action: 'login' | 'register' | 'blocked'; member?: Member }> {
+  const out = await membersFetch('', { method: 'POST', body: JSON.stringify({ op: 'login', email, allow_register: allowRegister, ...(nickname ? { nickname } : {}) }) });
+  if (!out) throw new Error('成员库没有响应');
+  return { action: out.action, ...(out.member ? { member: toMember(out.member) } : {}) };
 }
 
 /** 已存在且未被移除＝活成员；被管理员移除（墓碑）的邮箱不允许自助注册回来，要管理员重新邀请。 */
@@ -43,22 +49,12 @@ export function decideMember(existing: Member | null, registrationIsOpen: boolea
   return { action: 'register' };
 }
 
-/** 邮箱经 Better Auth 验证后更新成员记录：保留角色与 tokenVersion（不踢其他设备），标 verified。新注册默认 reader。 */
 /** 昵称清洗：去首尾空白与控制字符，折叠连续空白，最长 20 个字；空则不设。邮箱形态的不收（公开处绝不显示邮箱）。 */
 export function cleanNickname(raw: unknown): string | undefined {
   if (typeof raw !== 'string') return undefined;
   const s = Array.from(raw.replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e\ufeff]/g, ' ').replace(/\s+/g, ' ').trim()).slice(0, 20).join('').trim();
   if (!s || /@/.test(s)) return undefined;
   return s;
-}
-
-/** nickname 只在「新注册」时写入；已有成员登录时忽略（改昵称以后另做，别让一个链接参数改别人的名字）。 */
-export function nextMember(existing: Member | null, now: number, nickname?: string): Member {
-  if (existing && existing.role && !existing._deleted) {
-    const tv = Number.isInteger(existing.tokenVersion) && (existing.tokenVersion as number) > 0 ? (existing.tokenVersion as number) : 1;
-    return { ...existing, tokenVersion: tv, verified: true };
-  }
-  return { role: 'reader', joinedAt: now, invitedBy: 'self-register', tokenVersion: 1, verified: true, ...(nickname ? { nickname } : {}) };
 }
 
 import { createHmac } from 'node:crypto';

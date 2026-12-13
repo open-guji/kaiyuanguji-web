@@ -11,6 +11,7 @@
  * FX3b（overview#196）：authorize 只读 AUTH_KV 查成员记录，令牌 tv 必须等于 tokenVersion，
  * 对不上／墓碑／查不到一律 401。测试用的 KV 写操作一调就抛，顺带证明 authorize 仍不写 KV。
  */
+import { membersOver } from '../__fixtures__/fakeMembers';
 
 class ReadOnlyKV {
   m = new Map<string, string>();
@@ -79,7 +80,7 @@ let kv: ReadOnlyKV;
 async function baseEnv() {
   return {
     AUTH_JWT_SECRET: JWT_SECRET,
-    AUTH_KV: kv,
+    MEMBERS_STORE: membersOver(kv),
     OAUTH_CODE_SECRET: CODE_SECRET,
     OAUTH_CLIENTS: JSON.stringify({
       [CLIENT_ID]: { secret_hash: await sha256Hex(CLIENT_SECRET), redirect_uris: [REDIRECT_URI] },
@@ -270,7 +271,7 @@ describe('code_challenge_method 不是 S256', () => {
 
 describe('缺配置', () => {
   it('OAUTH_CLIENTS 未配置 → 503', async () => {
-    const res = await fn.onRequestGet(ctx(authorizeUrl(), { AUTH_JWT_SECRET: JWT_SECRET, OAUTH_CODE_SECRET: CODE_SECRET, AUTH_KV: kv }));
+    const res = await fn.onRequestGet(ctx(authorizeUrl(), { AUTH_JWT_SECRET: JWT_SECRET, OAUTH_CODE_SECRET: CODE_SECRET, MEMBERS_STORE: membersOver(kv) }));
     expect(res.status).toBe(503);
   });
   it('AUTH_JWT_SECRET 未配置 → 503', async () => {
