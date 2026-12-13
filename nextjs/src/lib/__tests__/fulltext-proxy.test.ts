@@ -464,14 +464,14 @@ describe('上游', () => {
 });
 
 describe('书名', () => {
-  test('group 补 title／byline；书名表里没有的书（站内打不开）去掉并扣总数；titles.json 读一次后缓存', async () => {
+  test('group 补 title／byline；书名表里没有的书（站内打不开）去掉但 total 保持引擎原值；titles.json 读一次后缓存', async () => {
     titlesBody = { d59df01avcw0: ['論語集解', '〔魏〕何晏 集解'] };
     upstreamImpl = async () => ok({ ...SAMPLE, total: { passages: 5, books: 2, capped: false }, groups: [{ book_id: 'd59df01avcw0', hit_count: 2, hits: [] }, { book_id: 'zzzzzzzz0000', hit_count: 3, hits: [] }] });
     const res = await search(uq());
     const b = await body(res);
     expect(b.groups).toHaveLength(1);
     expect(b.groups[0]).toMatchObject({ title: '論語集解', byline: '〔魏〕何晏 集解' });
-    expect(b.total).toEqual({ passages: 2, books: 1, capped: false });
+    expect(b.total).toEqual({ passages: 5, books: 2, capped: false });
     await search(uq());
     expect(titlesCalls).toBe(1);
   });
@@ -482,16 +482,16 @@ describe('书名', () => {
     const b = await body(await search(uq()));
     expect(b.hits.map((h: { id: string }) => h.id)).toEqual(['a']);
     expect(b.hits[0].title).toBe('論語集解');
-    expect(b.total.passages).toBe(1);
-    expect(b.total.books).toBe(1);
+    expect(b.total.passages).toBe(2);
+    expect(b.total.books).toBe(2);
   });
 
-  test('平铺：本页的段全去掉时书数也归零（不出现「1 部书、0 段」）', async () => {
+  test('平铺：本页的段全去掉时 total 仍是引擎原值', async () => {
     titlesBody = { d59df01avcw0: ['論語集解'] };
     upstreamImpl = async () => ok({ ...SAMPLE, total: { passages: 1, books: 1, capped: false }, groups: undefined, hits: [{ id: 'b', book_id: 'zzzzzzzz0000' }] });
     const b = await body(await search(uq()));
     expect(b.hits).toEqual([]);
-    expect(b.total).toEqual({ passages: 0, books: 0, capped: false });
+    expect(b.total).toEqual({ passages: 1, books: 1, capped: false });
   });
 
   test('已并入别的条目的旧 id：保留结果、用终点书名，阅读页链接换成终点 id（章号与 ?ft= 保留）', async () => {

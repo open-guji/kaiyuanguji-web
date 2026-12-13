@@ -332,13 +332,13 @@ function retarget(url, from, to) {
 /**
  * 给 search 响应补书名；不认识的形状原样返回。
  * titles.json 只收站内能打开的书（有 manifest 的）。引擎索引的是 book-text 全部书，其中少数（12-06 约 405 部）站内阅读页 404，
- * 这些书的组／段在这里去掉，免得点进去打不开；总数相应扣掉本页去掉的部分（跨页的去不掉，所以总数可能略偏多）。
+ * 这些书的组／段在这里去掉，免得点进去打不开；total 不扣，保持引擎原值（12-13 Sheldon 定：否则 total 会随 limit 变，Search 对不上账；
+ * 代价是总数可能含站内打不开的书，本页返回的组数也可能少于 limit）。
  * 书名表没读到或是空的时一概不去（宁可多出打不开的链接，也不把结果全吞了）。
  */
 function withTitles(body, map) {
   if (!map || !body || typeof body !== 'object') return body;
   const strict = Object.keys(map).length > 0;
-  const total = body.total && typeof body.total === 'object' ? body.total : null;
   if (Array.isArray(body.groups)) {
     const kept = [];
     for (const g of body.groups) {
@@ -350,28 +350,16 @@ function withTitles(body, map) {
         kept.push(g);
         continue;
       }
-      if (!strict) { kept.push(g); continue; }
-      if (total && typeof g?.hit_count === 'number') {
-        if (typeof total.passages === 'number') total.passages = Math.max(0, total.passages - g.hit_count);
-        if (typeof total.books === 'number') total.books = Math.max(0, total.books - 1);
-      }
+      if (!strict) kept.push(g);
     }
     body.groups = kept;
   }
   if (Array.isArray(body.hits)) {
     const kept = [];
-    const droppedBooks = new Set();
     for (const h of body.hits) {
       const t = h && titleOf(map, h.book_id);
       if (t) { h.title = t.title; if (t.to) h.url = retarget(h.url, h.book_id, t.to); kept.push(h); continue; }
-      if (!strict) { kept.push(h); continue; }
-      if (total && typeof total.passages === 'number') total.passages = Math.max(0, total.passages - 1);
-      if (h && typeof h.book_id === 'string') droppedBooks.add(h.book_id);
-    }
-    // 平铺时书数也要跟着扣（本页去掉了几部书就扣几部），免得出现「1 部书、0 段」这种自相矛盾的总数
-    if (total && typeof total.books === 'number') {
-      total.books = Math.max(0, total.books - droppedBooks.size);
-      if (total.passages === 0) total.books = 0;
+      if (!strict) kept.push(h);
     }
     body.hits = kept;
   }
