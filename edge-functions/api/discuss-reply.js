@@ -12,7 +12,7 @@
 import { getCorsHeaders, ALLOWED_ORIGINS, readWorkerGet, workerPost, memberFromRequest, getKV, hashEditKey } from './feedback.js';
 import { checkRateLimit } from './cellreview.js';
 
-const REF_KINDS = ['item', 'span', 'feedback', 'entity', 'page'];
+const REF_KINDS = ['item', 'span', 'feedback', 'entity', 'page', 'meta'];
 const RE_REF_ID = /^[A-Za-z0-9:_.~|-]{1,120}$/;
 const RE_BOOK = /^[0-9a-z]{4,24}$/;
 const RE_VOL = /^[A-Za-z0-9._-]{1,16}$/;

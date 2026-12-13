@@ -2,7 +2,7 @@
 export const DISCUSS_REPLY_API = '/api/discuss-reply';
 
 export type ReplyRow = { id: string; name: string; member: string; text: string; ts: number; edited_ts: number | null; staff?: boolean };
-export type RefKind = 'item' | 'span' | 'feedback' | 'entity' | 'page';
+export type RefKind = 'item' | 'span' | 'feedback' | 'entity' | 'page' | 'meta';
 
 const KEYS = 'kyg-dr-keys';
 type KeyMap = Record<string, string>;
