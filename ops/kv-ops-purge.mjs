@@ -5,6 +5,7 @@
  * 另删 `ERROR_VIEW_TOKEN` 这一行（令牌误存在业务表；代码只读环境变量，Admin 12-11 确认无人读写；不做备份，免得把令牌抄进文件）。
  * 另删 `notify:feedback`（旧反馈通知游标，11-22 后无人读写，Admin 12-12 确认不用）。
  * 另删 errsig_*（已迁 Worker log_sig，Admin 12-12 实测新口、Sheldon 12-13 点头；备份在项目私有目录）：只删签名已在 log_sig 里的。
+ * 另删已过期的 invite:*（网站改为开放注册，Sheldon 12-13 点头；备份在项目私有目录）：只删 expires 已过的。
  * 安全闸：err_ 行只有「同 id 已在 app_log 里」才删，否则跳过并计数；默认 dry-run；日志只打计数。删之前须已有私有备份。
  *
  * 用法：WEB_INBOX_TOKEN=<web 或 main 令牌> node ops/kv-ops-purge.mjs [--apply]
@@ -20,10 +21,12 @@ export async function purge({ base, token, apply = false, fetchImpl = fetch, out
     };
     const listKv = async (prefix) => {
         const keys = [];
+        const rows = [];
         for (let after = 0; ;) {
             const p = await getJson(`${base}/v1/web/inbox?${new URLSearchParams({ kind: 'kv', prefix, limit: '500', after: String(after) })}`);
             keys.push(...(p.items || []).map((i) => i.key));
-            if (!p.hasMore) return keys;
+            rows.push(...(p.items || []));
+            if (!p.hasMore) return Object.assign(keys, { rows });
             after = p.next;
         }
     };
@@ -43,8 +46,11 @@ export async function purge({ base, token, apply = false, fetchImpl = fetch, out
     const sigKeys = (await listKv('errsig_')).filter((k) => /^errsig_[A-Za-z0-9_-]{4,64}$/.test(k));
     const sigInTable = new Set(sigKeys.length ? ((await getJson(`${base}/v1/web/ops?what=sig`)).items || []).map((i) => i.sig) : []);
     const safeSig = sigKeys.filter((k) => sigInTable.has(k.slice('errsig_'.length)));
-    const todo = [...safeErr, ...rl, ...jti, ...tokenRow, ...notifyRow, ...safeSig];
-    const res = { mode: apply ? 'apply' : 'dry-run', errRows: errKeys.length, errInTable: safeErr.length, errSkipped: errKeys.length - safeErr.length, ratelimitRows: rl.length, jtiRows: jti.length, tokenRows: tokenRow.length, notifyRows: notifyRow.length, sigRows: sigKeys.length, sigInTable: safeSig.length, sigSkipped: sigKeys.length - safeSig.length, deleted: 0, failed: 0 };
+    const nowSec = Date.now() / 1000;
+    const invRows = (await listKv('invite:')).rows;
+    const expiredInv = invRows.filter((r) => { try { const v = JSON.parse(r.value.s); return Number(v.expires) > 0 && Number(v.expires) < nowSec; } catch { return false; } }).map((r) => r.key);
+    const todo = [...safeErr, ...rl, ...jti, ...tokenRow, ...notifyRow, ...safeSig, ...expiredInv];
+    const res = { mode: apply ? 'apply' : 'dry-run', errRows: errKeys.length, errInTable: safeErr.length, errSkipped: errKeys.length - safeErr.length, ratelimitRows: rl.length, jtiRows: jti.length, tokenRows: tokenRow.length, notifyRows: notifyRow.length, sigRows: sigKeys.length, sigInTable: safeSig.length, sigSkipped: sigKeys.length - safeSig.length, inviteRows: invRows.length, inviteExpired: expiredInv.length, deleted: 0, failed: 0 };
     if (apply) {
         let i = 0;
         const worker = async () => {
