@@ -1,0 +1,13 @@
+name: tmp-prod-total
+on:
+  push:
+    branches: [claude/project-thread-5fu5k5]
+    paths: [.github/workflows/tmp-prod-total.yml]
+jobs:
+  c:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          for l in 1 5; do echo "Q $l $(curl -s -m 60 -G https://www.openguji.com/api/fulltext --data-urlencode 'q=學而時習之' --data-urlencode limit=$l --data-urlencode per_book=3 | jq -c '[.total,(.groups|length)]')"; done
+          echo "J $(curl -s -m 30 -o /dev/null -w '%{http_code}' https://www.openguji.com/join)"
+          echo "F $(curl -s -m 30 -o /dev/null -w '%{http_code}' https://www.openguji.com/api/feedback)"
