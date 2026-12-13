@@ -73,8 +73,8 @@ describe('搜索页结果形态', () => {
 describe('结果页签进地址（overview#359 P2-3）', () => {
     afterEach(() => { qs = DEFAULT_QS; push.mockClear(); replace.mockClear(); });
 
-    it('?tab= 读出页签，单复数都认；没有或认不出就是「全部」', () => {
-        for (const [tab, want] of [['work', 'work'], ['works', 'work'], ['entity', 'entity'], ['book', 'book'], ['x', 'all']] as const) {
+    it('?tab= 读出页签，单复数都认；旧链接 tab=book 并入「书目」(work)；没有或认不出就是「全部」', () => {
+        for (const [tab, want] of [['work', 'work'], ['works', 'work'], ['entity', 'entity'], ['book', 'work'], ['books', 'work'], ['x', 'all']] as const) {
             qs = `q=史記&tab=${tab}`;
             render(<BookIndexPage />);
             expect(captured.props?.resultTab).toBe(want);
