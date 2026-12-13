@@ -27,14 +27,14 @@ export async function purge({ base, token, apply = false, fetchImpl = fetch, out
             after = p.next;
         }
     };
+    const errKeys = (await listKv('err_')).filter((k) => /^err_\d{13}_/.test(k));
     const inTable = new Set();
-    for (let before = ''; ;) {
+    for (let before = ''; errKeys.length;) { // kv 里已没有 err_ 行时不必翻整张 app_log
         const p = await getJson(`${base}/v1/web/ops?${new URLSearchParams({ what: 'log', limit: '500', ...(before ? { before } : {}) })}`);
         for (const i of p.items) inTable.add(i.id);
         if (!p.next) break;
         before = p.next;
     }
-    const errKeys = (await listKv('err_')).filter((k) => /^err_\d{13}_/.test(k));
     const safeErr = errKeys.filter((k) => inTable.has(k));
     const rl = await listKv('ratelimit:');
     const jti = await listKv('oauth_code_jti:');
