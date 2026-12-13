@@ -1,0 +1,55 @@
+import { FIELD_SPECS, buildValue, formatValue } from '../metaForm';
+import { META_FIELDS } from '../meta';
+
+const val = (f: string, a: string, d: Record<string, string | string[] | boolean>) => buildValue(f, a, d);
+
+describe('目录纠错表单：表单值→提交值', () => {
+    it('每个可编辑字段都有规格', () => {
+        for (const f of META_FIELDS) if (f.key !== '_record') expect(FIELD_SPECS[f.key]).toBeTruthy();
+    });
+    it('标量与单项列表', () => {
+        expect(val('title', 'set', { v: ' 史記 ' })).toEqual({ value: '史記' });
+        expect(val('title', 'set', { v: '' })).toHaveProperty('error');
+        expect(val('additional_titles', 'add', { v: '太史公書' })).toEqual({ value: '太史公書' });
+        expect(val('loss_status', 'set', { v: 'lost' })).toEqual({ value: 'lost' });
+        expect(val('title', 'report', {})).toEqual({ value: undefined });
+    });
+    it('责任者／卷册', () => {
+        expect(val('authors', 'add', { name: '司馬遷', role: '撰', dynasty: '西漢', note: '' })).toEqual({ value: { name: '司馬遷', role: '撰', dynasty: '西漢' } });
+        expect(val('authors', 'add', { name: '司馬遷' })).toHaveProperty('error');
+        expect(val('measures', 'add', { number: '130', unit: '卷' })).toEqual({ value: { number: 130, unit: '卷' } });
+        expect(val('measures', 'add', { number: '一百三十', unit: '卷' })).toHaveProperty('error');
+    });
+    it('资源与馆藏', () => {
+        expect(val('resources', 'add', { name: '維基文庫', url: 'https://zh.wikisource.org/x', types: ['text', 'image'] })).toEqual({ value: { name: '維基文庫', url: 'https://zh.wikisource.org/x', types: ['text', 'image'] } });
+        expect(val('resources', 'add', { name: 'x', types: ['text'] })).toHaveProperty('error');
+        expect(val('resources', 'add', { name: 'x', url: 'ftp://a', types: ['text'] })).toHaveProperty('error');
+        expect(val('provenance', 'add', { institution: '國立故宮博物院', call_number: '故善012603', seals: '天祿琳琅、乾隆御覽之寶' })).toEqual({ value: { institution: '國立故宮博物院', call_number: '故善012603', seals: ['天祿琳琅', '乾隆御覽之寶'] } });
+    });
+    it('刊刻年代：区间转 year_range，year 与区间不并存', () => {
+        const base = { certainty: 'inferred', source: 'edition', basis: '據版本名' };
+        expect(val('dating', 'set', { ...base, era: '清', year: '1750', year_uncertain: true })).toEqual({ value: { era: '清', year: 1750, year_uncertain: true, ...base } });
+        expect(val('dating', 'set', { ...base, from: '1736', to: '1795' })).toEqual({ value: { year_range: [1736, 1795], ...base } });
+        expect(val('dating', 'set', { ...base, from: '1736' })).toHaveProperty('error');
+        expect(val('dating', 'set', { ...base, from: '1800', to: '1700' })).toHaveProperty('error');
+        expect(val('dating', 'set', { ...base, year: '1700', from: '1700', to: '1710' })).toHaveProperty('error');
+        expect(val('dating', 'set', { ...base })).toHaveProperty('error');
+        expect(val('dating', 'set', { era: '清' })).toHaveProperty('error'); // 缺把握／依据
+    });
+    it('出版信息', () => {
+        expect(val('publication_info', 'set', { publisher: '中華書局', place: '北京' })).toEqual({ value: { publisher: '中華書局', place: '北京' } });
+        expect(val('publication_info', 'set', {})).toHaveProperty('error');
+    });
+});
+
+describe('目录纠错：值的可读显示', () => {
+    it('各字段', () => {
+        expect(formatValue('authors', { name: '司馬遷', role: '撰', dynasty: '西漢' })).toBe('司馬遷（撰，西漢）');
+        expect(formatValue('measures', { number: 130, unit: '卷' })).toBe('130卷');
+        expect(formatValue('loss_status', 'partially_extant')).toBe('部分存世');
+        expect(formatValue('dating', { era: '清', reign: '乾隆', year_range: [1736, 1795], certainty: 'inferred', source: 'edition', basis: '版本名' })).toBe('清 乾隆 1736–1795年 推定，据版本名 依据：版本名');
+        expect(formatValue('resources', { name: '維基文庫', types: ['text'], url: 'https://x.org' })).toBe('維基文庫 · 文本 · https://x.org');
+        expect(formatValue('authors', [{ name: '甲', role: '著' }, { name: '乙', role: '注' }])).toBe('甲（著）；乙（注）');
+        expect(formatValue('title', null)).toBe('');
+    });
+});
