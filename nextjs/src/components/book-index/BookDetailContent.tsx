@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import LayoutWrapper from '@/components/layout/LayoutWrapper';
 import { getTransport } from '@/lib/transport';
+import { withoutTextToc } from '@/lib/detail-transport';
 import { isLocalMode } from '@/lib/constants';
 import { COS_BASE } from '@/lib/cos-storage';
 import { CANONICAL_HOST } from '@/lib/site-hosts';
@@ -81,6 +82,8 @@ export default function BookDetailContent({ id, initialDetail }: BookDetailConte
     const t = useSiteT();
 
     const transport = useMemo(() => getTransport(source), [source]);
+    // 元数据页不显示目录（回目网格）：藏掉取目录的两个方法，详情页也不再白取 manifest＋index.json
+    const detailTransport = useMemo(() => withoutTextToc(transport), [transport]);
 
     // Draft → Production 重定向逻辑
     //   - 默认行为：若当前 id 是已升格的 draft，自动 replace 到 production id，
@@ -283,7 +286,7 @@ export default function BookDetailContent({ id, initialDetail }: BookDetailConte
             )}
             <BookDetailLayout
                 id={id}
-                transport={transport}
+                transport={detailTransport}
                 initialDetail={seedDetail}
                 activeTab={activeTab}
                 onTabChange={handleTabChange}
