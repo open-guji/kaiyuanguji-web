@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { toCall, descriptionSnippet, shapeResult, BadRequest, MARK_START, MARK_END } from '../lib/query.mjs';
+import { toCall, descriptionSnippet, shapeResult, BadRequest, MARK_START, MARK_END, extrasArgs, shapeCatalog } from '../lib/query.mjs';
 
 test('toCall：筛选映射成 search_one 参数', () => {
     const c = toCall({
@@ -96,4 +96,47 @@ test('模糊补充：参数与合并（去重、不超 limit、总数不减）',
     assert.deepEqual(m.hits.map((h) => h.id), ['a', 'b', 'c']);
     assert.equal(m.estimatedTotalHits, 3);
     assert.deepEqual(mergeFuzzy(c, { hits: [], estimatedTotalHits: 0 }, null).hits, []);
+});
+
+test('toCall：catalog 按作品查，支持作品的筛选与排序；type 只认 work／book', () => {
+    const c = toCall({ indexUid: 'catalog', q: '史記', limit: 20, offset: 0, sort: 'era_rank:asc',
+        filter: [{ field: 'classification', op: 'in', values: ['史部'] }, { field: 'has_image', op: 'eq', values: [true] }] });
+    assert.equal(c.kind, 'work');
+    assert.equal(c.catalog, true);
+    assert.equal(c.empty, false);
+    assert.deepEqual(c.args[5], ['史部']);
+    assert.equal(c.args[11], 'era:asc');
+    assert.equal(toCall({ indexUid: 'catalog', q: 'x', filter: [{ field: 'type', op: 'in', values: ['book'] }] }).empty, false);
+    assert.equal(toCall({ indexUid: 'catalog', q: 'x', filter: [{ field: 'type', op: 'in', values: ['entity'] }] }).empty, true);
+    assert.equal(toCall({ indexUid: 'works', q: 'x' }).catalog, false);
+});
+
+test('extrasArgs：取 catalog_extras 的参数（q、页、朝代、部类、存佚、文本、影印、整理本）', () => {
+    const c = toCall({ indexUid: 'catalog', q: '史記', limit: 20, filter: [{ field: 'dynasty', op: 'in', values: ['宋'] }, { field: 'has_text', op: 'eq', values: [true] }] });
+    assert.deepEqual(extrasArgs(c, 7, 3), ['史記', 7, 3, ['宋'], null, null, true, null, null]);
+});
+
+test('shapeCatalog：作品组在前、补进来的作品在后；没有作品页的独立版本 work 为 null；总数＝作品数＋补进来的', () => {
+    const c = toCall({ indexUid: 'catalog', q: '史記', limit: 20 });
+    const works = { hits: [{ id: 'w1', type: 'work', title: '史記' }], estimatedTotalHits: 5 };
+    const extras = { total: 2, items: [{ wid: 'w9', work: { id: 'w9', type: 'work', title: '漢書' } }, { wid: 'b6', work: null }] };
+    const versions = {
+        w1: { total: 4, hits: [{ id: 'b1', type: 'book', edition: '宋刻本', hit: true }] },
+        b6: { total: 1, hits: [{ id: 'b6', type: 'book', edition: '明刻本', hit: true }] },
+    };
+    const r = shapeCatalog(c, works, extras, versions, 3);
+    assert.equal(r.indexUid, 'catalog');
+    assert.equal(r.estimatedTotalHits, 7);
+    assert.deepEqual(r.groups.map((g) => g.work && g.work.id), ['w1', 'w9', null]);
+    assert.equal(r.groups[0].versions.total, 4);
+    assert.deepEqual(r.groups[1].versions, { total: 0, hits: [] });   // 作品没有版本
+    assert.equal(r.groups[2].versions.hits[0].id, 'b6');
+});
+
+test('toCall：versions 必须带 filter work_id；q 可以为空；只取该作品的版本', () => {
+    const c = toCall({ indexUid: 'versions', q: '', limit: 50, filter: [{ field: 'work_id', op: 'eq', values: ['w1'] }] });
+    assert.equal(c.versions, true);
+    assert.equal(c.workId, 'w1');
+    assert.throws(() => toCall({ indexUid: 'versions', q: '史記' }), BadRequest);
+    assert.throws(() => toCall({ indexUid: 'works', q: '史記', filter: [{ field: 'work_id', op: 'eq', values: ['w1'] }] }), BadRequest);
 });

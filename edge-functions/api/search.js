@@ -47,11 +47,15 @@ import { Converter } from 'opencc-js/t2cn';
 // 异体字 → 正字（overview#350）：与组件库、nextjs/src/lib/server/simplify.ts 同一张表，t2cn 之前先归一
 import VARIANT_CHARS from 'book-index-ui/variant-chars';
 
-const ALLOWED_INDEXES = ['works', 'books', 'collections', 'entities'];
+// catalog＝「书目」：按作品分组、各作品下折叠它的版本（search-api 先查作品，再补只有版本命中的作品，最后取每部作品的前几个版本）。
+// 结果是 groups: [{ work, versions: { total, hits } }]，不是 hits；work 为 null＝没有作品页的独立版本。只单查，不进默认的四类分组首页。
+const DEFAULT_INDEXES = ['works', 'books', 'collections', 'entities'];
+// versions＝某部作品的全部版本（展开折叠；filter 只认 work_id，q 可为空）
+const ALLOWED_INDEXES = [...DEFAULT_INDEXES, 'catalog', 'versions'];
 const MAX_LIMIT = 50;
 const MAX_OFFSET = 1000; // 与 search-api 的上限一致
 const MAX_QUERY_CHARS = 100;
-const MAX_QUERIES = ALLOWED_INDEXES.length;
+const MAX_QUERIES = DEFAULT_INDEXES.length;
 const UPSTREAM_TIMEOUT_MS = 2000;
 // 新鲜期内直接给；过了新鲜期、在 STALE 期内先给旧的再后台刷新（见文件头「缓存」）
 const CACHE_FRESH_SECONDS = 600;
@@ -68,6 +72,8 @@ const FILTER_MAX_VALUE_CHARS = 20;
 const FILTER_FIELDS = {
   works: { type: 's', dynasty: 's', classification: 's', loss_status: 's', has_image: 'b', has_text: 'b', has_site_text: 'b', has_ext_text: 'b', has_collated: 'b' },
   books: { type: 's', dynasty: 's', has_image: 'b', has_text: 'b', has_site_text: 'b', has_ext_text: 'b' },
+  versions: { work_id: 's' },
+  catalog: { type: 's', dynasty: 's', classification: 's', loss_status: 's', has_image: 'b', has_text: 'b', has_site_text: 'b', has_ext_text: 'b', has_collated: 'b' },
   collections: { type: 's' },
   // office_ids／office_place_ids：人物任官筛选（indexer #764），值是实体 id
   entities: { type: 's', dynasty: 's', office_ids: 's', office_place_ids: 's' },
@@ -80,13 +86,13 @@ const SORT_MAP = {
   'title:asc': 'title_sort:asc',
   'title:desc': 'title_sort:desc',
 };
-const SORT_INDEXES = new Set(['works', 'books', 'entities']);
+const SORT_INDEXES = new Set(['works', 'books', 'entities', 'catalog']);
 const MEMORY_CACHE_MAX = 500;
 
 // 前端 meili-storage.ts 的 hitToEntry 用到的字段；其余（*_search、completeness 等）不外传
 const ATTRIBUTES_TO_RETRIEVE = [
   'id', 'type', 'is_draft', 'title', 'primary_name', 'author', 'dynasty', 'era', 'sort_year',
-  'role', 'edition', 'subtype', 'juan_count', 'has_text', 'has_site_text', 'has_ext_text', 'has_image', 'has_collated',
+  'role', 'edition', 'holder', 'work_id', 'subtype', 'juan_count', 'has_text', 'has_site_text', 'has_ext_text', 'has_image', 'has_collated',
   'birth_year', 'death_year', 'cbdb_id',
   // 搜索页 v4 表格的「部类」列与存佚（只 works 有，重建索引后才出现）
   'classification', 'loss_status',
@@ -184,16 +190,19 @@ function parseLocale(raw) {
   return raw === 'zh-Hans' ? raw : null;
 }
 
+function localizeHit(h) {
+  if (!h) return h;
+  const out = { ...h };
+  for (const k of DISPLAY_FIELDS) if (typeof out[k] === 'string') out[k] = toSimplified(out[k]);
+  if (typeof out.holder === 'string') out.holder = toSimplified(out.holder);
+  return out;
+}
+
 function localizeResults(results, locale) {
   if (locale !== 'zh-Hans') return results;
-  return results.map((r) => ({
-    ...r,
-    hits: r.hits.map((h) => {
-      const out = { ...h };
-      for (const k of DISPLAY_FIELDS) if (typeof out[k] === 'string') out[k] = toSimplified(out[k]);
-      return out;
-    }),
-  }));
+  return results.map((r) => (r.groups
+    ? { ...r, groups: r.groups.map((g) => ({ work: localizeHit(g.work), versions: { ...g.versions, hits: g.versions.hits.map(localizeHit) } })) }
+    : { ...r, hits: r.hits.map(localizeHit) }));
 }
 
 // 与 feedback.js / track-error.js 同样：先 context.env，再全局标识符
@@ -387,7 +396,7 @@ async function parseQueries(request) {
   const index = params.get('index');
   const indexes = index ? [index]
     : params.get('indexes') ? params.get('indexes').split(',').map((s) => s.trim()).filter(Boolean)
-    : ALLOWED_INDEXES;
+    : DEFAULT_INDEXES;
   if (indexes.length > MAX_QUERIES) throw new BadRequest(`indexes 至多 ${MAX_QUERIES} 个`);
   // 单索引（翻页）默认 20 条，分组首页默认 5 条
   const defaultLimit = index ? 20 : 5;
@@ -399,17 +408,41 @@ async function parseQueries(request) {
 }
 
 /** search-api 返回 → 对外结果：只留白名单字段，_formatted 只留简介片段 */
+function shapeHit(h) {
+  const hit = {};
+  for (const k of ATTRIBUTES_TO_RETRIEVE) if (h[k] !== undefined) hit[k] = h[k];
+  const snippet = h._formatted && h._formatted.description_search;
+  if (typeof snippet === 'string' && snippet) hit._formatted = { description_search: snippet };
+  return hit;
+}
+
+/** 书目一组：作品（可能为 null）＋它的版本（总数与前几个；hit＝版本自己命中查询） */
+function shapeGroup(g) {
+  const v = (g && g.versions) || {};
+  return {
+    work: g && g.work ? shapeHit(g.work) : null,
+    versions: {
+      total: typeof v.total === 'number' ? v.total : 0,
+      hits: (Array.isArray(v.hits) ? v.hits : []).map((h) => ({ ...shapeHit(h), ...(h.hit === true ? { hit: true } : {}) })),
+    },
+  };
+}
+
 function shapeResults(upstreamJson, queries) {
   const results = Array.isArray(upstreamJson && upstreamJson.results) ? upstreamJson.results : [];
   return queries.map((sq, i) => {
     const r = results[i] || {};
-    const hits = (Array.isArray(r.hits) ? r.hits : []).map((h) => {
-      const hit = {};
-      for (const k of ATTRIBUTES_TO_RETRIEVE) if (h[k] !== undefined) hit[k] = h[k];
-      const snippet = h._formatted && h._formatted.description_search;
-      if (typeof snippet === 'string' && snippet) hit._formatted = { description_search: snippet };
-      return hit;
-    });
+    if (sq.indexUid === 'catalog') {
+      const groups = (Array.isArray(r.groups) ? r.groups : []).map(shapeGroup);
+      return {
+        indexUid: 'catalog',
+        groups,
+        estimatedTotalHits: typeof r.estimatedTotalHits === 'number' ? r.estimatedTotalHits : groups.length,
+        limit: sq.limit,
+        offset: sq.offset,
+      };
+    }
+    const hits = (Array.isArray(r.hits) ? r.hits : []).map(shapeHit);
     return {
       indexUid: sq.indexUid,
       hits,
@@ -712,7 +745,7 @@ async function withCompression(res) {
 // 每日聚合计数（metrics.js）：书目搜索「结果为空」＝每个子查询都没有命中
 const observed = (context) => observe('search', context, handleSearch, {
   cacheHeader: 'X-Search-Cache',
-  zeroOf: (b) => (b && Array.isArray(b.results) ? b.results.every((r) => !(r && Array.isArray(r.hits) && r.hits.length)) : undefined),
+  zeroOf: (b) => (b && Array.isArray(b.results) ? b.results.every((r) => !(r && ((Array.isArray(r.hits) && r.hits.length) || (Array.isArray(r.groups) && r.groups.length)))) : undefined),
 });
 
 export async function onRequestGet(context) {

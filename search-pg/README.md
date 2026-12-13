@@ -26,6 +26,14 @@ cd api && npm ci --omit=dev && node --test tests/*.test.mjs
 精确命中不足 5 条时（第一页、无排序、查询 2–12 个汉字），search-api 再调一次 `search_fuzzy`，补出「差一两个字」的相近名字（错别字、漏字也能搜到，如「論吾」→「論語」）；相似度＝共有字数／max(查询字数, 书名字数) ≥ 0.5，不含精确命中，不超 limit。单独事务、600ms 超时（`FUZZY_TIMEOUT_MS`），失败或函数没建都只当没有；`SEARCH_FUZZY=0` 可关。
 上线：`psql -d guji -v schema=search -f sql/functions.sql`（只有 CREATE OR REPLACE，不动数据；重建时自然带上），再重启 search-api。
 
+## 书目按作品折叠版本（2026-12，sheldon 定）
+结果页「书目」页签以作品为单位，每部作品下带它的前 3 个版本（其余点开）；「全部」页签同样分组。
+- 版本靠 `payload->>'work_id'` 归到作品（`indexer` 的 book 文档写 `work_id`，没有作品页的版本＝自己的 id，作为独立版本单列）；`indexes.sql` 加表达式索引 `sd_book_work`。**上线要重建索引**（全量，`--docs`），否则版本没有 work_id，各作品下都是 0 个版本。
+- 函数：`catalog_versions(ids, q, n)`（一批作品→各自版本总数与前 n 个，自己命中查询的在前，其次可阅读／有影印，最后刊刻年代早→晚）、`catalog_extras(q, limit, offset, …筛选)`（版本命中而作品自己没命中的作品，接在作品结果后面）。
+- search-api：`indexUid: "catalog"` 返回 `groups: [{ work, versions: { total, hits } }]`（`work` 为 null＝独立版本）、`estimatedTotalHits`＝作品数＋补进来的作品数；`indexUid: "versions"`＋`filter work_id` 取某部作品的全部版本（展开用）。作品页仍由 `search_one('work')` 出，排序、筛选、模糊补充沿用；补作品失败（超时 `CATALOG_EXTRAS_TIMEOUT_MS`，默认 800ms）只当没有。
+- 版本不随筛选变化：作品过了筛选，它的版本都列出来，标签（影印／文本）各自显示。
+- 本地验证：装 Postgres 16，`ingest/tests/make-fixture.mjs` 造数据后 `ingest-pg.mjs --docs` 灌入，再起 search-api 查 `catalog`。
+
 ## 已知
 - 单字热门词（如「書」）叠加 `sort=era/title` 约 0.7 秒（要对全部命中排序），在 2 秒超时内；常见组合（词＋筛选、无排序）p95 < 60ms。
 - 简介高亮由 search-api 在 JS 里生成（80 字窗口，`\u0001…\u0002` 标记），与 Meili 的 crop 行为近似、不逐字相同。
