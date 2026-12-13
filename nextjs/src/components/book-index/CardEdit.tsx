@@ -82,7 +82,7 @@ function InlineField({ record, title, refr, display, sent, onSent }: {
         return (
             <span className="group relative inline-block cursor-pointer rounded px-0.5" style={{ outline: '1px dashed var(--color-tint-2)', outlineOffset: 2 }}
                 role="button" tabIndex={0} title={`修改${fieldLabel(field)}`} data-testid={`inline-${field}`}
-                onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOpen(true); }}
+                onClickCapture={(e) => { e.preventDefault(); e.stopPropagation(); setOpen(true); }}
                 onKeyDown={(e) => { if (e.key === 'Enter') setOpen(true); }}>
                 {display}<span aria-hidden className="ml-1 text-[11px]" style={{ color: 'var(--color-ink-3)' }}>✎</span>
                 {sent && <span className="ml-1 text-[11px]" style={{ color: 'var(--color-ink-3)' }}>（已提交：{sent}，待审核）</span>}

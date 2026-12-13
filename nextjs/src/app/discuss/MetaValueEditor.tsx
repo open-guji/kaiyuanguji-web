@@ -13,10 +13,10 @@ export function MetaValueEditor({ field, draft, onChange }: { field: string; dra
     const set = (k: string, v: string | string[] | boolean) => onChange({ ...draft, [k]: v });
     const single = spec.shape !== 'struct' && spec.inputs.length === 1;
     return (
-        <div className="flex flex-wrap gap-x-4 gap-y-2" data-testid={`meta-editor-${field}`}>
-            {spec.itemHint && <div className="w-full text-[12px]" style={{ color: 'var(--color-ink-3)' }}>{spec.itemHint}</div>}
+        <span className="flex flex-wrap gap-x-4 gap-y-2" data-testid={`meta-editor-${field}`}>
+            {spec.itemHint && <span className="block w-full text-[12px]" style={{ color: 'var(--color-ink-3)' }}>{spec.itemHint}</span>}
             {spec.inputs.map((inp) => <Field key={inp.key} id={`${uid}-${inp.key}`} inp={inp} draft={draft} set={set} full={single || inp.kind === 'textarea'} />)}
-        </div>
+        </span>
     );
 }
 
@@ -37,16 +37,16 @@ function Field({ id, inp, draft, set, full }: { id: string; inp: Input; draft: D
     if (inp.kind === 'multi') {
         const cur = Array.isArray(val) ? val : [];
         return (
-            <fieldset className={`${wrap} m-0 border-0 p-0`}>
-                <legend className="p-0">{label}</legend>
-                <div className="flex flex-wrap gap-x-3 gap-y-1">
+            <span className={`${wrap} m-0 block border-0 p-0`}>
+                <span className="block p-0">{label}</span>
+                <span className="flex flex-wrap gap-x-3 gap-y-1">
                     {inp.options?.map((o) => (
                         <label key={o.value} className="inline-flex items-center gap-1 text-[13px]">
                             <input type="checkbox" checked={cur.includes(o.value)} onChange={(e) => set(inp.key, e.target.checked ? [...cur, o.value] : cur.filter((x) => x !== o.value))} />{o.label}
                         </label>
                     ))}
-                </div>
-            </fieldset>
+                </span>
+            </span>
         );
     }
     if (inp.kind === 'bool') {
