@@ -32,6 +32,12 @@ test('countIndex：书与单篇分开数，有文本／有书影，四类总数'
     });
 });
 
+test('countIndex：传了 hasText 判定就以它为准，不看条目上的 has_text 源标志', () => {
+    const r = countIndex(index, (w) => w.id === 'b');
+    assert.equal(r.resources.hasText, 1);
+    assert.equal(countIndex(index, () => false).resources.hasText, 0);
+});
+
 test('catalogStats：四部书数／总数／二级类数，未分类单列；空树给空', () => {
     const tree = [
         { id: 'j', label: '經部', count: 10, books: 4, children: [{ id: 'j1' }, { id: 'j2' }] },

@@ -13,7 +13,7 @@ import * as crypto from 'node:crypto';
 import * as OpenCC from 'opencc-js';
 import { createToSimplified } from './to-simplified-core.mjs';
 import { pinyin as toPinyin } from 'pinyin-pro';
-import { classificationL1, derivedClassification, editionCount, hasExtTextValue, hasTextValue, lossStatusValue } from './work-fields.mjs';
+import { classificationL1, derivedClassification, editionCount, lossStatusValue } from './work-fields.mjs';
 import { eraRank, sortTitle } from './sort-fields.mjs';
 import { CHAR_FILE_RE, charJsonText } from './char-text.mjs';
 import { readDetailDoc } from './derived-core.mjs';
@@ -83,7 +83,7 @@ function buildWorkDoc(entry, detail, isDraft = true, { siteText = false } = {}) 
 
     let completeness = 0;
     if (entry.has_collated) completeness += 5;
-    if (entry.has_text) completeness += 3;
+    if (siteText) completeness += 3;
     if (entry.has_image) completeness += 2;
     if (entry.subtype === 'book' || entry.subtype === 'classic') completeness += 2;
     completeness += Math.min(editionCount(detail), 10);
@@ -101,9 +101,10 @@ function buildWorkDoc(entry, detail, isDraft = true, { siteText = false } = {}) 
         classification: classificationL1(derivedClassification(detail), entry.classification),
         loss_status: lossStatusValue(detail.loss_status, entry.loss_status),
         has_collated: !!entry.has_collated,
-        has_text: hasTextValue(entry),   // 有转录全文或整理本（「有文本」筛选，overview#322）；口径＝站内或外链任一有文本
-        has_site_text: !!siteText,       // 站内可阅读：book-text 有收（与 /read 同一道闸，GUJI-359）
-        has_ext_text: hasExtTextValue(detail),   // 外链有文本（resources[].types 含 text）
+        // 「有文本」筛选只认 book-text 里收了的文本（本站自己整理的、维基文库、Kanripo 等），不再算外链资源（用户 12-13 定）；
+        // 口径与 /read 同一道闸（site-text.mjs）。has_site_text 与它同值，留着给旧链接与排序用。
+        has_text: !!siteText,
+        has_site_text: !!siteText,
         has_image: !!entry.has_image,
         juan_count: entry.juan_count || 0,
         completeness,
@@ -143,11 +144,10 @@ function buildBookDoc(entry, detail, isDraft = true, { siteText = false } = {}) 
         dynasty: entry.dynasty || '',          // 撰人朝代
         era: entry.era || '',                  // 刊刻朝代（2026-09 投影自 Book.dating，与 dynasty 不是一回事）
         sort_year: entry.sort_year ?? null,
-        has_text: hasTextValue(entry),
+        has_text: !!siteText,   // 只认 book-text 里收了的文本，口径同 work（见上）
         has_site_text: !!siteText,
-        has_ext_text: hasExtTextValue(detail),
         has_image: !!entry.has_image,
-        completeness: (entry.has_text ? 3 : 0) + (entry.has_image ? 2 : 0),
+        completeness: (siteText ? 3 : 0) + (entry.has_image ? 2 : 0),
         title_chars: Array.from(title).length,
         era_rank: eraRank(entry.era || entry.dynasty),
         title_sort: allPinyin(sortTitle(title)),

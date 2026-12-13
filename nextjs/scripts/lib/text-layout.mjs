@@ -144,6 +144,19 @@ export function newStructureReadable(itemDir) {
 }
 
 /**
+ * 条目在 book-text 里有没有公开的文本（manifest 在、没整体 internal、至少一个公开版本）。
+ * 与搜索索引的 has_site_text（indexer/lib/site-text.mjs）、阅读页同一道闸；坏 manifest 当没有。
+ * 比 buildTextInfo 的 readable 松一点：不看各版本章目录是否为空。统计「有文本」条目数用它，不读章目录。
+ */
+export function hasPublicText(itemDir) {
+    try {
+        return publicVersions(readManifest(itemDir)).length > 0;
+    } catch {
+        return false;
+    }
+}
+
+/**
  * entry JSON 里的 `text` 对象：这个条目在 book-text 里有没有站内可读文本、有几份、来自哪些来源、有没有「原件」。
  * 只记 book-text 里的文本（本站自己整理的、维基文库、Kanripo 等）；不记外部资源链接（旧的 has_text）。
  * - readable：有没有可读文本（公开、章目录非空）。打包时只给 readable 的条目写 `text`（见 bundle-data），条目上没有 `text` 就是站内没有文本。

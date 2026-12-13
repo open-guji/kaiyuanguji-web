@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * GUJI-359/492：has_site_text（book-text 有收，与 /read 同一道闸）与 has_ext_text（外链有文本）。
+ * GUJI-359/492：has_site_text（book-text 有收，与 /read 同一道闸）。
  */
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -9,22 +9,8 @@ import { tmpdir } from 'node:os';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let site: any;
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-let wf: any;
 beforeAll(async () => {
   site = await import('../../../../indexer/lib/site-text.mjs');
-  wf = await import('../../../../indexer/lib/work-fields.mjs');
-});
-
-describe('hasExtTextValue', () => {
-  test('resources 里有 types 含 text 的才算外链文本', () => {
-    expect(wf.hasExtTextValue({ resources: [{ types: ['image'] }, { types: ['image', 'text'] }] })).toBe(true);
-    expect(wf.hasExtTextValue({ resources: [{ types: ['image'] }] })).toBe(false);
-    expect(wf.hasExtTextValue({ resources: [{}, null, { types: 'text' }] })).toBe(false);
-    expect(wf.hasExtTextValue({})).toBe(false);
-    expect(wf.hasExtTextValue(null)).toBe(false);
-    expect(wf.hasExtTextValue(undefined)).toBe(false);
-  });
 });
 
 describe('hasSiteText', () => {

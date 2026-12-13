@@ -38,7 +38,7 @@ import { bundleRead } from './build-read-index.mjs';
 import { bundleMetaHome } from './build-meta-home.mjs';
 import { bundleSiteStats } from './build-site-stats.mjs';
 import { assertDerivedDir, derivedDir, derivedPath, indexDirFor, readEntryDoc, reportEntryReads, taxonomyFileFor } from './lib/derived.mjs';
-import { buildTextInfo, filterTextsShard, isExtraPath, isInternal, isSideFile, isTextKey, newStructureReadable, publicManifest, publicVersions, readManifest } from './lib/text-layout.mjs';
+import { buildTextInfo, filterTextsShard, hasPublicText, isExtraPath, isInternal, isSideFile, isTextKey, newStructureReadable, publicManifest, publicVersions, readManifest } from './lib/text-layout.mjs';
 import { collectReadTexts } from './lib/read-texts.mjs';
 import { buildReadSeed, READ_SEED_VERSION } from './lib/read-seed.mjs';
 import { applyFontResults, chapterFontContext, collectFontJobs, runFontJobs } from './lib/chapter-fonts.mjs';
@@ -163,6 +163,10 @@ function rootDirFor(_entry) {
 
 // overview#345 方案 B：全部 read-seed.json 生成无抛错后才置 true，bundleVersion 据此在 latest.json 写 readSeed:1
 let readSeedReady = false;
+// 有文本但生成不了种子的条目（目录太大等）：写进 latest.json 的 readSeedSkip，网页不再去取必然 404 的 read-seed.json
+const readSeedSkipIds = [];
+const READ_SEED_SKIP_REASONS = new Set(['index-too-large', 'bad-index', 'no-index']);
+const READ_SEED_SKIP_MAX = 3000;
 
 function bundleL1() {
     const index = loadShardedIndex();
@@ -281,6 +285,7 @@ function bundleL1() {
             seedStats.ok++;
         } else {
             seedStats.skip[seed.reason] = (seedStats.skip[seed.reason] ?? 0) + 1;
+            if (READ_SEED_SKIP_REASONS.has(seed.reason)) readSeedSkipIds.push(id);
         }
     }
     readSeedReady = true;
@@ -386,7 +391,8 @@ function bundleMeta() {
     let hasText = 0, hasImage = 0;
     const subtypeStats = {};
     for (const item of Object.values(index.works ?? {})) {
-        if (item.has_text) hasText++;
+        // 「有文本」只数 book-text 里收了的（不再数外部资源标志 has_text）
+        if (hasPublicText(join(TEXT_DIR, dirname(item.path), item.id))) hasText++;
         if (item.has_image) hasImage++;
         if (item.subtype) subtypeStats[item.subtype] = (subtypeStats[item.subtype] ?? 0) + 1;
     }
@@ -637,6 +643,8 @@ function bundleVersion() {
         bundleDate: version.bundleDate,
         // 首屏种子开关：只在 bundleL1 的 seed 循环全部跑完（无抛错）后才写，见 lib/read-seed.mjs、src/lib/server/read-seed.ts
         ...(readSeedReady ? { readSeed: READ_SEED_VERSION } : {}),
+        // 有文本但没生成种子的条目 id（有上限，超了就不写，网页退回「取不到记 1 小时」）
+        ...(readSeedReady && readSeedSkipIds.length > 0 && readSeedSkipIds.length <= READ_SEED_SKIP_MAX ? { readSeedSkip: [...readSeedSkipIds].sort() } : {}),
     };
     writeJson(LATEST_FILE, latest);
 
@@ -736,7 +744,7 @@ bundleL2();
 bundleTextsIndex(loadShardedIndex());
 bundleExtraFiles();
 // 全站统计 site-stats.json（见 build-site-stats.mjs）：要用上面的 catalog/tree.json、meta-home/sections.json、stats.json
-bundleSiteStats({ index: loadShardedIndex(), dataDir: OUT_DIR });
+bundleSiteStats({ index: loadShardedIndex(), dataDir: OUT_DIR, hasText: (w) => hasPublicText(join(TEXT_DIR, dirname(w.path), w.id)) });
 bundleVersion();
 
 // derived 命中数闸（B5-3.2）：默认严格——没设产物目录、回退源档、缺条目都失败；ALLOW_SOURCE_FALLBACK=1（本地）只警告

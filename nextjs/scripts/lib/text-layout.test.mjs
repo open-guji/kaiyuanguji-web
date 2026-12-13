@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import {
-    collatedChapterJsons, chapterMdFile, isExtraPath, chapterTxtFile, filterTextsShard, firstChapterOf, isTextKey, buildTextInfo, newStructureReadable, publicKeys, publicManifest, publicVersions, readManifest,
+    collatedChapterJsons, chapterMdFile, isExtraPath, chapterTxtFile, filterTextsShard, firstChapterOf, isTextKey, buildTextInfo, hasPublicText, newStructureReadable, publicKeys, publicManifest, publicVersions, readManifest,
 } from './text-layout.mjs';
 
 function item(files) {
@@ -156,5 +156,17 @@ test('buildTextInfo：只记 book-text 里的可读文本；来源去重、origi
         assert.deepEqual(buildTextInfo(join(r, 'b')), { readable: true, count: 1, kinds: ['transcription'], sources: ['wikisource'], original: false });
         assert.deepEqual(buildTextInfo(join(r, 'c')), { readable: false }); // 章目录为空：不可读
         assert.deepEqual(buildTextInfo(join(r, 'zzz')), { readable: false }); // 没有这个目录
+    } finally { rmSync(r, { recursive: true, force: true }); }
+});
+
+test('hasPublicText：有公开版本才算有文本；无目录、无 manifest、全内部都是 false', () => {
+    const r = item({
+        'a/manifest.json': { versions: [ver('default')] },
+        'b/manifest.json': { versions: [ver('default', { visibility: 'internal' })] },
+    });
+    try {
+        assert.equal(hasPublicText(join(r, 'a')), true);
+        assert.equal(hasPublicText(join(r, 'b')), false);
+        assert.equal(hasPublicText(join(r, 'nope')), false);
     } finally { rmSync(r, { recursive: true, force: true }); }
 });
