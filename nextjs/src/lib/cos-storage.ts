@@ -641,15 +641,12 @@ export function createCosStorage(): IndexStorage {
         /**
          * 谱系图 lineage_graph.json 只有少数作品有；book-index-ui 的详情页对每个作品都会取一次，
          * 没有谱系的书每次都是 404（12-12 数据区 404 前几名：current/items/<id>/lineage_graph.json）。
-         * 先看详情（与详情页共用同一份缓存，不多发请求）：打包写了 has_lineage_graph（布尔）就照它；
-         * 旧数据包没有这个字段时，退到「详情里没有 version_graph 就不取」；详情取不到时照旧取。
+         * 先看详情（与详情页共用同一份缓存，不多发请求）：打包给有谱系图文件的作品写了 has_lineage_graph:true，取；
+         * 没写但详情带 version_graph（旧数据包或文件缺失时的兜底）也取；两者都没有就不取；详情取不到时照旧取。
          */
         async getLineageGraph(id: string) {
             const detail = await getItemFromCos(id).catch(() => null);
-            if (detail) {
-                const flag = detail.has_lineage_graph;
-                if (typeof flag === 'boolean' ? !flag : !detail.version_graph) return null;
-            }
+            if (detail && detail.has_lineage_graph !== true && !detail.version_graph) return null;
             return super.getLineageGraph(id);
         }
         // 阅读文本三个方法：inner 对所有文件只认一个全局版本号，这里改成每本书用自己的 bookVer（语义照抄 BundleStorage，404／出错返回 null）

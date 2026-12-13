@@ -216,12 +216,14 @@ function bundleL1() {
                         detail.text_count = newText.versions.length;
                         detail.text_kinds = [...new Set(newText.versions.map((v) => v.kind))].sort();
                     }
-                    // `text`：book-text 里的文本情况（有没有、几份、来源、有没有本站自己整理的原件），没有文本也明确写 readable:false。
-                    // 取代旧 has_text（外部资源标志）的用途；只给作品与版本写（丛编、人物没有文本）。
+                    // `text`：book-text 里的文本情况（有几份、来源、有没有本站自己整理的原件）。只给有可读文本的作品与版本写；
+                    // 没有这个字段就是站内没有文本（不写 readable:false，否则全部 150 多万个 entry 都要改一遍、整批重传 COS）。
+                    // 取代旧 has_text（外部资源标志）的用途；丛编、人物没有文本。
                     if (typeName === 'works' || typeName === 'books') {
-                        detail.text = buildTextInfo(join(TEXT_DIR, dirname(path), id));
-                        // 谱系图 lineage_graph.json 在文本目录里；写明有没有，网页不再对每个作品都去取一次
-                        if (typeName === 'works') detail.has_lineage_graph = existsSync(join(TEXT_DIR, dirname(path), id, 'lineage_graph.json'));
+                        const info = buildTextInfo(join(TEXT_DIR, dirname(path), id));
+                        if (info.readable) detail.text = info;
+                        // 谱系图 lineage_graph.json 在文本目录里；有才写 true，没有就不写（同上，避免全量改写）
+                        if (typeName === 'works' && existsSync(join(TEXT_DIR, dirname(path), id, 'lineage_graph.json'))) detail.has_lineage_graph = true;
                     }
                     // 文本来源汇总（自建本在前）；只有一个来源的条目不加
                     const rt = readTexts.get(id);
