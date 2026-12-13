@@ -40,14 +40,14 @@ function readJsonOrNull(p) {
 const int = (v) => (Number.isInteger(v) && v >= 0 ? v : null);
 
 /** 索引里直接数：书／单篇／subtype 直方图、有文本／有书影、四类总数 */
-export function countIndex(index) {
+export function countIndex(index, hasTextOf = (w) => !!w.has_text) {
     const bySubtype = {};
     let books = 0, hasText = 0, hasImage = 0;
     const works = Object.values(index?.works ?? {});
     for (const w of works) {
         if (isBookWork(w)) books++;
         else bySubtype[w.subtype.trim()] = (bySubtype[w.subtype.trim()] ?? 0) + 1;
-        if (w.has_text) hasText++;
+        if (hasTextOf(w)) hasText++;
         if (w.has_image) hasImage++;
     }
     return {
@@ -75,8 +75,8 @@ export function catalogStats(tree) {
  * 纯函数：把各份读好的数据拼成 SiteStats。
  * upstream：book-index 产物 stats.json（{ work, work_by_subtype: { book }, book, collection, entity }，存活记录数），有就以它为准。
  */
-export function buildSiteStats({ index, upstream, tree, loss, text }) {
-    const c = countIndex(index);
+export function buildSiteStats({ index, upstream, tree, loss, text, hasText }) {
+    const c = countIndex(index, hasText);
     const up = upstream ?? {};
     const upBooks = int(up.work_by_subtype?.book);
     const upTotal = int(up.work);
@@ -98,9 +98,10 @@ export function buildSiteStats({ index, upstream, tree, loss, text }) {
 }
 
 /** bundle-data.mjs 的入口；dataDir 下要先有 catalog/tree.json、meta-home/sections.json、stats.json（有的话） */
-export function bundleSiteStats({ index, dataDir, log = console.log }) {
+export function bundleSiteStats({ index, dataDir, hasText, log = console.log }) {
     const stats = buildSiteStats({
         index,
+        hasText,
         upstream: readJsonOrNull(join(dataDir, 'stats.json')),
         tree: readJsonOrNull(join(dataDir, 'catalog', 'tree.json')),
         loss: readJsonOrNull(join(dataDir, 'meta-home', 'sections.json'))?.stats?.loss,

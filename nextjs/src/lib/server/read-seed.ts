@@ -27,6 +27,12 @@ export function isReadSeedEnabled(latest: unknown): boolean {
     return !!latest && typeof latest === 'object' && (latest as { readSeed?: unknown }).readSeed === READ_SEED_VERSION;
 }
 
+/** latest.json 的 readSeedSkip：有文本但没生成种子的条目 id（目录太大等）；在里面就不去取 read-seed.json（必然 404） */
+export function isReadSeedSkipped(latest: unknown, id: string): boolean {
+    const skip = latest && typeof latest === 'object' ? (latest as { readSeedSkip?: unknown }).readSeedSkip : undefined;
+    return Array.isArray(skip) && skip.includes(id);
+}
+
 /** 校验并取出 seed；任何一处不合格返回 null（调用方回退原取数） */
 export function parseReadSeed(raw: unknown, id: string): ReadSeed | null {
     if (!raw || typeof raw !== 'object') return null;

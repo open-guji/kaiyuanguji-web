@@ -46,7 +46,7 @@ import { chapterFontCss, chapterFontMeta, isCssSafeUrl } from '@/lib/chapter-fon
 import { getSiteT } from '@/i18n/translate';
 import { startRenderTiming, serverTimingValue, timed, withHopTiming, type RenderTiming } from '@/lib/server/render-timing';
 import { withSpeculation, type SpeculativeGetter } from '@/lib/server/speculative-get';
-import { isReadSeedEnabled, loadReadSeed, withReadSeed } from '@/lib/server/read-seed';
+import { isReadSeedEnabled, isReadSeedSkipped, loadReadSeed, withReadSeed } from '@/lib/server/read-seed';
 
 // ISR（与条目页同一套，overview#322）：CDN 按 s-maxage 缓存 1 天（11-30 云函数额度用尽后由 1 小时放长），构建时一条都不预渲染。
 // 有了 generateStaticParams 页面就是 SSG／ISR：此后页面里一读 searchParams 就抛 DYNAMIC_SERVER_USAGE、全 500，
@@ -95,7 +95,7 @@ async function loadUncached(id: string, seg: string[] | undefined): Promise<Load
     const latest = await timed(timing, 'latest', getLatestServer()).catch(() => null);
     // overview#345 方案 B：latest.json 里 readSeed===1 时，manifest 与主版本 index 取自一个 read-seed.json（见 read-seed.ts），否则照旧。
     const baseJson = withHopTiming(timing, getCurrentJsonServer);
-    const seedP = isReadSeedEnabled(latest) ? loadReadSeed(id, baseJson) : null;
+    const seedP = isReadSeedEnabled(latest) && !isReadSeedSkipped(latest, id) ? loadReadSeed(id, baseJson) : null;
     // overview#345 PR②：投机预取——在拿到 manifest 之前先把 index 与首章正文发出去，与 manifest 并行（见 speculative-get.ts）。
     // 猜的是「没写版本 ＝ default、没写章 ＝ 001」；猜错只是预取白发，checkReader／preloadReader 仍按 manifest 校验后的版本与章去取，结果不变。
     const fetchers: Fetchers = {

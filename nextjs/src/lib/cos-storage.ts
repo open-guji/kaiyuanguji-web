@@ -942,7 +942,8 @@ export function createCosStorage(): IndexStorage {
             attached_texts: flatten(d.attached_texts),
             edition: d.edition as string,
             juan_count: d.juan_count as number,
-            has_text: d.has_text as boolean,
+            // 「有文本」只认 book-text 里的可读文本：打包写了 text 对象，或（旧数据包）text_count>0；不再认源标志 has_text（外部资源）
+            has_text: !!d.text || ((d.text_count as number | undefined) ?? 0) > 0,
             has_image: d.has_image as boolean,
             has_collated: d.has_collated as boolean,
             subtype: d.subtype as string,

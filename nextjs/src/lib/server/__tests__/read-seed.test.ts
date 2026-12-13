@@ -2,7 +2,7 @@
  * @jest-environment node
  */
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
-import { isReadSeedEnabled, parseReadSeed, loadReadSeed, withReadSeed, resetReadSeedMiss, type ReadSeed } from '../read-seed';
+import { isReadSeedEnabled, isReadSeedSkipped, parseReadSeed, loadReadSeed, withReadSeed, resetReadSeedMiss, type ReadSeed } from '../read-seed';
 
 const ID = 'd59f2abc';
 const MANIFEST = { id: ID, versions: [{ key: 'default', kind: 'transcription' }, { key: 'wikisource', kind: 'transcription' }] };
@@ -50,6 +50,14 @@ describe('read-seed（overview#345 方案 B）', () => {
         await loadReadSeed(ID, get as never);
         await loadReadSeed(ID, get as never);
         expect(get).toHaveBeenCalledTimes(1);
+    });
+
+    it('isReadSeedSkipped：latest.readSeedSkip 里有这个 id 才跳过；缺字段、非数组、别的 id 都不跳过', () => {
+        expect(isReadSeedSkipped({ readSeedSkip: [ID, 'x'] }, ID)).toBe(true);
+        expect(isReadSeedSkipped({ readSeedSkip: ['x'] }, ID)).toBe(false);
+        expect(isReadSeedSkipped({ readSeedSkip: ID }, ID)).toBe(false);
+        expect(isReadSeedSkipped({}, ID)).toBe(false);
+        expect(isReadSeedSkipped(null, ID)).toBe(false);
     });
 
     it('withReadSeed：manifest 与主版本 index 用 seed，其余地址原样转给底层', async () => {

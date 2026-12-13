@@ -33,25 +33,6 @@ export function lossStatusValue(...values) {
 }
 
 /**
- * 「有文本」（用户 10-01：页面上「全文」「整理本」统一叫「文本」，搜索筛选合成一个「有文本」，overview#322）。
- * 代理的 filter 只放行 AND，写不出 has_text OR has_collated，所以在索引侧合一：
- * has_text 写成「有转录全文或有整理本」。has_collated 字段照旧保留（排序加权、旧链接用）。
- */
-export function hasTextValue(entry) {
-    return !!(entry && (entry.has_text || entry.has_collated));
-}
-
-/**
- * 「外链有文本」（GUJI-359）：条目的 resources[] 里有 types 含 text 的资源（识典、维基文库等外站链接）。
- * 与站内是否收了正文（has_site_text）互不排斥，同一条目可两者皆有。
- */
-export function hasExtTextValue(detail) {
-    const rs = detail && detail.resources;
-    if (!Array.isArray(rs)) return false;
-    return rs.some((r) => r && typeof r === 'object' && Array.isArray(r.types) && r.types.includes('text'));
-}
-
-/**
  * swap 前的部类覆盖闸（overview#345，10-11 事故）：搜索机读原始仓，原始 Work 里没有 `classification`，
  * 部类只来自 build 产物的 `_classifications`；indexer 一旦读不到它，works 全部 classification 都是空串，
  * 但「带 classification 的过滤能跑通」那道检查（0 条也算过）发现不了——搜索页所有部类筛选恒为 0 条。
