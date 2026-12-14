@@ -1,15 +1,15 @@
 /**
- * 界面文字的繁体显示：选了「繁」时，把页面里手写的简体界面文字（没走 i18n 字典的）当场转成繁体。
+ * 界面文字的繁简：站内固定文本（界面文字、标签、说明）一律按繁体写，选了「简」时用 opencc 转成简体
+ * （2026-12-14 Sheldon 定：固定文本与元数据都用繁体录入，简体随时 opencc 转；用户输入、讨论内容不转）。
  *
- * 为什么在 DOM 上做：字典（i18n/messages）只覆盖登记过的文案，讨论区、字典页等页面里还有大量手写简体；
- * 一处接入（LayoutWrapper）全站生效，页面不必各自带繁简逻辑。
+ * 为什么在 DOM 上做：i18n 字典（i18n/messages）只覆盖登记过的文案，讨论区、字典页等页面里的固定文本直接写在组件里，
+ * 一处接入（LayoutWrapper 的 convertText）就全页生效，页面不必各自带繁简逻辑。
  *
- * 只转「界面文字」，不转数据：存储文本绝不做简→繁（会把「于云余后」等本字改错，见 to-simplified-core）。
- * 数据（书名、帖子正文、字典里的字形……）所在元素加 data-no-convert（或 translate="no"）即整棵跳过；
- * 已由组件库 useConvert 处理的页面，LayoutWrapper 传 convertText={false} 整页关掉。
+ * 只转「界面文字」，不转数据：帖子、回复、字典字形、IDS 等所在元素加 data-no-convert（或 translate="no"）整棵跳过；
+ * 整段只有一个汉字的文本节点不转（字典的字头、字形按钮）。
  *
- * opencc-js 的 cn2t 只在选繁体时动态加载，简体用户一个字节也不下。
- * 回到简体时按记下的原文还原。
+ * 转换走全站唯一入口 lib/server/simplify 的 toSimplified（t2cn＋异体字归一，转换前后等长），只在选简体时动态加载。
+ * 回到繁体时按记下的原文还原。
  */
 import type { SiteLocale } from '@/lib/site-locale';
 
@@ -25,7 +25,7 @@ type Convert = (text: string) => string;
 let converter: Promise<Convert> | null = null;
 
 function loadConverter(): Promise<Convert> {
-    converter ??= import('opencc-js/cn2t').then(({ Converter }) => Converter({ from: 'cn', to: 't' }));
+    converter ??= import('@/lib/server/simplify').then((m) => m.toSimplified);
     return converter;
 }
 
@@ -40,10 +40,10 @@ function skipped(el: Element | null, root: Element): boolean {
 
 /**
  * 让 root 之下的界面文字跟随繁简偏好。返回清理函数。
- * zh-Hant：转换现有与之后新增、改动的文字；zh-Hans：还原并不再监听。
+ * zh-Hans：转换现有与之后新增、改动的文字；zh-Hant：原样（源文本就是繁体），不监听。
  */
 export function applyUiLocale(root: Element, locale: SiteLocale): () => void {
-    if (locale !== 'zh-Hant') return () => {};
+    if (locale !== 'zh-Hans') return () => {};
 
     const texts = new WeakMap<Text, { orig: string; conv: string }>();
     const attrs = new WeakMap<Element, Map<string, { orig: string; conv: string }>>();

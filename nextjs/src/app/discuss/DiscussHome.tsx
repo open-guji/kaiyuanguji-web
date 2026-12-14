@@ -1,6 +1,6 @@
 'use client';
 
-// 讨论区首页中间栏：最近的讨论话题，按时间新→旧的一条时间线（公开反馈＋各书最近有动静）。
+// 討論區首頁中間欄：最近的討論話題，按時間新→舊的一條時間線（公開反饋＋各書最近有動靜）。
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { FEEDBACK_API, normalizeResourceId } from '@/lib/feedback';
@@ -20,7 +20,7 @@ export interface TimelineEvent { key: string; at: number; kind: 'feedback' | 'bo
 
 const ts = (s?: string) => { const n = s ? Date.parse(s) : NaN; return Number.isFinite(n) ? n : 0; };
 
-/** 把公开反馈与各书最近动静合成一条时间线（新→旧）；没有时间的不进时间线 */
+/** 把公開反饋與各書最近動靜合成一條時間線（新→舊）；沒有時間的不進時間線 */
 export function buildTimeline(fbs: FbRow[], books: { book: string; open: number; done: number; last?: string }[]): TimelineEvent[] {
     const out: TimelineEvent[] = [];
     for (const f of fbs) { const at = ts(f.createdAt); if (at) out.push({ key: `f${f.id}`, at, kind: 'feedback', fb: f }); }
@@ -42,12 +42,12 @@ export default function DiscussHome() {
         fetch(`${FEEDBACK_API}?limit=30`).then((r) => r.json()).then((d) => { if (live) setFbs(d?.success ? (d.items ?? []) : null); }).catch(() => { if (live) setFbs(null); });
         return () => { live = false; };
     }, []);
-    // 反馈指向的书：不一定在「最近有动静的书」里，单独查书名（同一本只查一次）
+    // 反饋指向的書：不一定在「最近有動靜的書」裏，單獨查書名（同一本只查一次）
     useEffect(() => {
         let live = true;
         const ids = [...new Set((fbs ?? []).map((f) => normalizeResourceId(f.resourceId)).filter(Boolean))].slice(0, 40);
         for (const id of ids) {
-            Promise.resolve(getTransport(source).getEntry?.(id)).then((e) => { if (live && e?.title) setFbTitles((t) => ({ ...t, [id]: e.title })); }).catch(() => { /* 查不到就显示书号 */ });
+            Promise.resolve(getTransport(source).getEntry?.(id)).then((e) => { if (live && e?.title) setFbTitles((t) => ({ ...t, [id]: e.title })); }).catch(() => { /* 查不到就顯示書號 */ });
         }
         return () => { live = false; };
     }, [fbs, source]);
@@ -57,13 +57,13 @@ export default function DiscussHome() {
     return (
         <section data-testid="discuss-home" className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-3">
-                <h1 className="m-0 text-[24px]">最近讨论</h1>
-                <button type="button" className="ml-auto rounded border px-3 py-1.5 text-[14px]" style={line} onClick={() => open({ context: null })}>发起讨论</button>
+                <h1 className="m-0 text-[24px]">最近討論</h1>
+                <button type="button" className="ml-auto rounded border px-3 py-1.5 text-[14px]" style={line} onClick={() => open({ context: null })}>發起討論</button>
             </div>
-            <p className="mt-1 text-[13px]" style={{ color: 'var(--color-ink-3)' }}>各书里的字、元数据，和版块里的意见，按时间排。左边可按版块或书进入。</p>
-            {loading && <p>读取中…</p>}
-            {!loading && fbs === null && rows === null && <p role="alert">暂时读不到，请稍后再试。</p>}
-            {!loading && events.length === 0 && !(fbs === null && rows === null) && <p className="text-[14px]" style={{ color: 'var(--color-ink-3)' }}>暂时还没有新的讨论。</p>}
+            <p className="mt-1 text-[13px]" style={{ color: 'var(--color-ink-3)' }}>各書裏的字、元數據，和版塊裏的意見，按時間排。左邊可按版塊或書進入。</p>
+            {loading && <p>讀取中…</p>}
+            {!loading && fbs === null && rows === null && <p role="alert">暫時讀不到，請稍後再試。</p>}
+            {!loading && events.length === 0 && !(fbs === null && rows === null) && <p className="text-[14px]" style={{ color: 'var(--color-ink-3)' }}>暫時還沒有新的討論。</p>}
             <ol className="m-0 mt-3 list-none border-l p-0 pl-4" style={line} data-testid="discuss-timeline">
                 {events.map((e) => {
                     const d = day(e.at); const head = d !== lastDay; lastDay = d;
@@ -75,7 +75,7 @@ export default function DiscussHome() {
                             {e.kind === 'book' ? (
                                 <div className="text-[14px]">
                                     <Link href={`/discuss?book=${e.book}`} className="text-[15px]">{convert(titles[e.book!] || e.book!)}</Link>
-                                    <span className="ml-3 text-[13px]" style={{ color: 'var(--color-ink-3)' }}>有新进展 · 待处理 {e.open} · 已处理 {e.done}</span>
+                                    <span className="ml-3 text-[13px]" style={{ color: 'var(--color-ink-3)' }}>有新進展 · 待處理 {e.open} · 已處理 {e.done}</span>
                                 </div>
                             ) : (
                                 <PostCard id={e.fb!.id} refKind="feedback" body={e.fb!.content} replyHint={(e.fb!.reply ? 1 : 0) + (e.fb!.comments?.length ?? 0)}

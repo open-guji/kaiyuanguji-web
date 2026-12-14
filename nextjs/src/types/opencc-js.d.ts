@@ -2,8 +2,3 @@
 declare module 'opencc-js/t2cn' {
     export function Converter(options: { from: string; to: string }): (text: string) => string;
 }
-
-// 界面文字简→繁（lib/ui-hant，只在选了繁体时动态加载）
-declare module 'opencc-js/cn2t' {
-    export function Converter(options: { from: string; to: string }): (text: string) => string;
-}

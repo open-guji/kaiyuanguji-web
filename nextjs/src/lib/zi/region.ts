@@ -1,22 +1,22 @@
 /**
- * 字典页「地区字形」：同一码位按大陆、香港、台湾、日本、韩国的规范写法并排显示。
- * 字体是思源宋体可变字体（app/zi/region-fonts.css，字族 KygRegion），一个字体里含各地写法，靠元素的 lang 走 OpenType locl 选。
- * 思源只收约三万个汉字（基本区、扩 A 与少量扩 B–F）；不收的字不硬显示（会落到别的字体，看着像各地都一样），改标「缺字」。
+ * 字典頁「地區字形」：同一碼位按大陸、香港、臺灣、日本、韓國的規範寫法並排顯示。
+ * 字體是思源宋體可變字體（app/zi/region-fonts.css，字族 KygRegion），一個字體裏含各地寫法，靠元素的 lang 走 OpenType locl 選。
+ * 思源只收約三萬個漢字（基本區、擴 A 與少量擴 B–F）；不收的字不硬顯示（會落到別的字體，看着像各地都一樣），改標「缺字」。
  */
 import { REGION_FONT_RANGES_PACKED } from './region-coverage.generated';
 
 export const REGION_FONT_FAMILY = '"KygRegion"';
 
-/** 地区列：IRG 源前缀、显示名、lang（思源按它选字形） */
+/** 地區列：IRG 源前綴、顯示名、lang（思源按它選字形） */
 export const GLYPH_REGIONS: { irg: string; name: string; lang: string }[] = [
-    { irg: 'G', name: '大陆', lang: 'zh-CN' },
+    { irg: 'G', name: '大陸', lang: 'zh-CN' },
     { irg: 'H', name: '香港', lang: 'zh-HK' },
-    { irg: 'T', name: '台湾', lang: 'zh-TW' },
+    { irg: 'T', name: '臺灣', lang: 'zh-TW' },
     { irg: 'J', name: '日本', lang: 'ja' },
-    { irg: 'K', name: '韩国', lang: 'ko' },
+    { irg: 'K', name: '韓國', lang: 'ko' },
 ];
 
-/** 打包格式同 scripts/lib/zi-region-fonts.mjs 的 packRanges：各段「与上段末尾的间隔.段长-1」，36 进制 */
+/** 打包格式同 scripts/lib/zi-region-fonts.mjs 的 packRanges：各段「與上段末尾的間隔.段長-1」，36 進制 */
 export function unpackRanges(packed: string): [number, number][] {
     let prev = -1;
     return packed.split(',').map((s) => {
@@ -29,7 +29,7 @@ export function unpackRanges(packed: string): [number, number][] {
 
 let ranges: [number, number][] | null = null;
 
-/** 思源宋体收不收这个字（按 region-fonts.css 的 unicode-range） */
+/** 思源宋體收不收這個字（按 region-fonts.css 的 unicode-range） */
 export function regionFontCovers(ch: string): boolean {
     const cp = ch.codePointAt(0);
     if (cp === undefined) return false;

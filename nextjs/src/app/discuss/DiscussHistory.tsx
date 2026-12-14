@@ -1,6 +1,6 @@
 'use client';
 
-// 讨论历史：登录会员自己提交过的判字、改字、条目讨论、反馈，按时间新→旧。数据来自 /api/my-history（服务端按登录身份取，别人看不到）。
+// 討論歷史：登錄會員自己提交過的判字、改字、條目討論、反饋，按時間新→舊。數據來自 /api/my-history（服務端按登錄身份取，別人看不到）。
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useConvert } from 'book-index-ui';
@@ -17,7 +17,7 @@ const chip = (on: boolean): React.CSSProperties => ({
 });
 const stamp = (ts: number) => (ts ? new Date(ts).toISOString().slice(0, 16).replace('T', ' ') : '');
 
-/** 当前这批里出现的书名（取不到就显示书号） */
+/** 當前這批裏出現的書名（取不到就顯示書號） */
 function useTitles(books: string[]) {
     const { source } = useSource();
     const [titles, setTitles] = useState<Record<string, string>>({});
@@ -26,7 +26,7 @@ function useTitles(books: string[]) {
         let live = true;
         for (const b of books) {
             if (titles[b] !== undefined) continue;
-            Promise.resolve(getTransport(source).getEntry?.(b)).then((e) => { if (live && e?.title) setTitles((t) => ({ ...t, [b]: e.title })); }).catch(() => { /* 无书名就显示书号 */ });
+            Promise.resolve(getTransport(source).getEntry?.(b)).then((e) => { if (live && e?.title) setTitles((t) => ({ ...t, [b]: e.title })); }).catch(() => { /* 無書名就顯示書號 */ });
         }
         return () => { live = false; };
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -61,20 +61,20 @@ export default function DiscussHistory() {
     let lastDay = '';
     return (
         <main className="min-w-0 flex-1" data-testid="discuss-history">
-            <h1 className="m-0 text-[24px]">讨论历史</h1>
-            <p className="mt-1 text-[13px]" style={{ color: 'var(--color-ink-3)' }}>你登录后提交过的判字、改字、条目讨论和反馈，按时间排，只有你自己看得到。登录前以匿名身份提交的不在这里。</p>
-            {state.status === 'loading' && <p>读取中…</p>}
-            {state.status === 'anon' && <p data-testid="history-login">登录后才能看到自己的讨论历史。<Link href="/register" className="underline">去登录</Link></p>}
+            <h1 className="m-0 text-[24px]">討論歷史</h1>
+            <p className="mt-1 text-[13px]" style={{ color: 'var(--color-ink-3)' }}>你登錄後提交過的判字、改字、條目討論和反饋，按時間排，只有你自己看得到。登錄前以匿名身份提交的不在這裏。</p>
+            {state.status === 'loading' && <p>讀取中…</p>}
+            {state.status === 'anon' && <p data-testid="history-login">登錄後才能看到自己的討論歷史。<Link href="/register" className="underline">去登錄</Link></p>}
             {state.status === 'member' && (
                 <>
-                    <div className="mt-3 flex flex-wrap gap-2" role="tablist" aria-label="历史类别">
+                    <div className="mt-3 flex flex-wrap gap-2" role="tablist" aria-label="歷史類別">
                         {HISTORY_FILTERS.map((f) => (
                             <button key={f.id} type="button" role="tab" aria-selected={filter === f.id} style={chip(filter === f.id)} onClick={() => setFilter(f.id)}>{f.label} {counts[f.id]}</button>
                         ))}
                     </div>
-                    {status === 'loading' && <p>读取中…</p>}
-                    {status === 'error' && <p role="alert">暂时读不到，请稍后再试。</p>}
-                    {status === 'ok' && shown.length === 0 && <p className="text-[14px]" style={{ color: 'var(--color-ink-3)' }}>{items.length === 0 ? '还没有提交记录。在书里判字、改字或在讨论区发言后，会出现在这里。' : '这一类还没有记录。'}</p>}
+                    {status === 'loading' && <p>讀取中…</p>}
+                    {status === 'error' && <p role="alert">暫時讀不到，請稍後再試。</p>}
+                    {status === 'ok' && shown.length === 0 && <p className="text-[14px]" style={{ color: 'var(--color-ink-3)' }}>{items.length === 0 ? '還沒有提交記錄。在書裏判字、改字或在討論區發言後，會出現在這裏。' : '這一類還沒有記錄。'}</p>}
                     {status === 'ok' && <ol className="m-0 mt-3 list-none p-0" data-testid="history-list">
                         {shown.map((it, i) => {
                             const d = describe(it);
@@ -84,19 +84,19 @@ export default function DiscussHistory() {
                                     {head && <div className="mb-1 mt-3 text-[12px]" style={{ color: 'var(--color-ink-3)' }}>{day}</div>}
                                     <div className="rounded border p-3 text-[14px]" style={{ ...line, backgroundColor: 'var(--color-raise)' }}>
                                         <div className="text-[12px]" style={{ color: 'var(--color-ink-3)' }}>
-                                            {d.tag}{it.book && <> · <Link href={hrefOfHistory(it)} className="underline">{convert(titles[it.book] || it.book)}{it.vol ? ` · 第 ${it.vol.replace(/^vol/i, '').replace(/^0+(?=.)/, '')} 册` : ''}</Link></>}
+                                            {d.tag}{it.book && <> · <Link href={hrefOfHistory(it)} className="underline">{convert(titles[it.book] || it.book)}{it.vol ? ` · 第 ${it.vol.replace(/^vol/i, '').replace(/^0+(?=.)/, '')} 冊` : ''}</Link></>}
                                             {it.ts ? ` · ${stamp(it.ts).slice(11)}` : ''}
                                         </div>
                                         <div className="mt-1">{it.t === 'feedback' ? <Link href={hrefOfHistory(it)} className="underline">{d.head}</Link> : d.head}</div>
                                         {d.body && <p className="og-fb-body my-1 text-[13px]" data-no-convert style={{ color: 'var(--color-ink-2)' }}>{d.body.length > 200 ? `${d.body.slice(0, 200)}…` : d.body}</p>}
-                                        {it.t === 'feedback' && it.reply && <p className="my-1 text-[13px]" style={{ color: 'var(--color-ink-2)' }}>站方回复：{it.reply}</p>}
+                                        {it.t === 'feedback' && it.reply && <p className="my-1 text-[13px]" style={{ color: 'var(--color-ink-2)' }}>站方回覆：{it.reply}</p>}
                                     </div>
                                 </li>
                             );
                         })}
                     </ol>}
                     {status === 'ok' && items.length < total && (
-                        <button type="button" disabled={more} className="mt-2 rounded border px-3 py-1.5 text-[14px]" style={line} onClick={() => load(items.length)}>{more ? '读取中…' : '再看更早的'}</button>
+                        <button type="button" disabled={more} className="mt-2 rounded border px-3 py-1.5 text-[14px]" style={line} onClick={() => load(items.length)}>{more ? '讀取中…' : '再看更早的'}</button>
                     )}
                 </>
             )}

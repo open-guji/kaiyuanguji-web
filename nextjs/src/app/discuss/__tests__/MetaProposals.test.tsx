@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MetaProposals } from '../MetaProposals';
 
-const BOOK = '1a2b3c4d5e6f7'; // 只要是合法 id 形状；类型位由 metaRecordType 解码
+const BOOK = '1a2b3c4d5e6f7'; // 只要是合法 id 形狀；類型位由 metaRecordType 解碼
 
 jest.mock('@/lib/meta', () => {
     const actual = jest.requireActual('@/lib/meta');
@@ -15,23 +15,23 @@ jest.mock('@/lib/meta', () => {
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const meta = require('@/lib/meta') as { proposeMeta: jest.Mock };
 
-describe('目录纠错表单', () => {
+describe('目錄糾錯表單', () => {
     beforeEach(() => meta.proposeMeta.mockClear());
 
-    it('责任者：按各输入项填写，提交的是结构化对象', async () => {
+    it('責任者：按各輸入項填寫，提交的是結構化對象', async () => {
         render(<MetaProposals record={BOOK} title="史記" />);
         fireEvent.click(await screen.findByTestId('meta-add'));
         fireEvent.change(screen.getByLabelText('字段'), { target: { value: 'authors' } });
-        fireEvent.change(screen.getByLabelText('动作'), { target: { value: 'add' } });
+        fireEvent.change(screen.getByLabelText('動作'), { target: { value: 'add' } });
         fireEvent.change(screen.getByLabelText('姓名'), { target: { value: '司馬遷' } });
-        fireEvent.change(screen.getByLabelText('责任方式'), { target: { value: '撰' } });
+        fireEvent.change(screen.getByLabelText('責任方式'), { target: { value: '撰' } });
         fireEvent.change(screen.getByLabelText('朝代'), { target: { value: '西漢' } });
         fireEvent.click(screen.getByText('提交'));
         await waitFor(() => expect(meta.proposeMeta).toHaveBeenCalled());
         expect(meta.proposeMeta.mock.calls[0][0]).toMatchObject({ field: 'authors', action: 'add', value: { name: '司馬遷', role: '撰', dynasty: '西漢' } });
     });
 
-    it('格式不对不提交：年代缺依据', async () => {
+    it('格式不對不提交：年代缺依據', async () => {
         render(<MetaProposals record={BOOK} title="史記" />);
         fireEvent.click(await screen.findByTestId('meta-add'));
         fireEvent.change(screen.getByLabelText('字段'), { target: { value: 'dating' } });

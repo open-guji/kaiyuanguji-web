@@ -1,5 +1,5 @@
 /**
- * 讨论历史：登录会员看到自己的判字、改字、讨论、反馈；未登录提示登录；分类筛选。
+ * 討論歷史：登錄會員看到自己的判字、改字、討論、反饋；未登錄提示登錄；分類篩選。
  */
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -18,7 +18,7 @@ jest.mock('@/lib/use-member', () => ({ useMember: () => ({ state: member.status 
 const HIST = {
     success: true, total: 4, offset: 0,
     items: [
-        { t: 'feedback', ts: 1796800000000, book: '', id: 'fb_1', type: 'suggestion', status: 'pending', content: '建议增加历史', reply: '收到' },
+        { t: 'feedback', ts: 1796800000000, book: '', id: 'fb_1', type: 'suggestion', status: 'pending', content: '建議增加歷史', reply: '收到' },
         { t: 'reply', ts: 1796700000000, book: '96mid1ogzk', vol: '002', target: 'item~pi_0123456789ab', text: '我看是己' },
         { t: 'fix', ts: 1796600000000, book: '96mid1ogzk', vol: '002', kind: 'char', old: '己', new: '已', note: '' },
         { t: 'vote', ts: 1796500000000, book: '96mid1ogzk', vol: '002', choice: 'char', char: '於', item: 'pi_0123456789ab' },
@@ -36,33 +36,33 @@ beforeEach(() => {
     });
 });
 
-describe('讨论历史', () => {
-    it('登录会员：列出自己的反馈、讨论、改字、判字，新→旧，链接指回那本书', async () => {
+describe('討論歷史', () => {
+    it('登錄會員：列出自己的反饋、討論、改字、判字，新→舊，鏈接指回那本書', async () => {
         render(<DiscussContent />);
         const list = await screen.findByTestId('history-list');
         expect(list.children).toHaveLength(4);
-        expect(screen.getByText('判字：选了「於」')).toBeInTheDocument();
+        expect(screen.getByText('判字：選了「於」')).toBeInTheDocument();
         expect(screen.getByText('改字：「己」→「已」')).toBeInTheDocument();
         expect(screen.getByText('我看是己')).toBeInTheDocument();
-        expect(screen.getByText('站方回复：收到')).toBeInTheDocument();
+        expect(screen.getByText('站方回覆：收到')).toBeInTheDocument();
         await waitFor(() => expect(screen.getAllByText(/欽定四庫全書總目/)[0].closest('a')).toHaveAttribute('href', '/discuss?book=96mid1ogzk&vol=002'));
         expect(urls.some((u) => u.startsWith('/api/my-history?limit=50'))).toBe(true);
     });
-    it('按类筛选', async () => {
+    it('按類篩選', async () => {
         render(<DiscussContent />);
         await screen.findByTestId('history-list');
         fireEvent.click(screen.getByRole('tab', { name: /^判字/ }));
         expect(screen.getByTestId('history-list').children).toHaveLength(1);
     });
-    it('未登录：提示登录，不请求历史', async () => {
+    it('未登錄：提示登錄，不請求歷史', async () => {
         member = { status: 'anon' };
         render(<DiscussContent />);
         expect(await screen.findByTestId('history-login')).toBeInTheDocument();
         expect(urls.some((u) => u.startsWith('/api/my-history'))).toBe(false);
     });
-    it('读不到：提示稍后再试', async () => {
+    it('讀不到：提示稍後再試', async () => {
         (global.fetch as jest.Mock).mockImplementation(async (u: string) => (String(u).startsWith('/api/my-history') ? { ok: false, status: 503, json: async () => null } : { ok: true, status: 200, json: async () => ({ success: true, items: [], books: [] }) }));
         render(<DiscussContent />);
-        expect(await screen.findByRole('alert')).toHaveTextContent('暂时读不到');
+        expect(await screen.findByRole('alert')).toHaveTextContent('暫時讀不到');
     });
 });

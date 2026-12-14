@@ -1,7 +1,7 @@
 'use client';
 
-// 讨论帖卡片（社交帖子样式）：头部（版块／书、日期、状态）、正文、底栏（回复数、展开）。
-// 收起时正文只显示几行；展开后显示全文与回复串（按时间排）。最近讨论里默认收起，版块里默认展开。
+// 討論帖卡片（社交帖子樣式）：頭部（版塊／書、日期、狀態）、正文、底欄（回覆數、展開）。
+// 收起時正文只顯示幾行；展開後顯示全文與回覆串（按時間排）。最近討論裏默認收起，版塊裏默認展開。
 import React, { useState } from 'react';
 import ReplyThread from './ReplyThread';
 import type { RefKind } from '@/lib/discussReply';
@@ -24,9 +24,9 @@ export default function PostCard({ id, refKind = 'feedback', head, body, replyHi
             </p>
             <footer className="flex flex-wrap items-center gap-3 text-[13px]" style={{ color: 'var(--color-ink-3)' }}>
                 <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="underline" data-testid="post-toggle">
-                    {open ? '收起' : `展开${n ? ` · ${n} 条回复` : long ? '' : ' · 回复'}`}
+                    {open ? '收起' : `展開${n ? ` · ${n} 條回覆` : long ? '' : ' · 回覆'}`}
                 </button>
-                {open && n > 0 && <span>{n} 条回复</span>}
+                {open && n > 0 && <span>{n} 條回覆</span>}
             </footer>
             {open && <>{children}<ReplyThread refKind={refKind} refId={id} book={book} onCount={setCount} /></>}
         </article>

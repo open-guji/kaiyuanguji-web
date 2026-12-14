@@ -1,7 +1,7 @@
 'use client';
 
-// 一个帖子下的回复串：按时间从旧到新排，站方回复带「站方」标记；自己发的回复可改可删；底部写回复。
-// 数据在 Worker 的 discuss_reply 表（经 /api/discuss-reply），挂在 (refKind, refId) 上。
+// 一個帖子下的回覆串：按時間從舊到新排，站方回覆帶「站方」標記；自己發的回覆可改可刪；底部寫回復。
+// 數據在 Worker 的 discuss_reply 表（經 /api/discuss-reply），掛在 (refKind, refId) 上。
 import React, { useEffect, useState } from 'react';
 import { addReply, deleteReply, editReply, keyOf, listReplies, type RefKind, type ReplyRow } from '@/lib/discussReply';
 import { useMember } from '@/lib/use-member';
@@ -11,7 +11,7 @@ const line = { borderColor: 'var(--color-tint-2)' };
 const NAME_KEY = 'kyg-th-name';
 const readName = () => { try { return localStorage.getItem(NAME_KEY) ?? ''; } catch { return ''; } };
 
-/** 回复时间：今年内写「月-日 时:分」，跨年带年份 */
+/** 回覆時間：今年內寫「月-日 時:分」，跨年帶年份 */
 export function formatReplyTime(ms: number, now = new Date()): string {
     const d = new Date(ms);
     if (Number.isNaN(d.getTime())) return '';
@@ -44,7 +44,7 @@ export default function ReplyThread({ refKind, refId, book = '', volume = '', on
         setBusy(true); setErr('');
         const r = await addReply({ kind: refKind, id: refId, book, volume, name: who, text: text.trim() });
         setBusy(false);
-        if (r.error || !r.reply) { setErr(r.error ?? '提交失败'); return; }
+        if (r.error || !r.reply) { setErr(r.error ?? '提交失敗'); return; }
         if (!memberName) { try { localStorage.setItem(NAME_KEY, who); } catch { /* 存不了就算了 */ } }
         setRows((m) => [...(m ?? []), r.reply!]);
         setText('');
@@ -68,9 +68,9 @@ export default function ReplyThread({ refKind, refId, book = '', volume = '', on
     };
     return (
         <div className="mt-3 border-t pt-3 text-[14px]" style={line} data-testid="reply-thread">
-            {rows === null && <p className="m-0" style={{ color: 'var(--color-ink-3)' }}>读取中…</p>}
-            {failed && <p className="m-0" role="alert" style={{ color: 'var(--color-cinnabar, #b33)' }}>回复暂时读不到，请稍后再试。</p>}
-            {rows && rows.length === 0 && !failed && <p className="m-0 text-[13px]" style={{ color: 'var(--color-ink-3)' }}>还没有回复，来写第一条。</p>}
+            {rows === null && <p className="m-0" style={{ color: 'var(--color-ink-3)' }}>讀取中…</p>}
+            {failed && <p className="m-0" role="alert" style={{ color: 'var(--color-cinnabar, #b33)' }}>回覆暫時讀不到，請稍後再試。</p>}
+            {rows && rows.length === 0 && !failed && <p className="m-0 text-[13px]" style={{ color: 'var(--color-ink-3)' }}>還沒有回覆，來寫第一條。</p>}
             <ol className="m-0 list-none p-0">
                 {(rows ?? []).map((r) => (
                     <li key={r.id} className="py-2" data-testid="reply-item" style={r.staff ? { borderLeft: '3px solid var(--color-zhu, #8b2e2e)', paddingLeft: 10 } : undefined}>
@@ -82,13 +82,13 @@ export default function ReplyThread({ refKind, refId, book = '', volume = '', on
                             {keyOf(r.id) && editing?.id !== r.id && (
                                 <span className="ml-auto">
                                     <button type="button" className="underline" onClick={() => setEditing({ id: r.id, text: r.text })}>改</button>
-                                    <button type="button" className="ml-2 underline" disabled={busy} onClick={() => remove(r.id)}>删</button>
+                                    <button type="button" className="ml-2 underline" disabled={busy} onClick={() => remove(r.id)}>刪</button>
                                 </span>
                             )}
                         </div>
                         {editing?.id === r.id ? (
                             <div className="mt-1 flex flex-wrap items-center gap-2">
-                                <input value={editing.text} maxLength={REPLY_MAX} onChange={(e) => setEditing({ id: r.id, text: e.target.value })} aria-label="修改回复" className="min-w-[200px] flex-1 rounded border px-2 py-1" style={line} />
+                                <input value={editing.text} maxLength={REPLY_MAX} onChange={(e) => setEditing({ id: r.id, text: e.target.value })} aria-label="修改回覆" className="min-w-[200px] flex-1 rounded border px-2 py-1" style={line} />
                                 <button type="button" disabled={busy} onClick={saveEdit} className="rounded border px-2 py-1" style={line}>保存</button>
                                 <button type="button" onClick={() => setEditing(null)} className="rounded border px-2 py-1" style={line}>取消</button>
                             </div>
@@ -99,10 +99,10 @@ export default function ReplyThread({ refKind, refId, book = '', volume = '', on
                 ))}
             </ol>
             <div className="mt-2 flex flex-wrap items-center gap-2">
-                {!memberName && <input value={name} maxLength={NAME_MAX} onChange={(e) => setName(e.target.value)} placeholder="称呼" aria-label="称呼" className="w-[90px] rounded border px-2 py-1" style={line} />}
+                {!memberName && <input value={name} maxLength={NAME_MAX} onChange={(e) => setName(e.target.value)} placeholder="稱呼" aria-label="稱呼" className="w-[90px] rounded border px-2 py-1" style={line} />}
                 <input value={text} maxLength={REPLY_MAX} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void send(); }}
-                    placeholder="写回复（Ctrl+Enter 发送）" aria-label="回复内容" className="min-w-[200px] flex-1 rounded border px-2 py-1" style={line} />
-                <button type="button" disabled={busy || !who || !text.trim()} onClick={send} className="rounded border px-3 py-1" style={line}>发送</button>
+                    placeholder="寫回復（Ctrl+Enter 發送）" aria-label="回覆內容" className="min-w-[200px] flex-1 rounded border px-2 py-1" style={line} />
+                <button type="button" disabled={busy || !who || !text.trim()} onClick={send} className="rounded border px-3 py-1" style={line}>發送</button>
             </div>
             {err && <p className="mt-1 text-[12px]" style={{ color: 'var(--color-cinnabar, #b33)' }} role="alert">{err}</p>}
         </div>
