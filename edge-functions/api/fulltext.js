@@ -558,6 +558,8 @@ async function callUpstream(config, key, ip, timeoutMs = UPSTREAM_TIMEOUT_MS) {
 // 引擎并发只有 1～2、排队很短：503 busy（排队满）与 504 timeout（复核超预算）常是瞬时的，边缘自动重试一次。
 // 总时长不超过 TOTAL_BUDGET_MS（浏览器等 13 秒）；自己超时（abort）、网络错、令牌错不重试。
 const TOTAL_BUDGET_MS = 12500;
+// 临时关闭重试：EdgeOne 云函数配额用尽期间，不额外多调一次函数（配额恢复后改回 true）。
+const RETRY_ENABLED = false;
 const RETRY_DELAY_MS = { busy: 500, timeout: 200 };
 
 function sleep(ms) { return new Promise((resolve) => setTimeout(resolve, ms)); }
@@ -565,7 +567,7 @@ function sleep(ms) { return new Promise((resolve) => setTimeout(resolve, ms)); }
 async function callUpstreamWithRetry(config, key, ip) {
   const t0 = Date.now();
   let r = await callUpstream(config, key, ip);
-  if (!r.retryable) return r;
+  if (!r.retryable || !RETRY_ENABLED) return r;
   const delay = r.errCode === 'busy' ? RETRY_DELAY_MS.busy : RETRY_DELAY_MS.timeout;
   const left = TOTAL_BUDGET_MS - (Date.now() - t0) - delay;
   if (left < 2000) return r;
