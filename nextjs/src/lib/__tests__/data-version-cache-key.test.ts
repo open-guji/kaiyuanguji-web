@@ -143,7 +143,7 @@ describe('cos-storage 拼出的 URL', () => {
         const { mod, report } = await fresh();
         await mod.createCosStorage().getItem(WORK_ID);
         expect(calls).toContain(`${COS_BASE}/current/entry/${WORK_ID}.json?v=0123456789abcdef`);
-        expect(calls).toContain(`${COS_BASE}/current/promotions.json?v=0123456789abcdef`);
+        expect(calls).toContain(`${COS_BASE}/current/promotions/w0.json?v=0123456789abcdef`);
         expect(calls.some((u) => u.includes('?v=draftcommit1'))).toBe(false);
         expect(await mod.getCosSearchBaseUrl()).toBe(`${COS_BASE}/v/0123456789abcdef/search`);
         expect(report.setRelease).toHaveBeenCalledWith('draftcommit1');

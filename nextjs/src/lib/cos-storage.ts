@@ -358,8 +358,7 @@ async function lookupPromotionH1(id: string): Promise<{ promoted: string | null 
     }
 }
 
-// promotions.json（draft→production 重定向表）整张仍在 current/，作为兜底（见 createCosStorage 里的
-// ensurePromotions）；正常路径已改读上面的 PH 分片（lookupPromotionH1）。
+// 整张 promotions.json 不再被前端下载（72 MB）；只读上面的 PH 分片（lookupPromotionH1）与 current/promotions/ 分片。
 /** 单次尝试：拿 hash 直接拼 URL 去取，不重试、不上报，调用方决定怎么处理结果。 */
 function fetchH1EntryOnce(canonicalId: string, hash: string): Promise<Response> {
     const url = `${getH1BaseUrl()}/entry/${encodeURIComponent(canonicalId)}.${hash}.json`;
@@ -759,41 +758,6 @@ export function createCosStorage(): IndexStorage {
         return hubsPromise;
     }
 
-    // promotions.json 一次性加载、模块生命周期共享。Map 为空 → 没有任何已升级。
-    let promotionsPromise: Promise<Map<string, string>> | null = null;
-    function ensurePromotions(): Promise<Map<string, string>> {
-        if (promotionsPromise) return promotionsPromise;
-        promotionsPromise = (async () => {
-            // 取不到就退回空 Map —— 但**必须上报**。空 Map 与「一条升格都没有」
-            // 长得一模一样，而它的后果是所有 draft→production 重定向静默失效，
-            // 每个旧链接都变成「找不到」。2026-09-14 从错误日志里查到过一条实证：
-            // 1evr5e3mct1mt 明明在 promotions.json 里，却报了 entry 404，
-            // 只可能是那一次这张表没加载上。（这个文件有 18.9 MB，不是小概率事件。）
-            try {
-                const url = await withCacheBust('promotions.json');
-                const res = await fetch(url, { cache: 'force-cache' });
-                if (!res.ok) {
-                    reportError({
-                        kind: 'fetch',
-                        message: `promotions 拉取失败: HTTP ${res.status}（草稿 ID 重定向已失效）`,
-                        resource: 'promotions.json',
-                        status: res.status,
-                    });
-                    return new Map();
-                }
-                return buildPromotionMap(await res.json());
-            } catch (err) {
-                reportError({
-                    kind: 'fetch',
-                    message: `promotions 加载异常: ${String((err as Error)?.message ?? err)}（草稿 ID 重定向已失效）`,
-                    resource: 'promotions.json',
-                });
-                return new Map();
-            }
-        })();
-        return promotionsPromise;
-    }
-
     /** 专名出处反查（schema mentions/v2）：不带 item 取主文件 `mentions/<id>.json`（书／章目录＋例子）；
      *  带 item 取热门实体拆出去的该书章目录 `mentions/<id>/<item>.json`。404／网络错一律回 null（没有出处）。 */
     async function getMentionsFromCos(id: string, item?: string): Promise<Record<string, unknown> | null> {
@@ -882,7 +846,14 @@ export function createCosStorage(): IndexStorage {
             const shard = await lookupPromotionShard(id);
             if (shard) return shard.get(id) ?? id;
         }
-        return (await ensurePromotions()).get(id) ?? id;
+        // 整张 promotions.json（72 MB，2026-12-14 起不再兜底下载）不再退回：两层分片都答不了就原样用草稿 id，
+        // 并上报，别让重定向静默失效。
+        reportError({
+            kind: 'fetch',
+            message: `promotions 分片取不到（h1 与 current/ 都答不了），草稿 ID ${id} 未重定向`,
+            resource: `promotions/${id.slice(-PROMOTION_SHARD_KEY_LENGTH)}.json`,
+        });
+        return id;
     }
 
     /** 走 promotions 重定向 + 拉原始 detail；getItem 直接返回，getEntry 转 IndexEntry */
