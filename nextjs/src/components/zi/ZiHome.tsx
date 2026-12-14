@@ -4,10 +4,11 @@
  * 汉字字典首页（/zi 不带 c）：大查字框、怎么查、示例字、数据规模、关系怎么读、来源表。
  * 规模、来源表都从入口索引 index.<sha>.json 读，跟库版本走；示例字是手挑的，挑时（2026.12.3）都核过库里有对应关系。
  */
-import { useEffect, useState, type ReactNode } from 'react';
-import { getShard, getUcharList, type ZiIndex, type ZiSourceRow, type ZiUcharRow } from '@/lib/zi/data';
-import { UCHAR_STATUS } from '@/lib/zi/pua';
+import { useMemo, type ReactNode } from 'react';
+import { type ZiIndex, type ZiSourceRow } from '@/lib/zi/data';
 import { GROUPS, sourceLabel } from '@/lib/zi/relations';
+import { ZID_STATUS } from '@/lib/zi/zid';
+import { ZidTile, useZidList } from './ZidViews';
 
 /**
  * 示例字：按「查了能看到什么」分卡，每卡几组，每组讲清楚这几个字怎么对。
@@ -73,6 +74,8 @@ const QUERY_HINTS: [string, string][] = [
     ['U+570B', 'U+570B'],
     ['五笔 lgyi', 'lgyi'],
     ['仓颉 wirm', 'wirm'],
+    ['IDS ⿰木鳥', '⿰木鳥'],
+    ['未收字 Z1', 'Z1'],
 ];
 
 type SourceKind = 'dict' | 'unicode' | 'own' | 'weak';
@@ -91,15 +94,17 @@ function kindOf(label: string): SourceKind {
     return 'dict';
 }
 
-export default function ZiHome({ index, error, onSearch, onGo, searchBox, codeHits }: {
+export default function ZiHome({ index, error, onSearch, onGo, onZid, onZList, searchBox, codeHits }: {
     index: ZiIndex | null;
     error: string;
     onSearch: (q: string) => void;
     onGo: (ch: string) => void;
+    onZid: (n: number) => void;
+    onZList: (q: string) => void;
     searchBox: ReactNode;
     codeHits: ReactNode;
 }) {
-    const pua = usePuaCount(index);
+    const nZid = index?.zid ? Object.values(index.zid).reduce((a, b) => a + b, 0) : null;
 
     return (
         <div className="mx-auto w-full max-w-[1080px] px-4 pb-16 tablet:px-8">
@@ -111,7 +116,7 @@ export default function ZiHome({ index, error, onSearch, onGo, searchBox, codeHi
                 </p>
                 <div className="mx-auto mt-7 max-w-[640px]">{searchBox}</div>
                 <p className="mt-3 flex flex-wrap items-center justify-center gap-x-1 gap-y-1 text-sm text-secondary">
-                    <span>可输入一个字、码位、五笔或仓颉码，如</span>
+                    <span>可输入一个字、码位、五笔或仓颉码、IDS、未收字编号，如</span>
                     {QUERY_HINTS.map(([shown, q]) => (
                         <button key={q} type="button" onClick={() => onSearch(q)} className="rounded px-1.5 py-0.5 text-ink underline decoration-border underline-offset-4 hover:text-vermilion">
                             {shown}
@@ -125,7 +130,7 @@ export default function ZiHome({ index, error, onSearch, onGo, searchBox, codeHi
             {/* 规模 */}
             <section aria-label="数据规模" className="grid grid-cols-2 border-y border-border tablet:grid-cols-4">
                 <Stat n={index ? index.chars.toLocaleString() : '…'} label="收字" />
-                <Stat n={pua === null ? '…' : pua.toLocaleString()} label="PUA 收字（私用区自编码）" />
+                <Stat n={!index ? '…' : (nZid ?? 0).toLocaleString()} label="未收字（本项目编号）" onClick={() => onZList('')} />
                 <Stat n={index ? String(index.sources.length) : '…'} label="关系来源" />
                 <Stat n={index ? (index.release || index.version) : '…'} label="数据版本" small />
             </section>
@@ -171,7 +176,7 @@ export default function ZiHome({ index, error, onSearch, onGo, searchBox, codeHi
                 </div>
             </section>
 
-            {index?.files['u:list'] && <OwnCodes index={index} onGo={onGo} />}
+            {index?.files['z:all'] && <ZidIntro index={index} onZid={onZid} onZList={onZList} />}
 
             {/* 来源 */}
             <section className="pt-10">
@@ -190,38 +195,16 @@ export default function ZiHome({ index, error, onSearch, onGo, searchBox, codeHi
     );
 }
 
-/** 私用区码位范围（BMP 私用区、补充私用区 A、B） */
-const PUA_RANGES: [number, number][] = [[0xe000, 0xf8ff], [0xf0000, 0xffffd], [0x100000, 0x10fffd]];
-const isPua = (cp: number) => PUA_RANGES.some(([lo, hi]) => cp >= lo && cp <= hi);
-
-/** 库里私用区的字数：入口索引没有这一项，取私用区的几个分片数（2026.12.3 是两片共约 4 KB） */
-function usePuaCount(index: ZiIndex | null): number | null {
-    const [n, setN] = useState<number | null>(null);
-    useEffect(() => {
-        if (!index) return;
-        let live = true;
-        const his = Object.keys(index.files)
-            .filter((k) => k.startsWith('c:'))
-            .map((k) => parseInt(k.slice(2), 16))
-            .filter((hi) => isPua(hi << 8) || isPua((hi << 8) + 0xff));
-        Promise.all(his.map((hi) => getShard(index, hi << 8)))
-            .then((shards) => {
-                if (!live) return;
-                setN(shards.reduce((sum, sh) => sum + Object.keys(sh ?? {}).filter((c) => isPua(c.codePointAt(0)!)).length, 0));
-            })
-            .catch(() => { if (live) setN(null); });
-        return () => { live = false; };
-    }, [index]);
-    return n;
-}
-
-function Stat({ n, label, small = false }: { n: string; label: string; small?: boolean }) {
-    return (
-        <div className="px-3 py-5 text-center">
+function Stat({ n, label, small = false, onClick }: { n: string; label: string; small?: boolean; onClick?: () => void }) {
+    const body = (
+        <>
             <div className={`font-serif tabular-nums ${small ? 'text-2xl leading-9' : 'text-3xl'}`}>{n}</div>
             <div className="mt-1 text-[13px] text-secondary">{label}</div>
-        </div>
+        </>
     );
+    return onClick
+        ? <button type="button" onClick={onClick} className="px-3 py-5 text-center hover:text-vermilion">{body}</button>
+        : <div className="px-3 py-5 text-center">{body}</div>;
 }
 
 function SourceTable({ rows }: { rows: ZiSourceRow[] }) {
@@ -254,29 +237,33 @@ function SourceTable({ rows }: { rows: ZiSourceRow[] }) {
     );
 }
 
-/** 本项目私用码：Unicode 未收、本项目登记发码的字（hanzi 登记册） */
-function OwnCodes({ index, onGo }: { index: ZiIndex; onGo: (ch: string) => void }) {
-    const [rows, setRows] = useState<ZiUcharRow[] | null>(null);
-    useEffect(() => { getUcharList(index).then(setRows).catch(() => setRows([])); }, [index]);
+/** 首页的未收字一节：说明、各状态字数、几个例子、进浏览页 */
+function ZidIntro({ index, onZid, onZList }: { index: ZiIndex; onZid: (n: number) => void; onZList: (q: string) => void }) {
+    const rows = useZidList(index);
+    // 例子：Z1 和最近字有着落的前几个
+    const sample = useMemo(() => (rows?.length ? [rows[0], ...rows.filter((r) => r[2] && r[0] !== rows[0][0]).slice(0, 7)] : []), [rows]);
     return (
         <section className="pt-10">
-            <h2 className="mb-1 text-lg font-semibold">本项目私用码</h2>
-            <p className="mb-4 text-sm leading-relaxed text-secondary">
-                Unicode 没收、刻本里确实出现的字，本项目在第 16 平面私用区给它发码：正式区 U+100000 起给审定过的字，草稿区 U+10C000 起给还不确定的字。
+            <h2 className="mb-1 flex items-baseline gap-3 text-lg font-semibold">
+                未收字
+                <button type="button" onClick={() => onZList('')} className="text-sm font-normal text-vermilion underline-offset-4 hover:underline">浏览全部 →</button>
+            </h2>
+            <p className="mb-3 text-sm leading-relaxed text-secondary">
+                Unicode 还没收的字，本项目给它编号 zid（Z1、Z2…，从 1 起、只增不回收），记它的 IDS、最近字和 IRG 工作集、国标等外界编号。
+                现在大多来自项目组字表，状态是草稿；字体里还没有字形，先按 IDS 显示。可以按部件筛，如
+                {['木', '鳥', '金', '口'].map((c) => (
+                    <button key={c} type="button" onClick={() => onZList(c)} className="mx-0.5 font-serif text-ink underline decoration-border underline-offset-4 hover:text-vermilion">{c}</button>
+                ))}。
             </p>
-            {!rows ? <p className="text-sm text-secondary">读取数据…</p> : rows.length === 0 ? <p className="text-sm text-secondary">还没有发码。</p> : (
-                <div className="flex flex-wrap gap-2">
-                    {rows.map(([c, zone, st, ids, near]) => (
-                        <button key={c} type="button" onClick={() => onGo(c)} className="flex items-center gap-2 rounded-lg border border-border bg-white px-3 py-2 text-left text-sm hover:border-vermilion">
-                            <span className="font-mono text-secondary">U+{c.codePointAt(0)!.toString(16).toUpperCase()}</span>
-                            <span className="font-serif text-lg">{ids || '？'}</span>
-                            {near && <span className="text-secondary">近 <span className="font-serif text-ink">{near}</span></span>}
-                            <span className={`rounded-full px-2 text-xs leading-5 ${st === 'draft' ? 'bg-[#fdf3d8] text-[#8a5a00]' : 'bg-black/5 text-secondary'}`}>
-                                {UCHAR_STATUS[st]?.name ?? st}{zone === 'draft' && st !== 'draft' ? '（草稿区）' : ''}
-                            </span>
-                        </button>
+            {index.zid && (
+                <p className="mb-3 flex flex-wrap gap-1.5 text-[13px]">
+                    {Object.entries(index.zid).map(([st, n]) => (
+                        <span key={st} className="rounded-full border border-border bg-white px-2.5 py-0.5">{ZID_STATUS[st]?.name ?? st} {n.toLocaleString()}</span>
                     ))}
-                </div>
+                </p>
+            )}
+            {!rows ? <p className="text-sm text-secondary">读取数据…</p> : (
+                <div className="flex flex-wrap gap-2">{sample.map((r) => <ZidTile key={r[0]} row={r} onZid={onZid} />)}</div>
             )}
         </section>
     );

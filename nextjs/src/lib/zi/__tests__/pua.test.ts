@@ -1,35 +1,77 @@
 import { describe, it, expect, beforeEach } from '@jest/globals';
-import { exemplarUrl, getUcharList, lookupAlias, resetZiCache, type ZiIndex } from '../data';
-import { isForeignPua, isPrivateUse, looksLikeIds, placeholderText, ucharZone } from '../pua';
+import { getZidList, lookupAlias, resetZiCache, type ZiIndex } from '../data';
+import { basicPua, basicZid, isForeignPua, isPrivateUse, looksLikeIds } from '../pua';
+import { filterZids, findIds, findXref, findZid, parseZidQuery, toZid, zidPua, type ZidRow } from '../zid';
 
 describe('私用区码位', () => {
-    it('本标准两个区在第 16 平面；第 15 平面、基本平面私用区是外来码', () => {
-        expect(ucharZone(0x100000)).toBe('formal');
-        expect(ucharZone(0x10bfff)).toBe('formal');
-        expect(ucharZone(0x10c000)).toBe('draft');
-        expect(ucharZone(0xf102e)).toBeNull();
+    it('第 16 平面是 basic 字体（U+100000 + zid − 1）；第 15 平面、基本平面私用区是外来码', () => {
+        expect(basicZid(0x100000)).toBe(1);
+        expect(basicZid(0x101d10)).toBe(7441);
+        expect(basicPua(1)).toBe(0x100000);
+        expect(basicZid(0xf102e)).toBeNull();
         expect(isForeignPua(0xf102e)).toBe(true);
         expect(isForeignPua(0xe7b8)).toBe(true);
-        expect(isForeignPua(0x10c000)).toBe(false);
+        expect(isForeignPua(0x100000)).toBe(false);
         expect(isPrivateUse(0x6b77)).toBe(false);
     });
-    it('占位框写码位末四位；IDS 输入认得出', () => {
-        expect(placeholderText(0x10c000)).toBe('C000');
+    it('IDS 输入认得出', () => {
         expect(looksLikeIds('⿰玉旦')).toBe(true);
         expect(looksLikeIds('歷')).toBe(false);
     });
 });
 
-describe('别名表、码表、刻例图', () => {
+const ROWS: ZidRow[] = [
+    [1, '⿰玉旦', '', 'draft', '', 'none', [], 'CV3', '2026-12-06', '全唐文 007 左王右旦'],
+    [2, '⿰木鳥', '梟', 'draft', '', 'none', ['han:han-102998', 'irgws:WS2024-02701'], 'Claude', '2026-12-13', ''],
+    [3, '⿱木木鳥', '', 'withdrawn', '', 'none', ['gb:G2-8275'], 'Claude', '2026-12-13', ''],
+];
+
+describe('未收字 zid', () => {
+    it('查字框的输入', () => {
+        expect(parseZidQuery('Z12')).toEqual({ kind: 'zid', zid: 12 });
+        expect(parseZidQuery('z1')).toEqual({ kind: 'zid', zid: 1 });
+        expect(parseZidQuery('han-102998')).toEqual({ kind: 'xref', scheme: 'han', code: 'han-102998' });
+        expect(parseZidQuery('ws2024-02701')).toEqual({ kind: 'xref', scheme: 'irgws', code: 'WS2024-02701' });
+        expect(parseZidQuery('G2-8275')).toEqual({ kind: 'xref', scheme: 'gb', code: 'G2-8275' });
+        expect(parseZidQuery('U+100001')).toEqual({ kind: 'zid', zid: 2 });
+        expect(parseZidQuery('\u{100002}')).toEqual({ kind: 'zid', zid: 3 });
+        expect(parseZidQuery('⿰木鳥')).toEqual({ kind: 'ids', ids: '⿰木鳥' });
+        expect(parseZidQuery('國')).toBeNull();
+        expect(parseZidQuery('U+570B')).toBeNull();
+        expect(parseZidQuery('lgyi')).toBeNull();
+    });
+    it('按编号、外界编号、IDS 找', () => {
+        expect(findZid(ROWS, 2)?.[1]).toBe('⿰木鳥');
+        expect(findZid(ROWS, 9)).toBeUndefined();
+        expect(findXref(ROWS, 'gb', 'G2-8275')?.[0]).toBe(3);
+        expect(findIds(ROWS, '⿰玉旦').map((r) => r[0])).toEqual([1]);
+    });
+    it('浏览页筛选：部件全含、最近字、编号前缀、状态', () => {
+        expect(filterZids(ROWS, '').length).toBe(3);
+        expect(filterZids(ROWS, '木').map((r) => r[0])).toEqual([2, 3]);
+        expect(filterZids(ROWS, '木鳥').map((r) => r[0])).toEqual([2, 3]);
+        expect(filterZids(ROWS, '梟').map((r) => r[0])).toEqual([2]);
+        expect(filterZids(ROWS, '玉木')).toEqual([]);
+        expect(filterZids(ROWS, 'WS2024').map((r) => r[0])).toEqual([2]);
+        expect(filterZids(ROWS, 'Z3').map((r) => r[0])).toEqual([3]);
+        expect(filterZids(ROWS, '木', 'draft').map((r) => r[0])).toEqual([2]);
+    });
+    it('字体码位只给草稿、已审定的', () => {
+        expect(zidPua(toZid(ROWS[1]))).toBe(0x100001);
+        expect(zidPua(toZid(ROWS[2]))).toBeNull();
+        expect(toZid(ROWS[1]).xref).toEqual([{ scheme: 'han', code: 'han-102998' }, { scheme: 'irgws', code: 'WS2024-02701' }]);
+    });
+});
+
+describe('别名表、登记册整册', () => {
     beforeEach(() => resetZiCache());
     const ix = {
         format: 1, version: 'v', release: '', blocks: {}, sources: [], chars: 1,
-        files: { 'x:pua': 'x/pua.aaaaaaaaaaaa.json', 'u:list': 'u/list.bbbbbbbbbbbb.json' },
-        exemplars: { ['7'.repeat(64)]: `e/${'7'.repeat(64)}.png` },
+        files: { 'x:pua': 'x/pua.aaaaaaaaaaaa.json', 'z:all': 'z/all.bbbbbbbbbbbb.json' },
     } as ZiIndex;
     const data: Record<string, unknown> = {
         'B/x/pua.aaaaaaaaaaaa.json': { '\u{F102E}': [['local:zibiao', '⿰⿱上示欠', '款']] },
-        'B/u/list.bbbbbbbbbbbb.json': [['\u{10C000}', 'draft', 'draft', '⿰玉旦', '']],
+        'B/z/all.bbbbbbbbbbbb.json': ROWS,
     };
     const fetcher = async (url: string) => ({ ok: data[url] !== undefined, status: data[url] ? 200 : 404, json: async () => data[url] } as Response);
 
@@ -37,10 +79,8 @@ describe('别名表、码表、刻例图', () => {
         expect(await lookupAlias(ix, '\u{F102E}', 'B', fetcher)).toEqual([['local:zibiao', '⿰⿱上示欠', '款']]);
         expect(await lookupAlias(ix, '\u{F0001}', 'B', fetcher)).toEqual([]);
     });
-    it('码表与刻例图地址', async () => {
-        expect((await getUcharList(ix, 'B', fetcher))[0][3]).toBe('⿰玉旦');
-        expect(exemplarUrl(ix, '7'.repeat(64), 'B')).toBe(`B/e/${'7'.repeat(64)}.png`);
-        expect(exemplarUrl(ix, '8'.repeat(64), 'B')).toBeNull();
-        expect(exemplarUrl(ix, undefined, 'B')).toBeNull();
+    it('整册；这一版没有就给空', async () => {
+        expect((await getZidList(ix, 'B', fetcher))[0][1]).toBe('⿰玉旦');
+        expect(await getZidList({ ...ix, files: {} }, 'B', fetcher)).toEqual([]);
     });
 });
