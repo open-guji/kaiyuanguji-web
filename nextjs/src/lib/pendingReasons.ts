@@ -170,7 +170,7 @@ export const PENDING_REASONS = {
         "hint": "知道是哪个字，但不确定本书刻的是哪种写法，只在组内写法里挑",
         "ui": "pick"
     },
-    // C01 stage_missing：刻例数读不到（没接字形库／库读错／空壳），带 lib_miss 码（5a 判 diff）的有参校字的格；detail 写缺的是什么（现只有 glyph_db，后续加 group_model／group_prompt／ref_corpus／alt_cols）。原落 lib_unrecognized 细分 lib_diff（12-10 起；更早落 lib_missing，全唐文 99/100 格误标）。classify 在 lib_missing 分支里直接给，不走 priority 顺序
+    // C01 stage_missing：刻例数读不到（没接字形库／库读错／空壳），带 lib_miss 码（5a 判 diff）的有参校字的格；detail 写缺的是什么：glyph_db（刻例数读不到）、group_prompt:<组>／group_model:<组>（书层缺文意提示词／字组模型，字组本该管却没跑；需给配置目录才判）、ref_corpus（cv align_ref 写 ref_unreadable：配了整理本读不到；老产物只有「整理本读不到」备注，分不出故意不配，不判）、alt_cols（备选切分列换成备选对位后一个参校字都没有而主切法有，键对不上）。原落 lib_unrecognized 细分 lib_diff（12-10 起；更早落 lib_missing，全唐文 99/100 格误标）。classify 在 lib_missing 分支里直接给，不走 priority 顺序
     "stage_missing": {
         "code": "C01",
         "category": "stage",
@@ -275,7 +275,7 @@ export const PENDING_REASONS = {
         "category": "mismatch",
         "route": "llm",
         "label": "定字与参校本不同",
-        "hint": "文本对位没给这格标签、整理本字只来自坐标对位，机器字和它不同；实测多半是机器字错（cov 低），不是真异文",
+        "hint": "文本对位没给这格标签、整理本字只来自坐标对位，机器字和它不同；坐标对位的参校字只是位置猜测，不可当证据，按「无参校·单证据」看图（全唐文 12-11 抽 23 格参校字 0 次对；机器字对约三成，其余机器错、切分问题或文意组），不是真异文",
         "ui": "pick"
     },
     // X01 ruling_conflict：doubt=src_code_conflict（cv#938）；人裁的机器不能降，单列出卡；另收旧人裁绑丢、旧裁字与本格字对不上（锚点漂移，human_unbound，原落 L04；A23 11-07）
