@@ -870,7 +870,7 @@ function ProofingIntro({ total, done }: { total: number; done: number }) {
 
 export default function ProofingClient(props: { book: string; vol: string; info?: ProofingBookInfo | null }) {
     return (
-        <LayoutWrapper hideFooter>
+        <LayoutWrapper hideFooter convertText={false}>
             <Proofing {...props} />
         </LayoutWrapper>
     );

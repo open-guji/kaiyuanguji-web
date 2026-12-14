@@ -15,7 +15,7 @@ export default function ProofHeader({ back, info, sub, badge }: { back: string; 
             <div className="mx-auto flex max-w-[1400px] flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
                 <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                        <h1 className="m-0 text-[22px] font-semibold leading-tight sm:text-[26px]" style={{ fontFamily: 'var(--font-serif)', color: 'var(--color-ink)' }}>
+                        <h1 className="m-0 text-[22px] font-semibold leading-tight sm:text-[26px]">
                             {info?.title ?? badge}
                         </h1>
                         <span className="rounded px-2 py-0.5 text-[13px] font-medium" style={{ backgroundColor: 'var(--color-zhu)', color: '#fff' }}>{badge}</span>

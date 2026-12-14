@@ -64,8 +64,8 @@ export function ZidTile({ row, onZid }: { row: ZidRow; onZid: (n: number) => voi
             title={`${zname(zid)} ${ids}${near ? ` · 最近字 ${near}` : ''} · ${ZID_STATUS[st]?.name ?? st}`}
             className={`flex min-w-[96px] max-w-[220px] flex-col items-start gap-0.5 rounded-lg border bg-white px-2.5 py-1.5 text-left hover:border-vermilion ${ZID_STATUS[st]?.live === false ? 'border-dashed border-border opacity-60' : 'border-border'}`}
         >
-            <span className="font-mono text-[11px] text-secondary">{zname(zid)}{near && <> · 近 <span className="font-serif text-[13px] text-ink">{near}</span></>}</span>
-            <span className="break-all font-serif text-lg leading-snug">{ids || '？'}</span>
+            <span className="font-mono text-[11px] text-secondary">{zname(zid)}{near && <> · 近 <span className="text-[13px] text-ink">{near}</span></>}</span>
+            <span className="break-all text-lg leading-snug">{ids || '？'}</span>
         </button>
     );
 }
@@ -89,7 +89,7 @@ export function ZidPage({ zid, rows, index, onGo, onZid, onList }: {
     if (!z) {
         return (
             <div>
-                <h1 className="font-serif text-3xl">{zname(zid)}</h1>
+                <h1 className="text-3xl">{zname(zid)}</h1>
                 <p className="pt-4 text-secondary">
                     登记册里没有这个编号{rows.length ? `（现有 Z1–Z${rows[rows.length - 1][0]}）` : '（这一版数据还没有未收字登记册）'}。
                 </p>
@@ -115,11 +115,11 @@ export function ZidPage({ zid, rows, index, onGo, onZid, onList }: {
                 ><ZidBox zid={z.zid} size="large" /></div>
                 <div>
                     <div className="text-sm tabular-nums text-secondary">未收字编号 {zname(z.zid)}{pua ? ` · 字体码位 U+${pua.toString(16).toUpperCase()}` : ''}</div>
-                    <h1 className="mb-2.5 mt-1 break-all font-serif text-4xl">{z.ids || '？'}</h1>
+                    <h1 className="mb-2.5 mt-1 break-all text-4xl">{z.ids || '？'}</h1>
                     <div className="flex flex-wrap gap-1.5 text-[13px]">
                         <span className="rounded-full bg-vermilion/10 px-2.5 py-0.5 text-vermilion">Unicode 未收字</span>
                         <ZidStatusBadge st={z.status} />
-                        {z.near && <span className="rounded-full border border-border bg-white px-2.5 py-0.5">最近字 <span className="font-serif">{z.near}</span></span>}
+                        {z.near && <span className="rounded-full border border-border bg-white px-2.5 py-0.5">最近字 <span>{z.near}</span></span>}
                         {z.xref.length > 0 && <span className="rounded-full border border-border bg-white px-2.5 py-0.5">{z.xref.length} 个外界编号</span>}
                     </div>
                 </div>
@@ -128,7 +128,7 @@ export function ZidPage({ zid, rows, index, onGo, onZid, onList }: {
             {s && !s.live && (
                 <div className="mt-5 rounded-lg border border-vermilion/40 bg-vermilion/5 px-4 py-3 text-sm">
                     此号{s.name}：{s.desc}。
-                    {toU && <> 改用 <button type="button" onClick={() => onGo(toU)} className="font-medium text-vermilion underline underline-offset-4"><span className="font-serif">{toU}</span> {z.to}</button>。</>}
+                    {toU && <> 改用 <button type="button" onClick={() => onGo(toU)} className="font-medium text-vermilion underline underline-offset-4"><span>{toU}</span> {z.to}</button>。</>}
                     {toZ && <> 改用 <button type="button" onClick={() => onZid(parseInt(toZ[1], 10))} className="font-medium text-vermilion underline underline-offset-4">{z.to}</button>。</>}
                 </div>
             )}
@@ -138,22 +138,22 @@ export function ZidPage({ zid, rows, index, onGo, onZid, onList }: {
 
             <div className="grid grid-cols-1 gap-x-8 tablet:grid-cols-2">
                 <Section title="构形 IDS" desc="登记册里的规范化 IDS">
-                    <div className="break-all font-serif text-[26px] tracking-wide">{z.ids || '？'}</div>
+                    <div className="break-all text-[26px] tracking-wide">{z.ids || '？'}</div>
                     {parts.length > 0 && (
                         <div className="mt-2 space-y-1 text-sm text-secondary">
                             <div className="flex flex-wrap items-center gap-1">
-                                部件：{parts.map((c) => <button key={c} type="button" onClick={() => onGo(c)} title={`查「${c}」`} className="font-serif text-lg text-ink hover:text-vermilion">{c}</button>)}
+                                部件：{parts.map((c) => <button key={c} type="button" onClick={() => onGo(c)} title={`查「${c}」`} className="text-lg text-ink hover:text-vermilion">{c}</button>)}
                             </div>
                             <div className="flex flex-wrap items-center gap-x-2">
                                 含这个部件的未收字：
-                                {parts.map((c) => <button key={c} type="button" onClick={() => onList(c)} className="text-vermilion underline-offset-4 hover:underline"><span className="font-serif">{c}</span></button>)}
+                                {parts.map((c) => <button key={c} type="button" onClick={() => onList(c)} className="text-vermilion underline-offset-4 hover:underline"><span>{c}</span></button>)}
                             </div>
                         </div>
                     )}
                 </Section>
                 <Section title="最近字" desc="它是哪个字的异体就写哪个字；输出文本时可以拿它代替">
                     {z.near ? (
-                        <button type="button" onClick={() => onGo(z.near)} className="rounded-lg border border-border bg-white px-3 py-1 font-serif text-[34px] hover:border-ink">{z.near}</button>
+                        <button type="button" onClick={() => onGo(z.near)} className="rounded-lg border border-border bg-white px-3 py-1 text-[34px] hover:border-ink">{z.near}</button>
                     ) : <p className="text-sm text-secondary">登记册里还没写</p>}
                 </Section>
             </div>
@@ -228,7 +228,7 @@ export function ZidList({ q, st, rows, onZid, onFilter }: {
 
     return (
         <div>
-            <h1 className="font-serif text-3xl">未收字</h1>
+            <h1 className="text-3xl">未收字</h1>
             <p className="mt-2 max-w-[760px] text-sm leading-relaxed text-secondary">
                 Unicode 还没收、本项目登记编号（zid）的字。字体里还没有字形，按 IDS 显示。
                 筛选框可输入部件（如「木」或「木鳥」，IDS 里都含的才列）、最近字、Z 号、IRG 工作集流水号（WS2024-…）、国标区位（G2-…）或字表 id（han-…）。
@@ -310,9 +310,9 @@ export function AliasView({ ch, alias, index, onGo, onZid, SourceTag }: {
                         return (
                             <li key={`${src}${ids}${regular}`} className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-white px-3 py-2 text-sm">
                                 <SourceTag src={src} />
-                                {ids ? <span className="font-serif text-xl">{ids}</span> : <span className="text-secondary">库里没有它的字形信息</span>}
+                                {ids ? <span className="text-xl">{ids}</span> : <span className="text-secondary">库里没有它的字形信息</span>}
                                 {regular && (
-                                    <span>归 <button type="button" onClick={() => onGo(regular)} className="font-serif text-2xl hover:text-vermilion">{regular}</button></span>
+                                    <span>归 <button type="button" onClick={() => onGo(regular)} className="text-2xl hover:text-vermilion">{regular}</button></span>
                                 )}
                                 {z.map((r) => (
                                     <button key={r[0]} type="button" onClick={() => onZid(r[0])} className="rounded bg-vermilion/10 px-2 py-0.5 text-vermilion hover:bg-vermilion/20">

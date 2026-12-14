@@ -24,7 +24,7 @@ export function MetaProposals({ record, title }: { record: string; title: string
     return (
         <section className="mb-4" data-testid="meta-proposals">
             <div className="mb-2 flex flex-wrap items-center gap-3">
-                <h2 className="m-0 text-[16px]" style={{ fontFamily: 'var(--font-serif)' }}>书目信息纠错</h2>
+                <h2 className="m-0 text-[16px]">书目信息纠错</h2>
                 {canSuggest && <button type="button" className={btn} style={{ ...line, background: 'var(--color-ink)', color: 'var(--color-paper)' }} onClick={() => setAdding((v) => !v)} data-testid="meta-add">{adding ? '收起' : '提出纠错'}</button>}
                 {!canSuggest && <span className="text-[12px]" style={{ color: 'var(--color-ink-3)' }}>这类条目暂不接收纠错，请用「提一条元数据反馈」。</span>}
             </div>

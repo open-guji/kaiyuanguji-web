@@ -75,7 +75,7 @@ export default function ReplyThread({ refKind, refId, book = '', volume = '', on
                 {(rows ?? []).map((r) => (
                     <li key={r.id} className="py-2" data-testid="reply-item" style={r.staff ? { borderLeft: '3px solid var(--color-zhu, #8b2e2e)', paddingLeft: 10 } : undefined}>
                         <div className="flex flex-wrap items-baseline gap-2 text-[12px]" style={{ color: 'var(--color-ink-3)' }}>
-                            <b className="text-[13px]" style={{ color: 'var(--color-ink)' }}>{r.name || '匿名'}</b>
+                            <b className="text-[13px]" data-no-convert style={{ color: 'var(--color-ink)' }}>{r.name || '匿名'}</b>
                             {r.staff && <span className="rounded border px-1 text-[11px]" style={line}>站方</span>}
                             <time dateTime={new Date(r.ts).toISOString()}>{formatReplyTime(r.ts)}</time>
                             {r.edited_ts ? <span>已修改</span> : null}
@@ -93,7 +93,7 @@ export default function ReplyThread({ refKind, refId, book = '', volume = '', on
                                 <button type="button" onClick={() => setEditing(null)} className="rounded border px-2 py-1" style={line}>取消</button>
                             </div>
                         ) : (
-                            <p className="my-1" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{r.text}</p>
+                            <p className="my-1" data-no-convert style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{r.text}</p>
                         )}
                     </li>
                 ))}

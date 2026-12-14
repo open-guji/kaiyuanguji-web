@@ -270,7 +270,7 @@ function Body({ sections, tree, current, period }: ReadHomeProps) {
 export default function ReadHome(props: ReadHomeProps) {
     return (
         <BimLocaleProvider>
-            <LayoutWrapper>
+            <LayoutWrapper convertText={false}>
                 <Body {...props} />
             </LayoutWrapper>
         </BimLocaleProvider>

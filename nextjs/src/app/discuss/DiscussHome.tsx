@@ -57,7 +57,7 @@ export default function DiscussHome() {
     return (
         <section data-testid="discuss-home" className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-3">
-                <h1 className="m-0 text-[24px]" style={{ fontFamily: 'var(--font-serif)' }}>最近讨论</h1>
+                <h1 className="m-0 text-[24px]">最近讨论</h1>
                 <button type="button" className="ml-auto rounded border px-3 py-1.5 text-[14px]" style={line} onClick={() => open({ context: null })}>发起讨论</button>
             </div>
             <p className="mt-1 text-[13px]" style={{ color: 'var(--color-ink-3)' }}>各书里的字、元数据，和版块里的意见，按时间排。左边可按版块或书进入。</p>
