@@ -33,10 +33,7 @@ def top(zid, metric, title, hours, filters=None, limit=20):
 
 
 zid = os.environ.get('EDGEONE_DATA_ZONE_ID')
-print('===== 数据区 =====')
-for h in (24, 8):
-    for m in ('l7Flow_outFlux_url', 'l7Flow_flux_url', 'l7Flow_outFlux_cacheStatus', 'l7Flow_request_cacheStatus'):
-        top(zid, m, '出口流量/缓存状态', h)
-    for f in ('miss', 'MISS'):
-        top(zid, 'l7Flow_request_url', '未命中缓存的 URL 请求数', h, [{'Key': 'cacheType', 'Operator': 'equals', 'Value': [f]}])
-        top(zid, 'l7Flow_outFlux_url', '未命中缓存的 URL 流量', h, [{'Key': 'cacheType', 'Operator': 'equals', 'Value': [f]}])
+F = [{'Key': 'url', 'Operator': 'equals', 'Value': ['/current/promotions.json']}]
+for m in ('l7Flow_request_ua', 'l7Flow_request_sip', 'l7Flow_request_country', 'l7Flow_request_statusCode', 'l7Flow_request_referers', 'l7Flow_outFlux_ua', 'l7Flow_outFlux_sip'):
+    top(zid, m, 'promotions.json 细分', 24, F, 12)
+top(zid, 'l7Flow_request_url', '24h 总请求 promotions', 24, F, 3)
