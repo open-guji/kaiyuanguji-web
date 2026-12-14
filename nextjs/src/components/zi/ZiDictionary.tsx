@@ -21,6 +21,8 @@ import {
 import { GLYPH_REGIONS, REGION_FONT_FAMILY, regionFontCovers } from '@/lib/zi/region';
 import { basicZid, foreignSourceName, isForeignPua } from '@/lib/zi/pua';
 import { findIds, findXref, parseZidQuery, zname } from '@/lib/zi/zid';
+import { useSiteLocale } from '@/lib/site-locale';
+import { localizeText } from '@/lib/ui-locale';
 import ZiHome from './ZiHome';
 import { AliasView, ZidLinks, ZidList, ZidPage, ZnSection, useZidList, type ZRoute } from './ZidViews';
 
@@ -102,12 +104,20 @@ export default function ZiDictionary() {
         return () => { live = false; };
     }, [index, ch, zr]);
 
+    const [locale] = useSiteLocale();
     useEffect(() => {
-        if (zr?.kind === 'zid') document.title = `${zname(zr.zid)} 未收字 - 漢字字典`;
-        else if (zr) document.title = '未收字 - 漢字字典';
-        else if (ch) document.title = `${ch} U+${hex(ch)} - 漢字字典`;
-        else if (ch === '') document.title = '漢字字典';
-    }, [ch, zr]);
+        // 标签页标题：固定文本（繁体源）按偏好转，字头、编号是数据原样拼在前面
+        let prefix: string;
+        let fixed = '漢字字典';
+        if (zr?.kind === 'zid') { prefix = `${zname(zr.zid)} `; fixed = '未收字 - 漢字字典'; }
+        else if (zr) { prefix = ''; fixed = '未收字 - 漢字字典'; }
+        else if (ch) prefix = `${ch} U+${hex(ch)} - `;
+        else if (ch === '') prefix = '';
+        else return;
+        let live = true;
+        void localizeText(fixed, locale).then((t) => { if (live) document.title = prefix + t; });
+        return () => { live = false; };
+    }, [ch, zr, locale]);
 
     const go = useCallback((next: string) => {
         setCodeHits(null);

@@ -15,7 +15,7 @@ export default async function MarkdownPageContent({ filename }: MarkdownPageCont
         const toc = extractTOC(content);
 
         return (
-            <LayoutWrapper>
+            <LayoutWrapper convertText>
                 <MarkdownPage
                     content={content}
                     toc={toc}

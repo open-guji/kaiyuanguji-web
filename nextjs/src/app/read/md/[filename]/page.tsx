@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import MarkdownPageContent from '@/components/markdown/MarkdownPageContent';
 import { getMarkdownContent } from '@/lib/markdown';
+import { simplifyMetadata } from '@/lib/server/simplify';
 
 // 说明页（public/content/*.md）。阅读页搬到 /read/<id> 后这些页挪到 /read/md/<名>，旧的 /read/<名> 见 lib/markdown-pages.ts。
 interface ReadPageProps {
@@ -18,9 +19,9 @@ export async function generateMetadata({
   try {
     const { frontmatter } = await getMarkdownContent(decodedFilename);
     const title = frontmatter.title || decodedFilename;
-    const description = frontmatter.description || `阅读《${decodedFilename}》`;
+    const description = frontmatter.description || `閱讀《${decodedFilename}》`;
 
-    return {
+    return simplifyMetadata({
       title,
       description,
       alternates: {
@@ -32,15 +33,15 @@ export async function generateMetadata({
         type: 'article',
         url: `/read/md/${filename}`,
       },
-    };
+    });
   } catch {
-    return {
+    return simplifyMetadata({
       title: decodedFilename,
-      description: `阅读《${decodedFilename}》`,
+      description: `閱讀《${decodedFilename}》`,
       alternates: {
         canonical: `/read/md/${filename}`,
       },
-    };
+    });
   }
 }
 
