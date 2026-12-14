@@ -206,3 +206,28 @@ export function formatValue(field: string, v: unknown): string {
     if (Array.isArray(v)) return v.map((x) => showOne(field, x)).join('；');
     return showOne(field, v);
 }
+
+const sv = (v: unknown): string => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '');
+
+/** 记录里的现值→表单值（编辑时预填）。list 字段传单项。 */
+export function valueToDraft(field: string, value: unknown): Draft {
+    const spec = FIELD_SPECS[field];
+    if (!spec) return {};
+    if (spec.shape === 'scalar' || (spec.shape === 'list' && spec.inputs.length === 1)) {
+        if (value && typeof value === 'object') return { v: sv((value as Record<string, unknown>).book_title) };
+        return { v: sv(value) };
+    }
+    const o = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
+    const d: Draft = {};
+    for (const inp of spec.inputs) {
+        const raw = o[inp.key];
+        if (inp.kind === 'multi') d[inp.key] = Array.isArray(raw) ? (raw as string[]) : [];
+        else if (inp.kind === 'bool') d[inp.key] = raw === true;
+        else if (field === 'provenance' && inp.key === 'seals') d[inp.key] = Array.isArray(raw) ? (raw as string[]).join('、') : sv(raw);
+        else d[inp.key] = sv(raw);
+    }
+    if (field === 'dating' && Array.isArray(o.year_range)) { d.from = sv(o.year_range[0]); d.to = sv(o.year_range[1]); }
+    return d;
+}
+
+export const isEmptyDraft = (d: Draft): boolean => Object.values(d).every((v) => (Array.isArray(v) ? v.length === 0 : v === '' || v === false));
