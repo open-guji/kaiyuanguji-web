@@ -29,6 +29,11 @@ function loadConverter(): Promise<Convert> {
     return converter;
 }
 
+/** 一段繁体固定文本按偏好显示（document.title 这类不在 DOM 文本里的地方用）；简体下转，繁体原样 */
+export async function localizeText(text: string, locale: SiteLocale): Promise<string> {
+    return locale === 'zh-Hans' ? (await loadConverter())(text) : text;
+}
+
 function skipped(el: Element | null, root: Element): boolean {
     for (let cur = el; cur && cur !== root.parentElement; cur = cur.parentElement) {
         if (SKIP_TAGS.has(cur.tagName)) return true;

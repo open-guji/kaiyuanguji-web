@@ -1,17 +1,19 @@
 import MarkdownPageContent from '@/components/markdown/MarkdownPageContent';
 import { getMarkdownContent } from '@/lib/markdown';
 import { Metadata } from 'next';
+import { simplifyMetadata } from '@/lib/server/simplify';
+// 页面文字与 frontmatter 按站规写繁体，title／meta 经 simplifyMetadata 出简体
 
 export async function generateMetadata(): Promise<Metadata> {
     const filename = 'intelligence';
     try {
         const { frontmatter } = await getMarkdownContent(filename);
-        return {
-            title: frontmatter.title || '知识图谱与 AI',
-            description: frontmatter.description || '古籍知识图谱与大语言模型',
-        };
+        return simplifyMetadata({
+            title: frontmatter.title || '知識圖譜與 AI',
+            description: frontmatter.description || '古籍知識圖譜與大語言模型',
+        });
     } catch {
-        return { title: '知识图谱与 AI' };
+        return simplifyMetadata({ title: '知識圖譜與 AI' });
     }
 }
 
