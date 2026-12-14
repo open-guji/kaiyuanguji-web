@@ -6,29 +6,30 @@ import { specOf, type Draft, type Input } from '@/lib/metaForm';
 const line = { borderColor: 'var(--color-tint-2)' } as const;
 
 /** 目录纠错：按字段渲染的结构化编辑表单（责任者、年代、资源等各有各的输入项）。值的转换见 lib/metaForm.ts 的 buildValue。 */
-export function MetaValueEditor({ field, draft, onChange }: { field: string; draft: Draft; onChange: (d: Draft) => void }) {
+export function MetaValueEditor({ field, draft, onChange, compact }: { field: string; draft: Draft; onChange: (d: Draft) => void; compact?: boolean }) {
     const spec = specOf(field);
     const uid = useId();
     if (!spec) return null;
     const set = (k: string, v: string | string[] | boolean) => onChange({ ...draft, [k]: v });
     const single = spec.shape !== 'struct' && spec.inputs.length === 1;
     return (
-        <span className="flex flex-wrap gap-x-4 gap-y-2" data-testid={`meta-editor-${field}`}>
-            {spec.itemHint && <span className="block w-full text-[12px]" style={{ color: 'var(--color-ink-3)' }}>{spec.itemHint}</span>}
-            {spec.inputs.map((inp) => <Field key={inp.key} id={`${uid}-${inp.key}`} inp={inp} draft={draft} set={set} full={single || inp.kind === 'textarea'} />)}
+        <span className={compact ? 'flex flex-1 flex-wrap gap-1' : 'flex flex-wrap gap-x-4 gap-y-2'} data-testid={`meta-editor-${field}`}>
+            {!compact && spec.itemHint && <span className="block w-full text-[12px]" style={{ color: 'var(--color-ink-3)' }}>{spec.itemHint}</span>}
+            {spec.inputs.map((inp) => <Field key={inp.key} id={`${uid}-${inp.key}`} inp={inp} draft={draft} set={set} full={single || inp.kind === 'textarea'} compact={compact} />)}
         </span>
     );
 }
 
-function Field({ id, inp, draft, set, full }: { id: string; inp: Input; draft: Draft; set: (k: string, v: string | string[] | boolean) => void; full: boolean }) {
+function Field({ id, inp, draft, set, full, compact }: { compact?: boolean; id: string; inp: Input; draft: Draft; set: (k: string, v: string | string[] | boolean) => void; full: boolean }) {
     const val = draft[inp.key];
-    const label = <span className="mb-0.5 block text-[12px]" style={{ color: 'var(--color-ink-3)' }}>{inp.label}{inp.required ? ' *' : ''}</span>;
-    const wrap = full ? 'w-full' : 'min-w-[9rem] flex-1';
+    const label = compact ? null : <span className="mb-0.5 block text-[12px]" style={{ color: 'var(--color-ink-3)' }}>{inp.label}{inp.required ? ' *' : ''}</span>;
+    const wrap = full ? 'w-full' : compact ? 'min-w-[5.5rem] flex-1' : 'min-w-[9rem] flex-1';
+    const pad = compact ? 'px-1.5 py-0.5' : 'px-2 py-1';
     if (inp.kind === 'select') {
         return (
             <label className={wrap}>{label}
-                <select value={typeof val === 'string' ? val : ''} onChange={(e) => set(inp.key, e.target.value)} className="w-full rounded border px-2 py-1" style={line} aria-label={inp.label}>
-                    <option value="">请选择</option>
+                <select value={typeof val === 'string' ? val : ''} onChange={(e) => set(inp.key, e.target.value)} className={`w-full rounded border ${pad}`} style={line} aria-label={inp.label}>
+                    <option value="">{compact ? inp.label : '请选择'}</option>
                     {inp.options?.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                 </select>
             </label>
@@ -38,7 +39,7 @@ function Field({ id, inp, draft, set, full }: { id: string; inp: Input; draft: D
         const cur = Array.isArray(val) ? val : [];
         return (
             <span className={`${wrap} m-0 block border-0 p-0`}>
-                <span className="block p-0">{label}</span>
+                {label && <span className="block p-0">{label}</span>}
                 <span className="flex flex-wrap gap-x-3 gap-y-1">
                     {inp.options?.map((o) => (
                         <label key={o.value} className="inline-flex items-center gap-1 text-[13px]">
@@ -59,7 +60,7 @@ function Field({ id, inp, draft, set, full }: { id: string; inp: Input; draft: D
     if (inp.kind === 'textarea') {
         return (
             <label className={wrap}>{label}
-                <textarea value={typeof val === 'string' ? val : ''} onChange={(e) => set(inp.key, e.target.value)} rows={4} maxLength={inp.max} placeholder={inp.hint} className="w-full rounded border px-2 py-1" style={line} aria-label={inp.label} />
+                <textarea value={typeof val === 'string' ? val : ''} onChange={(e) => set(inp.key, e.target.value)} rows={4} maxLength={inp.max} placeholder={compact ? inp.label : inp.hint} title={inp.hint} className={`w-full rounded border ${pad}`} style={line} aria-label={inp.label} />
             </label>
         );
     }
@@ -68,7 +69,7 @@ function Field({ id, inp, draft, set, full }: { id: string; inp: Input; draft: D
         <label className={wrap}>{label}
             <input
                 value={typeof val === 'string' ? val : ''} onChange={(e) => set(inp.key, e.target.value)} maxLength={inp.max ?? 100}
-                inputMode={inp.kind === 'int' ? 'numeric' : undefined} placeholder={inp.hint} list={listId} className="w-full rounded border px-2 py-1" style={line} aria-label={inp.label}
+                inputMode={inp.kind === 'int' ? 'numeric' : undefined} placeholder={compact ? inp.label : inp.hint} title={inp.hint} list={listId} className={`w-full rounded border ${pad}`} style={line} aria-label={inp.label}
             />
             {listId && <datalist id={listId}>{inp.suggest!.map((x) => <option key={x} value={x} />)}</datalist>}
         </label>
