@@ -88,7 +88,7 @@ export default function DiscussHistory() {
                                             {it.ts ? ` · ${stamp(it.ts).slice(11)}` : ''}
                                         </div>
                                         <div className="mt-1">{it.t === 'feedback' ? <Link href={hrefOfHistory(it)} className="underline">{d.head}</Link> : d.head}</div>
-                                        {d.body && <p className="og-fb-body my-1 text-[13px]" style={{ color: 'var(--color-ink-2)' }}>{d.body.length > 200 ? `${d.body.slice(0, 200)}…` : d.body}</p>}
+                                        {d.body && <p className="og-fb-body my-1 text-[13px]" data-no-convert style={{ color: 'var(--color-ink-2)' }}>{d.body.length > 200 ? `${d.body.slice(0, 200)}…` : d.body}</p>}
                                         {it.t === 'feedback' && it.reply && <p className="my-1 text-[13px]" style={{ color: 'var(--color-ink-2)' }}>站方回复：{it.reply}</p>}
                                     </div>
                                 </li>
