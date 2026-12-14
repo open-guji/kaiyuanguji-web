@@ -8,6 +8,12 @@ import json, os, sys
 from tencentcloud.common import credential
 from tencentcloud.teo.v20220901 import models, teo_client
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import hosts  # noqa: E402
+
+SITE_HOST = hosts.SITE_ORIGIN.split('://', 1)[1]
+DATA_HOST = hosts.DATA_ORIGIN.split('://', 1)[1]
+
 RULE_NAME = '无 UA 请求引到 GitHub 提示页'
 PAGE = '/for-crawlers.html'
 cred = credential.Credential(os.environ['TENCENT_SECRET_ID'], os.environ['TENCENT_SECRET_KEY'])
@@ -15,7 +21,7 @@ client = teo_client.TeoClient(cred, '')
 zone = os.environ['EDGEONE_DATA_ZONE_ID']
 
 UA = "${http.request.headers['user-agent']}"
-SCOPE = ("${http.request.host} in ['www.openguji.com', 'data.openguji.com'] and ${http.request.method} in ['GET', 'HEAD']"
+SCOPE = (f"${{http.request.host}} in ['{SITE_HOST}', '{DATA_HOST}'] and ${{http.request.method}} in ['GET', 'HEAD']"
          " and not ${http.request.uri.path} matches '^/(api|oauth|\\.well-known|_next)/'"
          f" and not ${{http.request.uri.path}} in ['{PAGE}']")
 UA_CANDIDATES = [f"not {UA} exist", f"{UA} in ['']", f"({UA} in [''] or not {UA} exist)"]
@@ -35,7 +41,7 @@ def find():
 def rule_body(cond):
     action = {'Name': 'AccessURLRedirect', 'AccessURLRedirectParameters': {
         'StatusCode': 302, 'Protocol': 'https',
-        'HostName': {'Action': 'custom', 'Value': 'www.openguji.com'},
+        'HostName': {'Action': 'custom', 'Value': SITE_HOST},
         'URLPath': {'Action': 'custom', 'Value': PAGE},
         'QueryString': {'Action': 'ignore'}}}
     return {'RuleName': RULE_NAME, 'Status': 'disable', 'Branches': [{'Condition': cond, 'Actions': [action]}]}
