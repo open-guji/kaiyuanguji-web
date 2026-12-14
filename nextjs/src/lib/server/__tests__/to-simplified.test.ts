@@ -130,17 +130,18 @@ describe('S0 护栏', () => {
     );
 
     // 唯一的简→繁出口：lib/ui-hant.ts 只转页面里手写的界面文字（数据元素带 data-no-convert 整棵跳过），不碰存储文本
-    const UI_HANT = 'ui-hant.ts';
+    const UI_HANT_FILES = ['ui-hant.ts', 'opencc-js.d.ts'];
+    const isUiHant = (f: string) => UI_HANT_FILES.some((n) => f.endsWith(n));
 
     it('不用 s2t／tw2s／*p 预设（存储文本绝不转繁；著録 不能变 着录）', () => {
         const bad = /to:\s*['"](t|tw|twp|hk|hkp|jp)['"]|from:\s*['"](cn|tw|twp|hk|hkp|jp)['"]|\b(s2t|s2tw|s2twp|s2hk|t2tw|tw2s|tw2sp|hk2s|cn2t)\b/;
         // 核心文件的注释里会写到这些名字（说明为什么不用），不算
-        const hits = files.filter((f) => !f.endsWith('to-simplified-core.mjs') && !f.endsWith(UI_HANT) && bad.test(fs.readFileSync(f, 'utf-8'))).map((f) => path.relative(REPO, f));
+        const hits = files.filter((f) => !f.endsWith('to-simplified-core.mjs') && !isUiHant(f) && bad.test(fs.readFileSync(f, 'utf-8'))).map((f) => path.relative(REPO, f));
         expect(hits).toEqual([]);
     });
 
     it('只有入口文件自己 new Converter（其余都经 toSimplified）', () => {
-        const hits = files.filter((f) => !f.endsWith('to-simplified-core.mjs') && !f.endsWith(UI_HANT) && /\bConverter\s*\(\s*\{/.test(fs.readFileSync(f, 'utf-8'))).map((f) => path.relative(REPO, f)).sort();
+        const hits = files.filter((f) => !f.endsWith('to-simplified-core.mjs') && !isUiHant(f) && /\bConverter\s*\(\s*\{/.test(fs.readFileSync(f, 'utf-8'))).map((f) => path.relative(REPO, f)).sort();
         expect(hits).toEqual(['edge-functions/api/search.js', 'indexer/lib/doc-builders.mjs', 'nextjs/scripts/lib/to-simplified.mjs', 'nextjs/src/lib/server/simplify.ts']);
     });
 
