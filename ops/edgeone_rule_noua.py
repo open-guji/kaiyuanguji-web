@@ -22,7 +22,10 @@ zone = os.environ['EDGEONE_DATA_ZONE_ID']
 
 UA = "${http.request.headers['user-agent']}"
 SCOPE = (f"${{http.request.host}} in ['{SITE_HOST}', '{DATA_HOST}'] and ${{http.request.method}} in ['GET', 'HEAD']"
-         " and not ${http.request.uri.path} matches '^/(api|oauth|\\.well-known|_next)/'"
+         " and not ${http.request.uri.path} matches '/api/*'"
+         " and not ${http.request.uri.path} matches '/oauth/*'"
+         " and not ${http.request.uri.path} matches '/.well-known/*'"
+         " and not ${http.request.uri.path} matches '/_next/*'"
          f" and not ${{http.request.uri.path}} in ['{PAGE}']")
 UA_CANDIDATES = [f"not {UA} exist", f"{UA} in ['']", f"({UA} in [''] or not {UA} exist)"]
 
