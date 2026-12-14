@@ -27,7 +27,7 @@ SCOPE = (f"${{http.request.host}} in ['{SITE_HOST}', '{DATA_HOST}'] and ${{http.
          " and not ${http.request.uri.path} matches '/.well-known/*'"
          " and not ${http.request.uri.path} matches '/_next/*'"
          f" and not ${{http.request.uri.path}} in ['{PAGE}']")
-UA_CANDIDATES = [f"not {UA} exist", f"{UA} in ['']", f"({UA} in [''] or not {UA} exist)"]
+UA_CANDIDATES = [f"not {UA} matches '.+'", f"not {UA} matches '*'", f"not {UA} exists", f"not {UA} exist"]
 
 
 def call(name, **params):
