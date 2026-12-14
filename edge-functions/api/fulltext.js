@@ -59,6 +59,9 @@
 
 import { DATA_ORIGIN } from './hosts.js';
 
+// 请求数据域名时带 UA：EdgeOne 规则「无 UA 请求引到 GitHub 提示页」会拦空 UA（ops/edgeone_rule_noua.py）。
+const EDGE_UA = 'openguji-edge/1.0';
+
 import { observe } from './metrics.js';
 
 const DEFAULT_SWITCH_URL = 'https://book-index-data-1394555822.cos.ap-shanghai.myqcloud.com/fulltext/switch.json';
@@ -150,7 +153,7 @@ async function fetchSwitch(url) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), SWITCH_TIMEOUT_MS);
   try {
-    const res = await fetch(url, { signal: ctrl.signal, headers: { Accept: 'application/json', 'Cache-Control': 'no-cache' } });
+    const res = await fetch(url, { signal: ctrl.signal, headers: { Accept: 'application/json', 'Cache-Control': 'no-cache', 'User-Agent': EDGE_UA } });
     if (!res.ok) return null;
     return parseSwitch(await res.json());
   } catch {
@@ -294,7 +297,7 @@ async function loadTitles(url) {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), SWITCH_TIMEOUT_MS * 2);
       try {
-        const res = await fetch(url, { signal: ctrl.signal, headers: { Accept: 'application/json' } });
+        const res = await fetch(url, { signal: ctrl.signal, headers: { Accept: 'application/json', 'User-Agent': EDGE_UA } });
         const j = res.ok ? await res.json() : null;
         return j && typeof j === 'object' && !Array.isArray(j) ? j : null;
       } catch {

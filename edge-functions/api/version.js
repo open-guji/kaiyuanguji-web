@@ -47,7 +47,7 @@ async function tryReadJson(url, fetchImpl) {
   let timer;
   try {
     const res = await Promise.race([
-      fetchImpl(url, { cache: 'no-store' }),
+      fetchImpl(url, { cache: 'no-store', headers: { 'User-Agent': 'openguji-edge/1.0' } }),
       new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('timeout')), POINTER_TIMEOUT_MS); }),
     ]);
     if (!res || !res.ok) return { status: res ? res.status : 0 };

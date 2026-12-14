@@ -1,0 +1,28 @@
+name: EdgeOne rule - no-UA page
+
+# 手动：管理数据站点规则「无 UA 请求引到 GitHub 提示页」。mode=create（建，默认 disable）／enable／disable／delete。
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: create / enable / disable / delete
+        required: true
+        default: create
+
+permissions:
+  contents: read
+
+jobs:
+  rule:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m pip install --user tencentcloud-sdk-python-teo -q
+      - name: Rule
+        env:
+          TENCENT_SECRET_ID: ${{ secrets.TENCENT_SECRET_ID }}
+          TENCENT_SECRET_KEY: ${{ secrets.TENCENT_SECRET_KEY }}
+          EDGEONE_DATA_ZONE_ID: ${{ secrets.EDGEONE_DATA_ZONE_ID }}
+          MODE: ${{ inputs.mode }}
+        run: python3 ops/edgeone_rule_noua.py "$MODE"
