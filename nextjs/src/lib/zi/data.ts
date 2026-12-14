@@ -1,22 +1,22 @@
 /**
- * 汉字字典：读 hanzi 关系库导出的静态分片（设计见 open-guji/hanzi `doc/字典网站-数据存放-2026-12-11.md`）。
+ * 漢字字典：讀 hanzi 關係庫導出的靜態分片（設計見 open-guji/hanzi `doc/字典網站-數據存放-2026-12-11.md`）。
  *
- *   <ZI_BASE>/pointer.json            当前版入口（短缓存，60 秒）
- *   <ZI_BASE>/index.<sha>.json        版本号、发布号、各分片文件名、各区字数、来源表
- *   <ZI_BASE>/c/<码位高位>.<sha>.json  字记录，256 码位一片
- *   <ZI_BASE>/p/…  部件 → 字；<ZI_BASE>/k/<wb|cj>-<首字母>.<sha>.json  输入码 → 字
- *   <ZI_BASE>/x/pua.<sha>.json        外来私用码 → [[来源, IDS, 正字]]
- *   <ZI_BASE>/z/all.<sha>.json        未收字登记册整册（zid，见 lib/zi/zid.ts）
+ *   <ZI_BASE>/pointer.json            當前版入口（短緩存，60 秒）
+ *   <ZI_BASE>/index.<sha>.json        版本號、發佈號、各分片文件名、各區字數、來源表
+ *   <ZI_BASE>/c/<碼位高位>.<sha>.json  字記錄，256 碼位一片
+ *   <ZI_BASE>/p/…  部件 → 字；<ZI_BASE>/k/<wb|cj>-<首字母>.<sha>.json  輸入碼 → 字
+ *   <ZI_BASE>/x/pua.<sha>.json        外來私用碼 → [[來源, IDS, 正字]]
+ *   <ZI_BASE>/z/all.<sha>.json        未收字登記冊整冊（zid，見 lib/zi/zid.ts）
  *
- * 除 pointer.json 外文件名都带内容指纹，可以永久缓存；这里在内存里再缓存一份，同一会话不重复取。
- * 分片格式代号 FORMAT 与 hanzi `guji_hanzi/site.py` 的 FORMAT 对应，改了字段两边一起加一。
+ * 除 pointer.json 外文件名都帶內容指紋，可以永久緩存；這裏在內存裏再緩存一份，同一會話不重複取。
+ * 分片格式代號 FORMAT 與 hanzi `guji_hanzi/site.py` 的 FORMAT 對應，改了字段兩邊一起加一。
  */
 import { DATA_ORIGIN } from '@/lib/hosts';
 import type { ZidRow } from './zid';
 
 export const ZI_FORMAT = 1;
 
-/** 分片根地址。本地联调可设 NEXT_PUBLIC_ZI_BASE 指向自己导出的目录（如 http://localhost:8787）。 */
+/** 分片根地址。本地聯調可設 NEXT_PUBLIC_ZI_BASE 指向自己導出的目錄（如 http://localhost:8787）。 */
 export const ZI_BASE = (process.env.NEXT_PUBLIC_ZI_BASE || `${DATA_ORIGIN}/zi`).replace(/\/+$/, '');
 
 export interface ZiPointer {
@@ -26,7 +26,7 @@ export interface ZiPointer {
     release: string;
 }
 
-/** 来源表一行：[标签, 名称, 网址, 许可, 档位] */
+/** 來源表一行：[標籤, 名稱, 網址, 許可, 檔位] */
 export type ZiSourceRow = [string, string, string, string, string];
 
 export interface ZiIndex {
@@ -35,42 +35,42 @@ export interface ZiIndex {
     release: string;
     /** `c:6b` → `c/6b.<sha>.json`；`p:4e` → …；`k:wb-a` → … */
     files: Record<string, string>;
-    /** 区代号 → 字数（URO、A…J、compat） */
+    /** 區代號 → 字數（URO、A…J、compat） */
     blocks: Record<string, number>;
     sources: ZiSourceRow[];
     chars: number;
-    /** 未收字登记册各状态的字数，如 {draft: 7441} */
+    /** 未收字登記冊各狀態的字數，如 {draft: 7441} */
     zid?: Record<string, number>;
 }
 
-/** 外来私用码的一条别名：[来源, IDS 键, 正字]；库里没有字形信息的 IDS、正字为空 */
+/** 外來私用碼的一條別名：[來源, IDS 鍵, 正字]；庫裏沒有字形信息的 IDS、正字爲空 */
 export type ZiAlias = [string, string, string];
 
-/** 一条关系：[关系, 方向（'>' 本字是正字／'<' 对方是正字／'' 无向）, 来源…] */
+/** 一條關係：[關係, 方向（'>' 本字是正字／'<' 對方是正字／'' 無向）, 來源…] */
 export type ZiRel = [string, '>' | '<' | '', string[]];
 
 export interface ZiRecord {
-    /** 区代号 */
+    /** 區代號 */
     b?: string;
-    /** 部首.部外笔画（kRSUnicode，可能多个，空格分隔） */
+    /** 部首.部外筆畫（kRSUnicode，可能多個，空格分隔） */
     rs?: string;
-    /** 总笔画 */
+    /** 總筆畫 */
     s?: number;
     /** 康熙字典位置 */
     kx?: string;
-    /** [[IDS, 地区?], …] */
+    /** [[IDS, 地區?], …] */
     ids?: [string, string?][];
-    /** IRG 各地源编号：{G: ['G0-4737'], …} */
+    /** IRG 各地源編號：{G: ['G0-4737'], …} */
     src?: Record<string, string[]>;
     wb?: string[];
     cj?: string[];
-    /** 对方字 → 关系 */
+    /** 對方字 → 關係 */
     r?: Record<string, ZiRel[]>;
-    /** 挂在本字名下的未编码形：[IDS 键, 来源, 出处] */
+    /** 掛在本字名下的未編碼形：[IDS 鍵, 來源, 出處] */
     f?: [string, string, string][];
-    /** 形近：[对方, 来源, 类, 分] */
+    /** 形近：[對方, 來源, 類, 分] */
     n?: [string, string, string, number][];
-    /** 以本字为最近字、现在能用的未收字 zid */
+    /** 以本字爲最近字、現在能用的未收字 zid */
     zn?: number[];
 }
 
@@ -86,7 +86,7 @@ async function getJson<T>(url: string, fetcher: Fetcher, init?: RequestInit): Pr
     return (await r.json()) as T;
 }
 
-/** 带内容指纹的文件：同一地址永远同一内容，缓存住 */
+/** 帶內容指紋的文件：同一地址永遠同一內容，緩存住 */
 function getImmutable<T>(url: string, fetcher: Fetcher): Promise<T> {
     let p = cache.get(url) as Promise<T> | undefined;
     if (!p) {
@@ -99,12 +99,12 @@ function getImmutable<T>(url: string, fetcher: Fetcher): Promise<T> {
 
 let indexPromise: Promise<ZiIndex> | null = null;
 
-/** 当前版的入口索引（一次会话取一次指针） */
+/** 當前版的入口索引（一次會話取一次指針） */
 export function getZiIndex(base = ZI_BASE, fetcher: Fetcher = fetch): Promise<ZiIndex> {
     if (!indexPromise) {
         indexPromise = (async () => {
             const ptr = await getJson<ZiPointer>(`${base}/pointer.json`, fetcher, { cache: 'no-cache' });
-            if (ptr.format !== ZI_FORMAT) throw new Error(`字典数据格式 ${ptr.format}，网站认 ${ZI_FORMAT}`);
+            if (ptr.format !== ZI_FORMAT) throw new Error(`字典數據格式 ${ptr.format}，網站認 ${ZI_FORMAT}`);
             return getImmutable<ZiIndex>(`${base}/${ptr.index}`, fetcher);
         })();
         indexPromise.catch(() => { indexPromise = null; });
@@ -112,19 +112,19 @@ export function getZiIndex(base = ZI_BASE, fetcher: Fetcher = fetch): Promise<Zi
     return indexPromise;
 }
 
-/** 码位所在分片的键：U+6B77 → 'c:6b' */
+/** 碼位所在分片的鍵：U+6B77 → 'c:6b' */
 export function shardKey(cp: number): string {
     return `c:${(cp >> 8).toString(16)}`;
 }
 
-/** 取码位所在的分片；库里这一片一个字也没有时返回 null */
+/** 取碼位所在的分片；庫裏這一片一個字也沒有時返回 null */
 export async function getShard(index: ZiIndex, cp: number, base = ZI_BASE, fetcher: Fetcher = fetch): Promise<ZiShard | null> {
     const file = index.files[shardKey(cp)];
     if (!file) return null;
     return getImmutable<ZiShard>(`${base}/${file}`, fetcher);
 }
 
-/** 输入码查字：kind 是 wb／cj，返回以 prefix 开头的码 → 字 */
+/** 輸入碼查字：kind 是 wb／cj，返回以 prefix 開頭的碼 → 字 */
 export async function lookupCode(index: ZiIndex, kind: 'wb' | 'cj', prefix: string, base = ZI_BASE, fetcher: Fetcher = fetch): Promise<[string, string[]][]> {
     const p = prefix.toLowerCase();
     const file = index.files[`k:${kind}-${p[0]}`];
@@ -133,7 +133,7 @@ export async function lookupCode(index: ZiIndex, kind: 'wb' | 'cj', prefix: stri
     return Object.entries(m).filter(([code]) => code.startsWith(p)).sort((a, b) => a[0].length - b[0].length || a[0].localeCompare(b[0]));
 }
 
-/** 部件查字：直接含这个部件的字 */
+/** 部件查字：直接含這個部件的字 */
 export async function lookupPart(index: ZiIndex, part: string, base = ZI_BASE, fetcher: Fetcher = fetch): Promise<string[]> {
     const cp = part.codePointAt(0);
     if (cp === undefined) return [];
@@ -143,7 +143,7 @@ export async function lookupPart(index: ZiIndex, part: string, base = ZI_BASE, f
     return m[part] ?? [];
 }
 
-/** 外来私用码的别名；不是外来码或表里没有时返回 [] */
+/** 外來私用碼的別名；不是外來碼或表裏沒有時返回 [] */
 export async function lookupAlias(index: ZiIndex, ch: string, base = ZI_BASE, fetcher: Fetcher = fetch): Promise<ZiAlias[]> {
     const file = index.files['x:pua'];
     if (!file) return [];
@@ -151,14 +151,14 @@ export async function lookupAlias(index: ZiIndex, ch: string, base = ZI_BASE, fe
     return m[ch] ?? [];
 }
 
-/** 未收字登记册整册（按 zid 排）；这一版数据没有时给 [] */
+/** 未收字登記冊整冊（按 zid 排）；這一版數據沒有時給 [] */
 export async function getZidList(index: ZiIndex, base = ZI_BASE, fetcher: Fetcher = fetch): Promise<ZidRow[]> {
     const file = index.files['z:all'];
     if (!file) return [];
     return getImmutable<ZidRow[]>(`${base}/${file}`, fetcher);
 }
 
-/** 测试用：清掉内存缓存 */
+/** 測試用：清掉內存緩存 */
 export function resetZiCache(): void {
     cache.clear();
     indexPromise = null;

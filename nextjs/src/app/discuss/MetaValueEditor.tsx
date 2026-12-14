@@ -5,7 +5,7 @@ import { specOf, type Draft, type Input } from '@/lib/metaForm';
 
 const line = { borderColor: 'var(--color-tint-2)' } as const;
 
-/** 目录纠错：按字段渲染的结构化编辑表单（责任者、年代、资源等各有各的输入项）。值的转换见 lib/metaForm.ts 的 buildValue。 */
+/** 目錄糾錯：按字段渲染的結構化編輯表單（責任者、年代、資源等各有各的輸入項）。值的轉換見 lib/metaForm.ts 的 buildValue。 */
 export function MetaValueEditor({ field, draft, onChange, compact }: { field: string; draft: Draft; onChange: (d: Draft) => void; compact?: boolean }) {
     const spec = specOf(field);
     const uid = useId();
@@ -29,7 +29,7 @@ function Field({ id, inp, draft, set, full, compact }: { compact?: boolean; id: 
         return (
             <label className={wrap}>{label}
                 <select value={typeof val === 'string' ? val : ''} onChange={(e) => set(inp.key, e.target.value)} className={`w-full rounded border ${pad}`} style={line} aria-label={inp.label}>
-                    <option value="">{compact ? inp.label : '请选择'}</option>
+                    <option value="">{compact ? inp.label : '請選擇'}</option>
                     {inp.options?.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                 </select>
             </label>

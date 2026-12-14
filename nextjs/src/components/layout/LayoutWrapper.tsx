@@ -15,11 +15,11 @@ interface LayoutWrapperProps {
   hideFooter?: boolean;
   /** 首页：页头透明浮在首屏大图上 */
   navOnHero?: boolean;
-  /** 默认把页面里手写的简体界面文字在繁体下转成繁体（lib/ui-hant）；页面自己处理繁简（组件库 useConvert）或主体是原文时传 false */
+  /** 页面里的固定文本是直接写在组件里的繁体（没走 i18n 字典）时传 true：选了简体就当场转简（lib/ui-locale）；用户内容的元素加 data-no-convert */
   convertText?: boolean;
 }
 
-export default function LayoutWrapper({ children, hideFooter = false, navOnHero = false, convertText = true }: LayoutWrapperProps) {
+export default function LayoutWrapper({ children, hideFooter = false, navOnHero = false, convertText = false }: LayoutWrapperProps) {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const t = useSiteT();

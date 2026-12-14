@@ -1,8 +1,8 @@
 'use client';
 
 /**
- * 汉字字典首页（/zi 不带 c）：大查字框、怎么查、示例字、数据规模、关系怎么读、来源表。
- * 规模、来源表都从入口索引 index.<sha>.json 读，跟库版本走；示例字是手挑的，挑时（2026.12.3）都核过库里有对应关系。
+ * 漢字字典首頁（/zi 不帶 c）：大查字框、怎麼查、示例字、數據規模、關係怎麼讀、來源表。
+ * 規模、來源表都從入口索引 index.<sha>.json 讀，跟庫版本走；示例字是手挑的，挑時（2026.12.3）都核過庫裏有對應關係。
  */
 import { useMemo, type ReactNode } from 'react';
 import { type ZiIndex, type ZiSourceRow } from '@/lib/zi/data';
@@ -11,13 +11,13 @@ import { ZID_STATUS } from '@/lib/zi/zid';
 import { ZidTile, useZidList } from './ZidViews';
 
 /**
- * 示例字：按「查了能看到什么」分卡，每卡几组，每组讲清楚这几个字怎么对。
- * 字对都在 2026.12.3 核过：异体／繁简／通假／人定负边／形近各在库里有对应的边；说明文字是给读者的常识注解，不来自库。
+ * 示例字：按「查了能看到什麼」分卡，每卡幾組，每組講清楚這幾個字怎麼對。
+ * 字對都在 2026.12.3 核過：異體／繁簡／通假／人定負邊／形近各在庫裏有對應的邊；說明文字是給讀者的常識註解，不來自庫。
  */
 const EXAMPLES: { title: string; desc: string; rows: { chars: string[]; note: string }[] }[] = [
     {
-        title: '异体',
-        desc: '同一个字的不同写法；两家以上字典都认的，字页上加红框',
+        title: '異體',
+        desc: '同一個字的不同寫法；兩家以上字典都認的，字頁上加紅框',
         rows: [
             { chars: ['國', '囯', '圀', '国'], note: '國的异体库里有 30 多个，这几个多家字典都认' },
             { chars: ['峯', '峰'], note: '部件挪位：山在上或在左' },
@@ -26,8 +26,8 @@ const EXAMPLES: { title: string; desc: string; rows: { chars: string[]; note: st
         ],
     },
     {
-        title: '一简对多繁',
-        desc: '一个简化字合并了几个繁体字，各管不同的词',
+        title: '一簡對多繁',
+        desc: '一個簡化字合併了幾個繁體字，各管不同的詞',
         rows: [
             { chars: ['发', '發', '髮'], note: '發：出发、发展；髮：头发' },
             { chars: ['台', '臺', '檯', '颱'], note: '臺：楼台；檯：桌台；颱：台风；台本身也是古字（三台、台州）' },
@@ -37,7 +37,7 @@ const EXAMPLES: { title: string; desc: string; rows: { chars: string[]; note: st
     },
     {
         title: '通假',
-        desc: '古书借一个音同音近的字来写，本字和借字是两个词，不算异体',
+        desc: '古書借一個音同音近的字來寫，本字和借字是兩個詞，不算異體',
         rows: [
             { chars: ['說', '悅'], note: '說借为悅：「學而時習之，不亦說乎」' },
             { chars: ['蚤', '早'], note: '蚤借为早：「蚤起」' },
@@ -46,8 +46,8 @@ const EXAMPLES: { title: string; desc: string; rows: { chars: string[]; note: st
         ],
     },
     {
-        title: '人定「不是同一个字」',
-        desc: '有繁简对应或被个别字表并在一起，但本项目审定不能当同一个字',
+        title: '人定「不是同一個字」',
+        desc: '有繁簡對應或被個別字表並在一起，但本項目審定不能當同一個字',
         rows: [
             { chars: ['干', '乾'], note: '乾坤的乾（qián）不简化，和干戈的干是两个字' },
             { chars: ['云', '雲'], note: '云是「子曰诗云」的云，雲是云彩' },
@@ -57,7 +57,7 @@ const EXAMPLES: { title: string; desc: string; rows: { chars: string[]; note: st
     },
     {
         title: '形近易混',
-        desc: '刻本、OCR 里容易认错的几组，字页上列在「形近易混」',
+        desc: '刻本、OCR 裏容易認錯的幾組，字頁上列在「形近易混」',
         rows: [
             { chars: ['己', '已', '巳'], note: '己不封口，已半封，巳全封' },
             { chars: ['戊', '戌', '戍', '戎'], note: '戊中空，戌一横，戍一点，戎一十字' },
@@ -72,8 +72,8 @@ const EXAMPLES: { title: string; desc: string; rows: { chars: string[]; note: st
 const QUERY_HINTS: [string, string][] = [
     ['國', '國'],
     ['U+570B', 'U+570B'],
-    ['五笔 lgyi', 'lgyi'],
-    ['仓颉 wirm', 'wirm'],
+    ['五筆 lgyi', 'lgyi'],
+    ['倉頡 wirm', 'wirm'],
     ['IDS ⿰木鳥', '⿰木鳥'],
     ['未收字 Z1', 'Z1'],
 ];
@@ -81,10 +81,10 @@ const QUERY_HINTS: [string, string][] = [
 type SourceKind = 'dict' | 'unicode' | 'own' | 'weak';
 
 const SOURCE_KINDS: { key: SourceKind; title: string; desc: string; cls: string }[] = [
-    { key: 'dict', title: '异体字典与字表', desc: '页面上的蓝色标签；数「几家认」时同一路出身只算一家', cls: 'bg-[#e8eef6] text-[#22426b]' },
-    { key: 'unicode', title: 'Unicode 码位属性', desc: '笔画、部首、IRG 各地源编号、Unihan 异体与繁简', cls: 'bg-[#e8eef6] text-[#22426b]' },
-    { key: 'own', title: '本项目整理', desc: '刻本实证、人定负边、项目组字表、形近对表', cls: 'bg-vermilion/10 text-vermilion' },
-    { key: 'weak', title: '旁证与构形', desc: '部件检索、字统网是灰色标签，只当证据，不计家数；另有 IDS 构形', cls: 'bg-black/5 text-secondary' },
+    { key: 'dict', title: '異體字典與字表', desc: '頁面上的藍色標籤；數「幾家認」時同一路出身只算一家', cls: 'bg-[#e8eef6] text-[#22426b]' },
+    { key: 'unicode', title: 'Unicode 碼位屬性', desc: '筆畫、部首、IRG 各地源編號、Unihan 異體與繁簡', cls: 'bg-[#e8eef6] text-[#22426b]' },
+    { key: 'own', title: '本項目整理', desc: '刻本實證、人定負邊、項目組字表、形近對錶', cls: 'bg-vermilion/10 text-vermilion' },
+    { key: 'weak', title: '旁證與構形', desc: '部件檢索、字統網是灰色標籤，只當證據，不計家數；另有 IDS 構形', cls: 'bg-black/5 text-secondary' },
 ];
 
 function kindOf(label: string): SourceKind {
@@ -110,13 +110,13 @@ export default function ZiHome({ index, error, onSearch, onGo, onZid, onZList, s
         <div className="mx-auto w-full max-w-[1080px] px-4 pb-16 tablet:px-8">
             {/* 查字 */}
             <section className="pb-8 pt-10 text-center tablet:pt-16">
-                <h1 className="text-4xl tracking-[0.2em] tablet:text-5xl">汉字字典</h1>
+                <h1 className="text-4xl tracking-[0.2em] tablet:text-5xl">漢字字典</h1>
                 <p className="mx-auto mt-3 max-w-[560px] text-[15px] leading-relaxed text-secondary">
-                    查一个汉字的异体、繁简、通假、形近字，每条关系都标明出自哪部字典。
+                    查一個漢字的異體、繁簡、通假、形近字，每條關係都標明出自哪部字典。
                 </p>
                 <div className="mx-auto mt-7 max-w-[640px]">{searchBox}</div>
                 <p className="mt-3 flex flex-wrap items-center justify-center gap-x-1 gap-y-1 text-sm text-secondary">
-                    <span>可输入一个字、码位、五笔或仓颉码、IDS、未收字编号，如</span>
+                    <span>可輸入一個字、碼位、五筆或倉頡碼、IDS、未收字編號，如</span>
                     {QUERY_HINTS.map(([shown, q]) => (
                         <button key={q} type="button" onClick={() => onSearch(q)} className="rounded px-1.5 py-0.5 text-ink underline decoration-border underline-offset-4 hover:text-vermilion">
                             {shown}
@@ -127,19 +127,19 @@ export default function ZiHome({ index, error, onSearch, onGo, onZid, onZList, s
 
             {codeHits && <div className="mx-auto max-w-[760px]">{codeHits}</div>}
 
-            {/* 规模 */}
-            <section aria-label="数据规模" className="grid grid-cols-2 border-y border-border tablet:grid-cols-4">
+            {/* 規模 */}
+            <section aria-label="數據規模" className="grid grid-cols-2 border-y border-border tablet:grid-cols-4">
                 <Stat n={index ? index.chars.toLocaleString() : '…'} label="收字" />
-                <Stat n={!index ? '…' : (nZid ?? 0).toLocaleString()} label="未收字（本项目编号）" onClick={() => onZList('')} />
-                <Stat n={index ? String(index.sources.length) : '…'} label="关系来源" />
-                <Stat n={index ? (index.release || index.version) : '…'} label="数据版本" small />
+                <Stat n={!index ? '…' : (nZid ?? 0).toLocaleString()} label="未收字（本項目編號）" onClick={() => onZList('')} />
+                <Stat n={index ? String(index.sources.length) : '…'} label="關係來源" />
+                <Stat n={index ? (index.release || index.version) : '…'} label="數據版本" small />
             </section>
-            {error && <p className="mt-3 text-center text-sm text-secondary">字典数据没读到（{error}）。稍后再试。</p>}
+            {error && <p className="mt-3 text-center text-sm text-secondary">字典數據沒讀到（{error}）。稍後再試。</p>}
 
             {/* 示例 */}
             <section className="pt-10">
-                <h2 className="mb-1 text-lg font-semibold">从这些字看起</h2>
-                <p className="mb-4 text-sm text-secondary">点字进字页。</p>
+                <h2 className="mb-1 text-lg font-semibold">從這些字看起</h2>
+                <p className="mb-4 text-sm text-secondary">點字進字頁。</p>
                 <div className="grid grid-cols-1 gap-3 tablet:grid-cols-2">
                     {EXAMPLES.map((ex) => (
                         <div key={ex.title} className="rounded-lg border border-border bg-white p-4">
@@ -159,18 +159,18 @@ export default function ZiHome({ index, error, onSearch, onGo, onZid, onZList, s
                                                 >{c}</button>
                                             ))}
                                         </span>
-                                        <span className="text-[13px] leading-snug text-secondary">{row.note}</span>
+                                        <span className="text-[13px] leading-snug text-secondary" data-no-convert>{row.note}</span>
                                     </li>
                                 ))}
                             </ul>
                         </div>
                     ))}
                     <div className="rounded-lg border border-dashed border-border p-4 text-[13px] leading-relaxed text-secondary">
-                        <h3 className="mb-1 text-[15px] font-medium text-ink">字页上有什么</h3>
+                        <h3 className="mb-1 text-[15px] font-medium text-ink">字頁上有什麼</h3>
                         <ul className="list-disc space-y-0.5 pl-4">
                             {GROUPS.map((g) => <li key={g.key}><span className="text-ink">{g.title}</span>：{g.desc.split('。')[0]}</li>)}
-                            <li><span className="text-ink">地区字形、IRG 源编号、构形 IDS、五笔仓颉码</span></li>
-                            <li><span className="text-ink">关系网</span>：本字往外两层的关系图</li>
+                            <li><span className="text-ink">地區字形、IRG 源編號、構形 IDS、五筆倉頡碼</span></li>
+                            <li><span className="text-ink">關係網</span>：本字往外兩層的關係圖</li>
                         </ul>
                     </div>
                 </div>
@@ -178,16 +178,16 @@ export default function ZiHome({ index, error, onSearch, onGo, onZid, onZList, s
 
             {index?.files['z:all'] && <ZidIntro index={index} onZid={onZid} onZList={onZList} />}
 
-            {/* 来源 */}
+            {/* 來源 */}
             <section className="pt-10">
-                <h2 className="mb-1 text-lg font-semibold">数据来源</h2>
+                <h2 className="mb-1 text-lg font-semibold">數據來源</h2>
                 <p className="mb-4 text-sm leading-relaxed text-secondary">
-                    关系不替读者选边：同一对字不同来源、不同说法都摆出来，各标出处。
+                    關係不替讀者選邊：同一對字不同來源、不同說法都擺出來，各標出處。
                 </p>
-                {index ? <SourceTable rows={index.sources} /> : <p className="text-sm text-secondary">读取数据…</p>}
+                {index ? <SourceTable rows={index.sources} /> : <p className="text-sm text-secondary">讀取數據…</p>}
                 {index && (
                     <p className="mt-4 text-[13px] text-secondary">
-                        数据版本 {index.version}{index.release ? `（发布号 ${index.release}）` : ''}，由开源古籍的汉字关系库导出。
+                        數據版本 {index.version}{index.release ? `（發佈號 ${index.release}）` : ''}，由開源古籍的漢字關係庫導出。
                     </p>
                 )}
             </section>
@@ -237,20 +237,20 @@ function SourceTable({ rows }: { rows: ZiSourceRow[] }) {
     );
 }
 
-/** 首页的未收字一节：说明、各状态字数、几个例子、进浏览页 */
+/** 首頁的未收字一節：說明、各狀態字數、幾個例子、進瀏覽頁 */
 function ZidIntro({ index, onZid, onZList }: { index: ZiIndex; onZid: (n: number) => void; onZList: (q: string) => void }) {
     const rows = useZidList(index);
-    // 例子：Z1 和最近字有着落的前几个
+    // 例子：Z1 和最近字有着落的前幾個
     const sample = useMemo(() => (rows?.length ? [rows[0], ...rows.filter((r) => r[2] && r[0] !== rows[0][0]).slice(0, 7)] : []), [rows]);
     return (
         <section className="pt-10">
             <h2 className="mb-1 flex items-baseline gap-3 text-lg font-semibold">
                 未收字
-                <button type="button" onClick={() => onZList('')} className="text-sm font-normal text-vermilion underline-offset-4 hover:underline">浏览全部 →</button>
+                <button type="button" onClick={() => onZList('')} className="text-sm font-normal text-vermilion underline-offset-4 hover:underline">瀏覽全部 →</button>
             </h2>
             <p className="mb-3 text-sm leading-relaxed text-secondary">
-                Unicode 还没收的字，本项目给它编号 zid（Z1、Z2…，从 1 起、只增不回收），记它的 IDS、最近字和 IRG 工作集、国标等外界编号。
-                现在大多来自项目组字表，状态是草稿；字体里还没有字形，先按 IDS 显示。可以按部件筛，如
+                Unicode 還沒收的字，本項目給它編號 zid（Z1、Z2…，從 1 起、只增不回收），記它的 IDS、最近字和 IRG 工作集、國標等外界編號。
+                現在大多來自項目組字表，狀態是草稿；字體裏還沒有字形，先按 IDS 顯示。可以按部件篩，如
                 {['木', '鳥', '金', '口'].map((c) => (
                     <button key={c} type="button" onClick={() => onZList(c)} className="mx-0.5 text-ink underline decoration-border underline-offset-4 hover:text-vermilion">{c}</button>
                 ))}。
@@ -262,7 +262,7 @@ function ZidIntro({ index, onZid, onZList }: { index: ZiIndex; onZid: (n: number
                     ))}
                 </p>
             )}
-            {!rows ? <p className="text-sm text-secondary">读取数据…</p> : (
+            {!rows ? <p className="text-sm text-secondary">讀取數據…</p> : (
                 <div className="flex flex-wrap gap-2">{sample.map((r) => <ZidTile key={r[0]} row={r} onZid={onZid} />)}</div>
             )}
         </section>

@@ -1,20 +1,20 @@
-// 讨论区（反馈与校对合并，12-10）：/api/discuss 的类型、解析与页面状态（URL 查询串）。
+// 討論區（反饋與校對合並，12-10）：/api/discuss 的類型、解析與頁面狀態（URL 查詢串）。
 import { parseCands, type CandsField } from './proofing';
 import { parseReason, reasonSpec } from './pendingReasons';
 
 export type DiscussSrc = 'all' | 'machine' | 'ai' | 'reader';
 export type DiscussState = 'open' | 'done' | 'all';
 export const DISCUSS_SRC: { id: DiscussSrc; label: string }[] = [
-    { id: 'all', label: '全部' }, { id: 'machine', label: '机器待审' }, { id: 'ai', label: 'AI 自检' }, { id: 'reader', label: '读者提出' },
+    { id: 'all', label: '全部' }, { id: 'machine', label: '機器待審' }, { id: 'ai', label: 'AI 自檢' }, { id: 'reader', label: '讀者提出' },
 ];
 export const PAGE_SIZE = 30;
 
 export interface DiscussItem {
     id: string; ver: number; vol: string; cell: string; u?: number; state: string; src: string; reason?: string; at?: string;
-    /** 卡片里要显示的字段（已解析） */
-    /** 条目下的讨论（Worker 只在有人表态或回复时带） */
+    /** 卡片裏要顯示的字段（已解析） */
+    /** 條目下的討論（Worker 只在有人表態或回覆時帶） */
     th?: { agree: number; disagree: number; replies: { name: string; text: string; ts: number }[] };
-    c: string; cands?: CandsField; /** 没有 cands/1 的老条目：由参校字、AI、上下文、字形库、相似字拼出的候选（点选按「相似字」记，不记名次） */ derived?: boolean; note?: string; reasonLabel: string; reasonHint: string; source: DiscussSrc;
+    c: string; cands?: CandsField; /** 沒有 cands/1 的老條目：由參校字、AI、上下文、字形庫、相似字拼出的候選（點選按「相似字」記，不記名次） */ derived?: boolean; note?: string; reasonLabel: string; reasonHint: string; source: DiscussSrc;
 }
 export interface DiscussList {
     total: number; offset: number; items: DiscussItem[];
@@ -34,10 +34,10 @@ export function sourceOf(src: string, reason?: string): DiscussSrc {
     return reason === 'vision_flagged' ? 'ai' : 'machine';
 }
 
-/** 「第 p 页 c 列 s 字」；认不出就原样给 */
+/** 「第 p 頁 c 列 s 字」；認不出就原樣給 */
 export function whereOf(cell: string): string {
     const m = /^(\d+):(\d+):(\d+)/.exec(cell);
-    return m ? `第 ${m[1]} 页 ${m[2]} 列 ${m[3]} 字` : cell;
+    return m ? `第 ${m[1]} 頁 ${m[2]} 列 ${m[3]} 字` : cell;
 }
 
 const candsOf = (doc: Record<string, unknown>): { cands?: CandsField; derived?: boolean } => {
@@ -57,7 +57,7 @@ const thOf = (v: unknown): Pick<DiscussItem, 'th'> => {
     return { th: { agree: n(o.agree), disagree: n(o.disagree), replies } };
 };
 const one = (v: unknown): string => (typeof v === 'string' && [...v].length === 1 ? v : '');
-/** 老条目没有 cands/1：按「参校 → AI → 上下文 → 字形库前三 → 相似字前三」拼候选，同字合并来源 */
+/** 老條目沒有 cands/1：按「參校 → AI → 上下文 → 字形庫前三 → 相似字前三」拼候選，同字合併來源 */
 export function deriveCands(doc: Record<string, unknown>): CandsField | undefined {
     const by = new Map<string, Set<string>>();
     const add = (c: string, k: string) => { if (c) (by.get(c) ?? by.set(c, new Set()).get(c)!).add(k); };
@@ -109,7 +109,7 @@ export function parseBooks(raw: unknown): BookRow[] {
     return out;
 }
 
-/** 去掉前导 0 的册号，与 Worker 分面里的写法对齐（`004` → `4`） */
+/** 去掉前導 0 的冊號，與 Worker 分面裏的寫法對齊（`004` → `4`） */
 export const volKey = (vol: string) => vol.toLowerCase().replace(/^vol/, '').replace(/^0+(?=.)/, '');
 
 export interface DiscussQuery { book: string; vol: string; src: DiscussSrc; cat: string; q: string; state: DiscussState; tab: 'text' | 'meta'; board: string }
@@ -120,7 +120,7 @@ export function queryFromParams(p: URLSearchParams | null): DiscussQuery {
         book: /^[0-9a-z]{4,24}$/.test(g('book')) ? g('book') : '', vol: /^[A-Za-z0-9._-]{1,16}$/.test(g('vol')) ? g('vol') : '',
         src: (['machine', 'ai', 'reader'] as string[]).includes(src) ? src as DiscussSrc : 'all',
         cat: /^[a-z_]{1,40}$/.test(g('cat')) ? g('cat') : '', q: g('q').slice(0, 40), state: st === 'done' || st === 'all' ? st : 'open', tab: g('tab') === 'meta' ? 'meta' : 'text',
-        // 板块 id 见 lib/discuss-boards；旧的 board=all／board=1（全部板块）已取消，落到讨论区首页
+        // 板塊 id 見 lib/discuss-boards；舊的 board=all／board=1（全部板塊）已取消，落到討論區首頁
         board: ['suggestion', 'bug', 'resource', 'other', 'history'].includes(g('board')) ? g('board') : '',
     };
 }

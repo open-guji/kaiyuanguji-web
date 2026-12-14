@@ -1,6 +1,6 @@
 'use client';
 
-// 讨论区左栏：版块、正在被讨论的书、按书号直达。首页与版块页共用，点一项换右边内容，左栏不动。
+// 討論區左欄：版塊、正在被討論的書、按書號直達。首頁與版塊頁共用，點一項換右邊內容，左欄不動。
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -18,7 +18,7 @@ const item = (on: boolean): React.CSSProperties => ({
 });
 const head: React.CSSProperties = { margin: '14px 0 4px', padding: '0 8px', fontSize: 12, color: 'var(--color-ink-3)' };
 
-/** `board`：当前板块（'' ＝ 在首页）；`book`：当前书 */
+/** `board`：當前板塊（'' ＝ 在首頁）；`book`：當前書 */
 export default function DiscussNav({ board, book }: { board: string; book?: string }) {
     const router = useRouter();
     const { rows, titles } = useActiveBooks();
@@ -26,18 +26,18 @@ export default function DiscussNav({ board, book }: { board: string; book?: stri
     const [id, setId] = useState('');
     const shown = (rows ?? []).slice(0, SHOW);
     return (
-        <nav aria-label="讨论区导航" data-testid="discuss-nav" className="w-full shrink-0 lg:sticky lg:top-[calc(var(--nav-h)+1rem)] lg:w-[230px] lg:self-start lg:border-r lg:pr-3" style={line}>
-            <Link href="/discuss" aria-current={!board && !book ? 'page' : undefined} style={item(!board && !book)}>最近讨论</Link>
-            <Link href="/discuss?board=history" aria-current={board === 'history' ? 'page' : undefined} style={item(board === 'history')} title="你提交过的判字、改字、讨论和反馈">讨论历史</Link>
-            <div style={head}>版块</div>
+        <nav aria-label="討論區導航" data-testid="discuss-nav" className="w-full shrink-0 lg:sticky lg:top-[calc(var(--nav-h)+1rem)] lg:w-[230px] lg:self-start lg:border-r lg:pr-3" style={line}>
+            <Link href="/discuss" aria-current={!board && !book ? 'page' : undefined} style={item(!board && !book)}>最近討論</Link>
+            <Link href="/discuss?board=history" aria-current={board === 'history' ? 'page' : undefined} style={item(board === 'history')} title="你提交過的判字、改字、討論和反饋">討論歷史</Link>
+            <div style={head}>版塊</div>
             <ul className="m-0 list-none p-0">
                 {BOARDS.map((b) => (
                     <li key={b.id}><Link href={`/discuss?board=${b.id}`} aria-current={board === b.id ? 'page' : undefined} style={item(board === b.id)} title={b.hint}>{b.label}</Link></li>
                 ))}
             </ul>
-            <div style={head}>正在被讨论的书</div>
-            {rows === undefined && <p className="m-0 px-2 text-[13px]" style={{ color: 'var(--color-ink-3)' }}>读取中…</p>}
-            {rows === null && <p className="m-0 px-2 text-[13px]" style={{ color: 'var(--color-ink-3)' }}>暂时读不到。</p>}
+            <div style={head}>正在被討論的書</div>
+            {rows === undefined && <p className="m-0 px-2 text-[13px]" style={{ color: 'var(--color-ink-3)' }}>讀取中…</p>}
+            {rows === null && <p className="m-0 px-2 text-[13px]" style={{ color: 'var(--color-ink-3)' }}>暫時讀不到。</p>}
             <ul className="m-0 list-none p-0" data-testid="discuss-nav-books">
                 {shown.map((b) => (
                     <li key={b.book}>
@@ -49,8 +49,8 @@ export default function DiscussNav({ board, book }: { board: string; book?: stri
                 ))}
             </ul>
             <form className="mt-3 flex gap-1 px-1" onSubmit={(e) => { e.preventDefault(); if (/^[0-9a-z]{4,24}$/.test(id.trim())) router.push(`/discuss?book=${id.trim()}`); }}>
-                <input value={id} onChange={(e) => setId(e.target.value)} placeholder="书号直达" aria-label="书号" className="min-w-0 flex-1 rounded border px-2 py-1 text-[13px]" style={line} />
-                <button type="submit" className="rounded border px-2 py-1 text-[13px]" style={line}>进入</button>
+                <input value={id} onChange={(e) => setId(e.target.value)} placeholder="書號直達" aria-label="書號" className="min-w-0 flex-1 rounded border px-2 py-1 text-[13px]" style={line} />
+                <button type="submit" className="rounded border px-2 py-1 text-[13px]" style={line}>進入</button>
             </form>
         </nav>
     );

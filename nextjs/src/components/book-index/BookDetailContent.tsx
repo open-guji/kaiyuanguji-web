@@ -271,7 +271,7 @@ export default function BookDetailContent({ id, initialDetail }: BookDetailConte
      */
 
     return (
-        <LayoutWrapper hideFooter convertText={false}>
+        <LayoutWrapper hideFooter>
             {redirectedFrom && (
                 <div
                     role="status"

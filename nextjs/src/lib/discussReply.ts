@@ -1,4 +1,4 @@
-/** 讨论回复（Worker discuss_reply 表，经 /api/discuss-reply）：加、改、删与本人凭据。凭据（editKey）只存在本机浏览器，服务端只存它的哈希。 */
+/** 討論回覆（Worker discuss_reply 表，經 /api/discuss-reply）：加、改、刪與本人憑據。憑據（editKey）只存在本機瀏覽器，服務端只存它的哈希。 */
 export const DISCUSS_REPLY_API = '/api/discuss-reply';
 
 export type ReplyRow = { id: string; name: string; member: string; text: string; ts: number; edited_ts: number | null; staff?: boolean };
@@ -7,7 +7,7 @@ export type RefKind = 'item' | 'span' | 'feedback' | 'entity' | 'page' | 'meta';
 const KEYS = 'kyg-dr-keys';
 type KeyMap = Record<string, string>;
 const readKeys = (): KeyMap => { try { return JSON.parse(localStorage.getItem(KEYS) ?? '{}') as KeyMap; } catch { return {}; } };
-const writeKeys = (m: KeyMap) => { try { localStorage.setItem(KEYS, JSON.stringify(m)); } catch { /* 存不了就算了：只是以后不能改删 */ } };
+const writeKeys = (m: KeyMap) => { try { localStorage.setItem(KEYS, JSON.stringify(m)); } catch { /* 存不了就算了：只是以後不能改刪 */ } };
 export const keyOf = (id: string): string => readKeys()[id] ?? '';
 export const forget = (id: string) => { const m = readKeys(); delete m[id]; writeKeys(m); };
 export const newEditKey = (): string => {
@@ -16,7 +16,7 @@ export const newEditKey = (): string => {
     return [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
 };
 
-/** 讨论目标（`item~pi_…`、`span~…`）→ 回复挂的对象 */
+/** 討論目標（`item~pi_…`、`span~…`）→ 回覆掛的對象 */
 export function refOf(target: string): { kind: RefKind; id: string } {
     if (target.startsWith('item~')) return { kind: 'item', id: target.slice(5) };
     if (target.startsWith('entity~')) return { kind: 'entity', id: target };
@@ -33,7 +33,7 @@ async function call(body: unknown): Promise<{ ok: boolean; status: number; error
         return { ok: false, status: 0 };
     }
 }
-const msg = (r: { status: number; error?: string }) => (r.status === 429 ? '提交太频繁，请稍后再试' : r.status === 0 ? '网络出错，请稍后再试' : r.error || `提交失败（${r.status}）`);
+const msg = (r: { status: number; error?: string }) => (r.status === 429 ? '提交太頻繁，請稍後再試' : r.status === 0 ? '網絡出錯，請稍後再試' : r.error || `提交失敗（${r.status}）`);
 
 export async function listReplies(kind: RefKind, id: string): Promise<ReplyRow[] | null> {
     try {
@@ -52,7 +52,7 @@ export async function replyCounts(kind: RefKind, book: string): Promise<Record<s
     } catch { return null; }
 }
 
-/** 加一条回复；成功返回 { reply }，失败返回 { error } */
+/** 加一條回覆；成功返回 { reply }，失敗返回 { error } */
 export async function addReply(d: { kind: RefKind; id: string; book: string; volume: string; name: string; text: string }): Promise<{ reply?: ReplyRow; error?: string }> {
     const editKey = newEditKey();
     const r = await call({ op: 'add', ref_kind: d.kind, ref_id: d.id, book_id: d.book, volume: d.volume, name: d.name, text: d.text, editKey });

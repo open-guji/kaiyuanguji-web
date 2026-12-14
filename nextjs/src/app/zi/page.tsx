@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 
 export default function ZiPage() {
     return (
-        <LayoutWrapper>
+        <LayoutWrapper convertText>
             <ZiDictionary />
         </LayoutWrapper>
     );
