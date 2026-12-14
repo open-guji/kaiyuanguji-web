@@ -18,6 +18,9 @@ export const NO_CONVERT_ATTR = 'data-no-convert';
 const ATTRS = ['placeholder', 'title', 'aria-label'] as const;
 const SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'TEXTAREA', 'CODE', 'PRE', 'NOSCRIPT']);
 
+/** 至少两个汉字才转：整段只有一个字的文本节点几乎都是数据（字典里的字头、字形按钮），界面文字没有这么短的 */
+const HAN2 = /[\u3400-\u9fff][^\u3400-\u9fff]*[\u3400-\u9fff]/;
+
 type Convert = (text: string) => string;
 let converter: Promise<Convert> | null = null;
 
