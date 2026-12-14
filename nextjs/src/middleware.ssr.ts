@@ -303,6 +303,8 @@ export const config = {
     // 前面各项是原来的条目／阅读／sitemap 路径，保留是为了它们仍各自命中、顺序不变。
     matcher: [
         '/book-index', '/item/:id', '/item/:id/read', '/read/:id/:path*', '/sitemap-index.xml', '/sitemaps/:name',
-        '/((?!api/|oauth/|\\.well-known/|_next/).*)',
+        // 末项只对「不是 www.openguji.com」的主机生效：规范主机上的普通页面不需要域名跳转，没必要为它们各跑一次边缘函数（EdgeOne 套餐按执行次数计）。
+        // 用 missing 而不是 has：若平台没按 Host 头匹配，退回原来的「所有路径都进中间件」，只是多耗执行次数，不会让旧域名跳转失效。
+        { source: '/((?!api/|oauth/|\\.well-known/|_next/).*)', missing: [{ type: 'host', value: 'www\\.openguji\\.com' }] },
     ],
 };
