@@ -18,21 +18,9 @@ const config: Config = {
       },
       // 字体配置
       fontFamily: {
-        serif: [
-          "SimSun",
-          "Songti SC",
-          "STSong",
-          "Noto Serif SC",
-          "serif",
-        ],
-        sans: [
-          "system-ui",
-          "-apple-system",
-          "BlinkMacSystemFont",
-          "Segoe UI",
-          "Roboto",
-          "sans-serif",
-        ],
+        // 与 globals.css 的 --font-serif／--font-sans 同源（含 KygZi 生僻字兜底），别在这里另写一份
+        serif: ["var(--font-serif)"],
+        sans: ["var(--font-sans)"],
       },
       // 响应式断点（与 Flutter 版本一致）
       screens: {

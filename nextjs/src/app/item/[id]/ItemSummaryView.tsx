@@ -29,7 +29,7 @@ export default function ItemSummaryView({ s, source, version }: { s: ItemSummary
     const { convert } = useConvert();
     const t = useSiteT();
     return (
-        <LayoutWrapper hideFooter>
+        <LayoutWrapper hideFooter convertText={false}>
             {/* data-ssr-source／data-ssr-version：取数走的哪条路、哪一版数据；排查与发版后实测（W2-3）用 */}
             <article data-ssr-item={s.id} data-ssr-source={source} data-ssr-version={version} style={S.article}>
                 <h1 style={S.h1}>

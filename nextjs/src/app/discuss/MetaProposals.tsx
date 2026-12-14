@@ -24,7 +24,7 @@ export function MetaProposals({ record, title }: { record: string; title: string
     return (
         <section className="mb-4" data-testid="meta-proposals">
             <div className="mb-2 flex flex-wrap items-center gap-3">
-                <h2 className="m-0 text-[16px]" style={{ fontFamily: 'var(--font-serif)' }}>书目信息纠错</h2>
+                <h2 className="m-0 text-[16px]">书目信息纠错</h2>
                 {canSuggest && <button type="button" className={btn} style={{ ...line, background: 'var(--color-ink)', color: 'var(--color-paper)' }} onClick={() => setAdding((v) => !v)} data-testid="meta-add">{adding ? '收起' : '提出纠错'}</button>}
                 {!canSuggest && <span className="text-[12px]" style={{ color: 'var(--color-ink-3)' }}>这类条目暂不接收纠错，请用「提一条元数据反馈」。</span>}
             </div>
@@ -113,8 +113,8 @@ function ItemCard({ it, canDecide, onChanged }: { it: MetaItemView; canDecide: b
             {it.decisions.slice(-3).map((d) => (
                 <p key={d.id} className="my-1 text-[13px]" style={{ color: 'var(--color-ink-2)' }}>
                     裁决：{({ adopt: '采纳', adopt_modified: '采纳（有修改）', reject: '不采纳', defer: '暂缓', route: '转交', reopen: '重开' } as Record<string, string>)[d.kind] ?? d.kind}
-                    {d.kind.startsWith('adopt') && formatValue(it.field, d.value) ? `：${formatValue(it.field, d.value)}` : ''}
-                    {d.note ? `——${d.note}` : ''}{d.kind.startsWith('adopt') ? (d.landed ? '（已写入目录）' : '（待写入目录）') : ''}
+                    {d.kind.startsWith('adopt') && formatValue(it.field, d.value) ? <span data-no-convert>{`：${formatValue(it.field, d.value)}`}</span> : ''}
+                    {d.note ? <span data-no-convert>{`——${d.note}`}</span> : ''}{d.kind.startsWith('adopt') ? (d.landed ? '（已写入目录）' : '（待写入目录）') : ''}
                 </p>
             ))}
             {canDecide && open && (
@@ -150,7 +150,7 @@ function ProposalRow({ field, p, item, open, canDecide, note, run }: {
         <li className="my-1 text-[14px]">
             <span style={{ color: 'var(--color-ink-3)' }}>{p.whoKind === 'member' ? `会员 ${p.who}` : '匿名'}：</span>
             {ACTION_LABEL[p.action]}{p.action !== 'report' ? `「${formatValue(field, p.value)}」` : ''}
-            {p.note ? <span style={{ color: 'var(--color-ink-2)' }}>　{p.note}</span> : null}
+            {p.note ? <span data-no-convert style={{ color: 'var(--color-ink-2)' }}>　{p.note}</span> : null}
             {p.basis.length > 0 && <span className="text-[12px]" style={{ color: 'var(--color-ink-3)' }}>　依据：{p.basis.map((b) => `${BASIS_LABEL[b.type] ?? b.type} ${b.ref || b.note}`).join('；')}</span>}
             {p.edited ? <span className="text-[12px]" style={{ color: 'var(--color-ink-3)' }}>（已修改）</span> : null}
             {p.adopted ? <span className="text-[12px]" style={{ color: 'var(--color-ink-3)' }}>（已采纳）</span> : null}

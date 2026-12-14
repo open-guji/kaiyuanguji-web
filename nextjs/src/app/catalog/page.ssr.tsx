@@ -67,7 +67,7 @@ export default async function CatalogRoute({ searchParams }: Props) {
     if (!works) notFound();
     // 目录是分支页，与首页、元数据、阅读、关于共用页脚（用户 9-30 反馈，overview#322；取代 overview#267 的「不要页脚」）
     return (
-        <LayoutWrapper>
+        <LayoutWrapper convertText={false}>
             <CatalogClient tree={tree} selectedId={r.node.id} page={r.page} pageCount={r.pageCount} works={works} />
         </LayoutWrapper>
     );

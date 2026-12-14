@@ -367,7 +367,7 @@ function Reader({ id, initial, bookTitle, edition, sources, seed, lead }: Reader
 export default function ReaderClient(props: ReaderClientProps) {
     return (
         <BimLocaleProvider>
-            <LayoutWrapper hideFooter>
+            <LayoutWrapper hideFooter convertText={false}>
                 <Reader {...props} />
             </LayoutWrapper>
         </BimLocaleProvider>

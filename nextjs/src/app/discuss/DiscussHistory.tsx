@@ -61,7 +61,7 @@ export default function DiscussHistory() {
     let lastDay = '';
     return (
         <main className="min-w-0 flex-1" data-testid="discuss-history">
-            <h1 className="m-0 text-[24px]" style={{ fontFamily: 'var(--font-serif)' }}>讨论历史</h1>
+            <h1 className="m-0 text-[24px]">讨论历史</h1>
             <p className="mt-1 text-[13px]" style={{ color: 'var(--color-ink-3)' }}>你登录后提交过的判字、改字、条目讨论和反馈，按时间排，只有你自己看得到。登录前以匿名身份提交的不在这里。</p>
             {state.status === 'loading' && <p>读取中…</p>}
             {state.status === 'anon' && <p data-testid="history-login">登录后才能看到自己的讨论历史。<Link href="/register" className="underline">去登录</Link></p>}
@@ -88,7 +88,7 @@ export default function DiscussHistory() {
                                             {it.ts ? ` · ${stamp(it.ts).slice(11)}` : ''}
                                         </div>
                                         <div className="mt-1">{it.t === 'feedback' ? <Link href={hrefOfHistory(it)} className="underline">{d.head}</Link> : d.head}</div>
-                                        {d.body && <p className="og-fb-body my-1 text-[13px]" style={{ color: 'var(--color-ink-2)' }}>{d.body.length > 200 ? `${d.body.slice(0, 200)}…` : d.body}</p>}
+                                        {d.body && <p className="og-fb-body my-1 text-[13px]" data-no-convert style={{ color: 'var(--color-ink-2)' }}>{d.body.length > 200 ? `${d.body.slice(0, 200)}…` : d.body}</p>}
                                         {it.t === 'feedback' && it.reply && <p className="my-1 text-[13px]" style={{ color: 'var(--color-ink-2)' }}>站方回复：{it.reply}</p>}
                                     </div>
                                 </li>

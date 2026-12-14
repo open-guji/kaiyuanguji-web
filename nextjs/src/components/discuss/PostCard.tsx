@@ -18,7 +18,7 @@ export default function PostCard({ id, refKind = 'feedback', head, body, replyHi
     return (
         <article className="rounded border p-3 text-[14px]" style={{ ...line, backgroundColor: 'var(--color-raise)' }} data-testid="post-card" data-open={open ? 'true' : 'false'} data-mine={mine ? 'true' : undefined}>
             <header className="text-[12px]" style={{ color: 'var(--color-ink-3)' }}>{head}</header>
-            <p className="og-fb-body my-2" data-testid="post-body"
+            <p className="og-fb-body my-2" data-testid="post-body" data-no-convert
                 style={open ? { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } : { display: '-webkit-box', WebkitLineClamp: clamp, WebkitBoxOrient: 'vertical', overflow: 'hidden', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
                 {body}
             </p>

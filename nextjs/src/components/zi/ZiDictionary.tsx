@@ -162,7 +162,7 @@ export default function ZiDictionary() {
             <a
                 href="/zi"
                 onClick={(e) => { e.preventDefault(); go(''); }}
-                className="shrink-0 font-serif text-base tracking-widest hover:text-vermilion mobile:text-xl"
+                className="shrink-0 text-base tracking-widest hover:text-vermilion mobile:text-xl"
             >汉字字典</a>
             <div className="min-w-0 flex-1 tablet:max-w-[640px]"><SearchBox onSearch={search} /></div>
             <a
@@ -276,7 +276,7 @@ function CodeHits({ hits, onGo, onClose }: { hits: CodeHitsData; onGo: (c: strin
                         <li key={code} className="flex gap-2">
                             <span className="w-14 shrink-0 font-mono text-secondary">{code}</span>
                             <span className="flex flex-wrap gap-1">
-                                {chars.map((c) => <button key={c} type="button" onClick={() => onGo(c)} className="font-serif text-xl hover:text-vermilion">{c}</button>)}
+                                {chars.map((c) => <button key={c} type="button" onClick={() => onGo(c)} className="text-xl hover:text-vermilion">{c}</button>)}
                             </span>
                         </li>
                     ))}
@@ -312,7 +312,7 @@ function Tile({ p, group, onGo }: { p: Partner; group: Group; onGo: (c: string) 
             title={`U+${hex(p.ch)}：${p.sources.map(sourceLabel).join('、')}`}
             className={`flex min-w-[68px] max-w-[132px] flex-col items-center gap-1 rounded-lg border bg-white px-2 pb-1.5 pt-2 text-center hover:border-ink ${p.confirmed && group.key === 'var' ? 'border-vermilion ring-1 ring-inset ring-vermilion' : 'border-border'}`}
         >
-            <span className="font-serif text-[34px] leading-tight">{p.ch}</span>
+            <span className="text-[34px] leading-tight">{p.ch}</span>
             {role && <span className="text-xs text-vermilion">{role}</span>}
             <span className="flex flex-wrap justify-center gap-1">
                 {shown.map((s) => <SourceTag key={s} src={s} />)}
@@ -352,19 +352,19 @@ function CharView({ ch, rec, alias, index, opt, showRelated, onGo, onZid, childr
             <header className="grid grid-cols-1 items-center gap-6 border-b-2 border-ink pb-5 mobile:grid-cols-[auto_minmax(0,1fr)]">
                 <div
                     aria-label="字头"
-                    className="grid aspect-square w-[150px] place-items-center border border-border bg-white font-serif text-[108px] leading-none"
+                    className="grid aspect-square w-[150px] place-items-center border border-border bg-white text-[108px] leading-none"
                     style={{ backgroundImage: 'linear-gradient(#e7e2d6,#e7e2d6),linear-gradient(#e7e2d6,#e7e2d6)', backgroundSize: '1px 100%,100% 1px', backgroundPosition: 'center', backgroundRepeat: 'no-repeat' }}
                 >{placeholder ? <PuaPlaceholder cp={cp} size="large" /> : ch}</div>
                 <div>
                     <div className="text-sm tabular-nums text-secondary">U+{hex(ch)} · 十进制 {cp}</div>
-                    <h1 className="mb-2.5 mt-1 font-serif text-4xl">{placeholder ? (alias?.find((a) => a[1])?.[1] || `U+${hex(ch)}`) : ch}</h1>
+                    <h1 className="mb-2.5 mt-1 text-4xl">{placeholder ? (alias?.find((a) => a[1])?.[1] || `U+${hex(ch)}`) : ch}</h1>
                     <div className="flex flex-wrap gap-1.5 text-[13px]">
                         {block && <span className="rounded-full bg-vermilion/10 px-2.5 py-0.5 text-vermilion">汉字 · {block}</span>}
                         {foreign && <span className="rounded-full bg-black/5 px-2.5 py-0.5 text-secondary">外来私用码</span>}
                         {rec?.s ? <span className="rounded-full border border-border bg-white px-2.5 py-0.5">{rec.s} 画</span> : null}
                         {rs.map((r) => (
                             <span key={`${r.num}.${r.extra}`} className="rounded-full border border-border bg-white px-2.5 py-0.5">
-                                部首 <span className="font-serif">{r.radical}</span>{r.simplified ? '（简化）' : ''} · 部外 {r.extra} 画
+                                部首 <span>{r.radical}</span>{r.simplified ? '（简化）' : ''} · 部外 {r.extra} 画
                             </span>
                         ))}
                         {rec?.kx && <span className="rounded-full border border-border bg-white px-2.5 py-0.5">康熙 {rec.kx}</span>}
@@ -402,7 +402,7 @@ function CharView({ ch, rec, alias, index, opt, showRelated, onGo, onZid, childr
                         <Section title="构形 IDS" desc="地区标记：通用＝各地字形相同">
                             {rec.ids?.length ? rec.ids.map(([seq, reg]) => (
                                 <div key={`${seq}${reg}`} className="flex items-baseline gap-2 py-0.5">
-                                    <span className="font-serif text-[22px] tracking-wide">{seq}</span>
+                                    <span className="text-[22px] tracking-wide">{seq}</span>
                                     {reg && <span className="rounded bg-black/5 px-1.5 text-xs text-secondary">{idsRegionLabel(reg)}</span>}
                                 </div>
                             )) : <p className="text-sm text-secondary">无</p>}
@@ -443,7 +443,7 @@ function FormsSection({ forms, index, onGo, onZid }: {
             <div className="flex flex-wrap gap-2">
                 {shown.map(([key, src, ref]) => (
                     <span key={`${key}${src}${ref}`} title={ref} className="flex flex-col items-center gap-1 rounded-lg border border-border bg-white px-2 py-1.5">
-                        <span className="font-serif text-lg">{key.replace(/\.$/, '')}</span>
+                        <span className="text-lg">{key.replace(/\.$/, '')}</span>
                         <SourceTag src={src} />
                         <ZidLinks ids={key} rows={zids} onZid={onZid} />
                         {ref.split(';').filter((r) => /^U\+[0-9A-F]{4,6}$/.test(r)).map((r) => (
@@ -489,7 +489,7 @@ function RegionGlyphs({ ch, rec, simp, onGo }: { ch: string; rec: ZiRecord; simp
                                     <th className="py-1 text-left text-xs font-normal text-secondary">
                                         {row.own ? row.role : (
                                             <button type="button" onClick={() => onGo(row.ch)} className="hover:text-vermilion">
-                                                <span className="font-serif text-lg text-ink">{row.ch}</span> {row.role}
+                                                <span className="text-lg text-ink">{row.ch}</span> {row.role}
                                             </button>
                                         )}
                                     </th>
@@ -531,7 +531,7 @@ function IrgTable({ ch, src }: { ch: string; src?: Record<string, string[]> }) {
                     <tr key={k} className="border-b border-border">
                         <td
                             lang={lang}
-                            className="py-1 font-serif text-[28px] leading-none"
+                            className="py-1 text-[28px] leading-none"
                             style={regionFont && GLYPH_REGIONS.some((r) => r.irg === k) ? { fontFamily: REGION_FONT_FAMILY } : undefined}
                         >{ch}</td>
                         <td>{name}</td>
@@ -662,7 +662,7 @@ function RelationGraph({ ch, rec, index, opt, setShowNear, onGo }: {
                                     textAnchor="middle"
                                     dominantBaseline="central"
                                     fontSize={n.r * 1.25}
-                                    className="font-serif"
+                                   
                                     fill={center ? '#8B0000' : '#2b2b2b'}
                                 >{n.ch}</text>
                             </g>

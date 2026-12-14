@@ -110,7 +110,7 @@ export default function ZiHome({ index, error, onSearch, onGo, onZid, onZList, s
         <div className="mx-auto w-full max-w-[1080px] px-4 pb-16 tablet:px-8">
             {/* 查字 */}
             <section className="pb-8 pt-10 text-center tablet:pt-16">
-                <h1 className="font-serif text-4xl tracking-[0.2em] tablet:text-5xl">汉字字典</h1>
+                <h1 className="text-4xl tracking-[0.2em] tablet:text-5xl">汉字字典</h1>
                 <p className="mx-auto mt-3 max-w-[560px] text-[15px] leading-relaxed text-secondary">
                     查一个汉字的异体、繁简、通假、形近字，每条关系都标明出自哪部字典。
                 </p>
@@ -155,7 +155,7 @@ export default function ZiHome({ index, error, onSearch, onGo, onZid, onZList, s
                                                     type="button"
                                                     onClick={() => onGo(c)}
                                                     title={`查「${c}」`}
-                                                    className="grid h-10 w-10 place-items-center rounded-md border border-border bg-paper/40 font-serif text-[24px] leading-none hover:border-vermilion hover:text-vermilion"
+                                                    className="grid h-10 w-10 place-items-center rounded-md border border-border bg-paper/40 text-[24px] leading-none hover:border-vermilion hover:text-vermilion"
                                                 >{c}</button>
                                             ))}
                                         </span>
@@ -198,7 +198,7 @@ export default function ZiHome({ index, error, onSearch, onGo, onZid, onZList, s
 function Stat({ n, label, small = false, onClick }: { n: string; label: string; small?: boolean; onClick?: () => void }) {
     const body = (
         <>
-            <div className={`font-serif tabular-nums ${small ? 'text-2xl leading-9' : 'text-3xl'}`}>{n}</div>
+            <div className={`tabular-nums ${small ? 'text-2xl leading-9' : 'text-3xl'}`}>{n}</div>
             <div className="mt-1 text-[13px] text-secondary">{label}</div>
         </>
     );
@@ -252,7 +252,7 @@ function ZidIntro({ index, onZid, onZList }: { index: ZiIndex; onZid: (n: number
                 Unicode 还没收的字，本项目给它编号 zid（Z1、Z2…，从 1 起、只增不回收），记它的 IDS、最近字和 IRG 工作集、国标等外界编号。
                 现在大多来自项目组字表，状态是草稿；字体里还没有字形，先按 IDS 显示。可以按部件筛，如
                 {['木', '鳥', '金', '口'].map((c) => (
-                    <button key={c} type="button" onClick={() => onZList(c)} className="mx-0.5 font-serif text-ink underline decoration-border underline-offset-4 hover:text-vermilion">{c}</button>
+                    <button key={c} type="button" onClick={() => onZList(c)} className="mx-0.5 text-ink underline decoration-border underline-offset-4 hover:text-vermilion">{c}</button>
                 ))}。
             </p>
             {index.zid && (

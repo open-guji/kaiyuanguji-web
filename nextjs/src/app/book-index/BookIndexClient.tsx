@@ -131,7 +131,7 @@ function BookIndexContent() {
   // 元数据是分支页，有页脚（用户 9-30 反馈）
   if (!searchQuery) {
     return (
-      <LayoutWrapper>
+      <LayoutWrapper convertText={false}>
         <BidUrlProvider buildUrl={entryHref}>
           <div className={`${styles.page} ${styles.home}`}>
             <MetaHome source={source} transport={transport} />
@@ -143,7 +143,7 @@ function BookIndexContent() {
 
   // 检索结果
   return (
-    <LayoutWrapper>
+    <LayoutWrapper convertText={false}>
       {/* 条目链接一律是 /item/<id>（真 <a href>：新标签页、复制链接都对）；组件库默认现也是 /item/<id> */}
       <BidUrlProvider buildUrl={entryHref}>
       <div className={`${styles.page} ${styles.withQuery}`}>

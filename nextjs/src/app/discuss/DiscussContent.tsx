@@ -114,11 +114,11 @@ function Discussion({ id, vol, target, th, book, rn = 0 }: { id: string; vol: st
             </div>
             {open && (
                 <div className="mt-2">
-                    {old.map((r, i) => <p key={`o${i}`} className="my-1"><b>{r.name}</b>：{r.text}</p>)}
+                    {old.map((r, i) => <p key={`o${i}`} className="my-1"><b data-no-convert>{r.name}</b><span data-no-convert>：{r.text}</span></p>)}
                     {rows === null && <p className="my-1" style={{ color: 'var(--color-ink-3)' }}>读取中…</p>}
                     {(rows ?? []).map((r) => (
                         <p key={r.id} className="my-1" data-testid="discuss-reply">
-                            <b>{r.name}</b>{r.staff && <span className="ml-1 rounded border px-1 text-[11px]" style={line}>站方</span>}：
+                            <b data-no-convert>{r.name}</b>{r.staff && <span className="ml-1 rounded border px-1 text-[11px]" style={line}>站方</span>}：
                             {editing?.id === r.id ? (
                                 <>
                                     <input value={editing.text} maxLength={REPLY_MAX} onChange={(e) => setEditing({ id: r.id, text: e.target.value })} aria-label="修改回复" className="min-w-[200px] rounded border px-2 py-1" style={line} />
@@ -127,7 +127,7 @@ function Discussion({ id, vol, target, th, book, rn = 0 }: { id: string; vol: st
                                 </>
                             ) : (
                                 <>
-                                    {r.text}{r.edited_ts ? <span style={{ color: 'var(--color-ink-3)' }}>（已改）</span> : null}
+                                    <span data-no-convert>{r.text}</span>{r.edited_ts ? <span style={{ color: 'var(--color-ink-3)' }}>（已改）</span> : null}
                                     {keyOf(r.id) && (
                                         <span className="ml-2" style={{ color: 'var(--color-ink-3)' }}>
                                             <button type="button" onClick={() => setEditing({ id: r.id, text: r.text })} className="underline">改</button>
@@ -181,8 +181,8 @@ function SpanSection({ book, vol }: { book: string; vol: string }) {
                                 <span>读者提出 · {g.people} 人</span>
                                 <Link className="ml-auto text-[12px] underline" href={`/proofing/${book}/${vol}${g.u !== undefined ? `?u=${g.u}` : ''}`}>看原图</Link>
                             </div>
-                            <p className="my-1 text-[15px]">{first?.old ? <>原文「{first.old}」</> : null}{first?.new ? <> → 建议「{first.new}」</> : null}</p>
-                            {first?.note && <p className="my-1 text-[13px]" style={{ color: 'var(--color-ink-2)' }}>{first.note}</p>}
+                            <p className="my-1 text-[15px]" data-no-convert>{first?.old ? <>原文「{first.old}」</> : null}{first?.new ? <> → 建议「{first.new}」</> : null}</p>
+                            {first?.note && <p className="my-1 text-[13px]" data-no-convert style={{ color: 'var(--color-ink-2)' }}>{first.note}</p>}
                             <Discussion id={g.target} vol={vol} target={g.target} th={th} book={book} />
                         </li>
                     );
@@ -227,7 +227,7 @@ function MetaDiscussion({ book, title }: { book: string; title: string }) {
                 </span>
             </div>
             <MetaProposals record={book} title={title} />
-            <h2 className="mt-4 mb-2 text-[16px]" style={{ fontFamily: 'var(--font-serif)' }}>其他元数据反馈</h2>
+            <h2 className="mt-4 mb-2 text-[16px]">其他元数据反馈</h2>
             {rows === undefined && <p>读取中…</p>}
             {rows === null && <p role="alert">暂时读不到，请稍后再试。</p>}
             {rows && shown.length === 0 && <p className="text-[14px]" style={{ color: 'var(--color-ink-3)' }}>{rows.length === 0 ? '这本书还没有元数据（书名、作者、版本等）的反馈。' : '没有待处理的元数据反馈。'}</p>}
@@ -235,8 +235,8 @@ function MetaDiscussion({ book, title }: { book: string; title: string }) {
                 {shown.map((it) => (
                     <li key={it.id} className="rounded border p-3" style={{ ...line, backgroundColor: 'var(--color-raise)' }}>
                         <div className="text-[12px]" style={{ color: 'var(--color-ink-3)' }}>{boardLabel(it.type)} · {FB_STATUS[it.status] ?? it.status}{it.createdAt ? ` · ${it.createdAt.slice(0, 10)}` : ''}{it.editedAt ? ' · 已修改' : ''}</div>
-                        <p className="my-1 text-[14px]">{it.content}</p>
-                        {it.reply && <p className="my-1 text-[13px]" style={{ color: 'var(--color-ink-2)' }}>回复：{it.reply}</p>}
+                        <p className="my-1 text-[14px]" data-no-convert>{it.content}</p>
+                        {it.reply && <p className="my-1 text-[13px]" style={{ color: 'var(--color-ink-2)' }}>回复：<span data-no-convert>{it.reply}</span></p>}
                         <FeedbackExtras item={it} onChanged={() => load(true)} />
                     </li>
                 ))}
@@ -251,7 +251,7 @@ function BoardView({ board }: { board: string }) {
     return (
         <DiscussShell board={cur.id}>
             <main className="min-w-0 flex-1" data-testid="discuss-board">
-                <h1 className="m-0 text-[24px]" style={{ fontFamily: 'var(--font-serif)' }}>{cur.label}</h1>
+                <h1 className="m-0 text-[24px]">{cur.label}</h1>
                 <p className="mt-1 text-[13px]" style={{ color: 'var(--color-ink-3)' }}>{cur.hint}</p>
                 <FeedbackPageContent board={cur.id} />
             </main>
@@ -307,7 +307,7 @@ function BookView({ q }: { q: DiscussQuery }) {
     return (
         <div className="mx-auto max-w-[1400px] px-4 py-4" data-testid="discuss-book">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2" data-testid="discuss-book-head">
-                <h1 className="m-0 text-[24px]" style={{ fontFamily: 'var(--font-serif)' }}>{convert(title || q.book)}</h1>
+                <h1 className="m-0 text-[24px]">{convert(title || q.book)}</h1>
                 <div className="flex gap-2" role="tablist" aria-label="讨论类别">
                     <button type="button" role="tab" aria-selected={q.tab !== 'meta'} style={chip(q.tab !== 'meta')} onClick={() => go({ tab: 'text' })}>文本讨论</button>
                     <button type="button" role="tab" aria-selected={q.tab === 'meta'} style={chip(q.tab === 'meta')} onClick={() => go({ tab: 'meta' })}>元数据讨论</button>

@@ -31,7 +31,7 @@ export default function ProofingNotice({ id, vol, feedbackVol }: { id: string; v
                 <span
                     aria-hidden="true"
                     className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-lg font-bold"
-                    style={{ backgroundColor: 'var(--color-zhu)', color: '#fff', fontFamily: 'var(--font-serif, serif)' }}
+                    style={{ backgroundColor: 'var(--color-zhu)', color: '#fff' }}
                 >
                     {fb ? '反' : '校'}
                 </span>
