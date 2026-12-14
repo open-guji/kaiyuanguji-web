@@ -167,7 +167,9 @@ export function createItemFetcher(opts: ItemFetcherOptions) {
             // force-cache：让页面保持 ISR（带 s-maxage），no-store 会把整页变成动态渲染、CDN 不缓存
             const timeout = timeoutSignal(timeoutMs);
             try {
-                const init: RequestInit = { signal: timeout.signal };
+                // 数据站对无 UA 请求会 302 到 /for-crawlers.html（12-14 起的反爬规则）；边缘函数的 fetch 不带 UA，
+                // 不带这个头就读到 HTML／502，草稿 id 重定向全部退到 307 兜底。
+                const init: RequestInit = { signal: timeout.signal, headers: { 'User-Agent': 'openguji-ssr/1' } };
                 if (forceCache) init.cache = 'force-cache';
                 const res = await doFetch(url, init);
                 if (res.status >= 500 && attempt < retries) {
