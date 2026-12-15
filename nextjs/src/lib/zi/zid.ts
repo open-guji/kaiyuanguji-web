@@ -46,6 +46,7 @@ export const ZID_SCHEMES: Record<string, { name: string; desc: string }> = {
     irgws: { name: 'IRG 工作集', desc: 'IRG 工作集流水號（提交 Unicode 待審的字）' },
     gb: { name: '國標區位', desc: 'GB 2312／GB 12345／GB 7589／GB 7590 等國標的區位' },
     han: { name: '項目組字表', desc: '項目組字表的字 id' },
+    zbpua: { name: '字表私用區碼', desc: '項目組字表給這個字編的私用區碼位（只對來源標的字表版本有效，各版會變）' },
     cns: { name: 'CNS 11643', desc: '臺灣 CNS 11643 字面-碼' },
 };
 
