@@ -74,9 +74,14 @@ async function main() {
     if (!process.env.COS_SECRET_ID || !process.env.COS_SECRET_KEY || !bucket) { console.error('❌ 缺 COS_SECRET_ID／COS_SECRET_KEY／COS_BUCKET'); process.exit(1); }
     const { requireCosSdk } = await import('./lib/h1-sync-core.mjs');
     const COS = requireCosSdk();
-    const cos = new COS({ SecretId: process.env.COS_SECRET_ID, SecretKey: process.env.COS_SECRET_KEY, Timeout: 60 * 1000 });
+    const cos = new COS({ SecretId: process.env.COS_SECRET_ID, SecretKey: process.env.COS_SECRET_KEY, Timeout: 180 * 1000 });
     const head = (Key) => new Promise((ok) => cos.headObject({ Bucket: bucket, Region: region, Key }, (e) => ok(!e)));
-    const put = (Key, Body, CacheControl, ContentType = TYPE) => new Promise((ok, ko) => cos.putObject({ Bucket: bucket, Region: region, Key, Body, ContentType, CacheControl }, (e) => (e ? ko(e) : ok())));
+    // 大于 1 MB 的（如 z/all）分块传：整块单次上传在跨洋链路上会超时，重试时签名失效，报「签名无效」
+    const put = (Key, Body, CacheControl, ContentType = TYPE) => new Promise((ok, ko) => {
+        const done = (e) => (e ? ko(e) : ok());
+        if (Body.length > 1048576) cos.sliceUploadFile({ Bucket: bucket, Region: region, Key, Body, SliceSize: 1048576, ContentType, CacheControl }, done);
+        else cos.putObject({ Bucket: bucket, Region: region, Key, Body, ContentType, CacheControl }, done);
+    });
 
     let sent = 0, kept = 0, bytes = 0;
     const queue = [...files];
