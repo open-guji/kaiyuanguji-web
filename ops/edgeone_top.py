@@ -34,6 +34,8 @@ def top(zid, metric, title, hours, filters=None, limit=20):
 
 zid = os.environ.get('EDGEONE_DATA_ZONE_ID')
 F = [{'Key': 'url', 'Operator': 'equals', 'Value': ['/current/promotions.json']}]
-for m in ('l7Flow_request_ua', 'l7Flow_request_sip', 'l7Flow_request_country', 'l7Flow_request_statusCode', 'l7Flow_request_referers', 'l7Flow_outFlux_ua', 'l7Flow_outFlux_sip'):
-    top(zid, m, 'promotions.json 细分', 24, F, 12)
-top(zid, 'l7Flow_request_url', '24h 总请求 promotions', 24, F, 3)
+for h in (12, 24):
+    top(zid, 'l7Flow_outFlux_url', '出口流量按 URL', h, None, 8)
+    top(zid, 'l7Flow_request_url', 'promotions.json 请求数', h, F, 3)
+    top(zid, 'l7Flow_outFlux_url', 'promotions.json 流量', h, F, 3)
+    top(zid, 'l7Flow_request_url', '请求数按 URL', h, None, 6)
