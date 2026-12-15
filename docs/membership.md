@@ -75,7 +75,6 @@
 
 ### 回填与迁移（一次性）
 
-`.github/workflows/member-code-backfill.yml`（手动，默认 dry_run）：给没有会员号的会员发号并写索引；把 voter 是 UUID 的精校票／改字／讨论迁成会员号（旧键删掉；cellreview 的 Worker 不许删，旧键列在 summary 里请整理侧清）；反馈记录里的 `member` UUID 改成会员号。summary 只出计数和会员号，不出邮箱。要等会员号版上线正式站后再真跑。
 
 ## 昵称
 
