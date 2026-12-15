@@ -19,7 +19,7 @@ import {
     partners, roleText, sourceLabel, type Group, type Options, type Partner,
 } from '@/lib/zi/relations';
 import { GLYPH_REGIONS, REGION_FONT_FAMILY, regionFontCovers } from '@/lib/zi/region';
-import { basicZid, foreignSourceName, isForeignPua } from '@/lib/zi/pua';
+import { foreignSourceName, isPrivateUse } from '@/lib/zi/pua';
 import { findIds, findXref, parseZidQuery, zname } from '@/lib/zi/zid';
 import { useSiteLocale } from '@/lib/site-locale';
 import { localizeText } from '@/lib/ui-locale';
@@ -35,17 +35,12 @@ function readCharFromUrl(): string {
     return q.kind === 'char' ? q.ch : '';
 }
 
-/** 地址裏的未收字路由：?z=123、?z=list&q=&st=；?c= 是 basic 字體碼位（第 16 平面）的也轉到它的 zid */
+/** 地址裏的未收字路由：?z=123、?z=list&q=&st=*/
 function readZFromUrl(): ZRoute | null {
     if (typeof window === 'undefined') return null;
     const sp = new URLSearchParams(window.location.search);
     const z = sp.get('z');
-    if (z === null) {
-        const c = sp.get('c');
-        const q = c ? parseQuery(c) : null;
-        const n = q?.kind === 'char' ? basicZid(q.ch.codePointAt(0)!) : null;
-        return n !== null ? { kind: 'zid', zid: n } : null;
-    }
+    if (z === null) return null;
     const m = z.match(/^z?(\d+)$/i);
     if (m) return { kind: 'zid', zid: parseInt(m[1], 10) };
     return { kind: 'list', q: sp.get('q') ?? '', st: sp.get('st') ?? '' };
@@ -91,7 +86,7 @@ export default function ZiDictionary() {
         if (!index || !ch || zr) return;
         let live = true;
         const cp = ch.codePointAt(0)!;
-        if (isForeignPua(cp)) {
+        if (isPrivateUse(cp)) {
             // 外來私用碼不當字頭，只查別名表
             lookupAlias(index, ch)
                 .then((alias) => { if (live) setLoaded({ ch, rec: null, shard: null, alias }); })
@@ -353,7 +348,7 @@ function CharView({ ch, rec, alias, index, opt, showRelated, onGo, onZid, childr
     const nRelated = new Set(groups.flatMap((x) => x.ps.map((p) => p.ch))).size;
     const rs = (rec?.rs ?? '').split(' ').map(parseRs).filter((x): x is NonNullable<typeof x> => !!x);
     const block = blockName(rec?.b ?? blockOf(cp)?.key);
-    const foreign = isForeignPua(cp);
+    const foreign = isPrivateUse(cp);
     // 外來私用碼字體裏沒有字形，顯示虛線佔位框
     const placeholder = foreign;
 
@@ -370,7 +365,7 @@ function CharView({ ch, rec, alias, index, opt, showRelated, onGo, onZid, childr
                     <h1 className="mb-2.5 mt-1 text-4xl">{placeholder ? (alias?.find((a) => a[1])?.[1] || `U+${hex(ch)}`) : ch}</h1>
                     <div className="flex flex-wrap gap-1.5 text-[13px]">
                         {block && <span className="rounded-full bg-vermilion/10 px-2.5 py-0.5 text-vermilion">漢字 · {block}</span>}
-                        {foreign && <span className="rounded-full bg-black/5 px-2.5 py-0.5 text-secondary">外來私用碼</span>}
+                        {foreign && <span className="rounded-full bg-black/5 px-2.5 py-0.5 text-secondary">私用區碼位</span>}
                         {rec?.s ? <span className="rounded-full border border-border bg-white px-2.5 py-0.5">{rec.s} 畫</span> : null}
                         {rs.map((r) => (
                             <span key={`${r.num}.${r.extra}`} className="rounded-full border border-border bg-white px-2.5 py-0.5">
