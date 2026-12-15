@@ -6,7 +6,7 @@
 // reply／comments 不在 feedback 表里（Sheldon 12-11）：站方回复与读者评论都在 discuss_reply（ref_kind='feedback'）。
 // 读时把 discuss_reply 拼回旧记录形状（reply＝最近一条 staff 回复；comments＝其余回复），写时把记录里 reply／comments 的变化翻成 discuss_reply 的增改删，
 // 所以 feedback.js、feedback-owner.js 的逻辑与对外 JSON 形状都不用动。
-// 纯函数与包装都在本文件，不 import feedback.js（避免循环）；ops/feedback-backfill.mjs 复用 toFeedbackRow／planReplySync。
+// 纯函数与包装都在本文件，不 import feedback.js（避免循环）；（回填脚本已删）toFeedbackRow／planReplySync。
 
 const KNOWN = new Set([
   'id', 'type', 'subtype', 'category', 'status', 'content', 'pageUrl', 'resourceId', 'cell', 'u', 'contact', 'member', 'ownerHash',
