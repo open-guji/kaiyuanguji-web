@@ -1,17 +1,22 @@
 import { describe, it, expect, beforeEach } from '@jest/globals';
 import { getZidList, lookupAlias, resetZiCache, type ZiIndex } from '../data';
-import { basicPua, basicZid, isForeignPua, isPrivateUse, looksLikeIds } from '../pua';
+import { basicPua, basicZid, isPrivateUse, looksLikeIds } from '../pua';
 import { filterZids, findIds, findXref, findZid, hasGlyph, parseZidQuery, toZid, zidChar, zidPua, type ZidRow } from '../zid';
 
 describe('私用区码位', () => {
-    it('第 16 平面是 basic 字体（U+100000 + zid − 1）；第 15 平面、基本平面私用区是外来码', () => {
-        expect(basicZid(0x100000)).toBe(1);
-        expect(basicZid(0x101d10)).toBe(7441);
-        expect(basicPua(1)).toBe(0x100000);
-        expect(basicZid(0xf102e)).toBeNull();
-        expect(isForeignPua(0xf102e)).toBe(true);
-        expect(isForeignPua(0xe7b8)).toBe(true);
-        expect(isForeignPua(0x100000)).toBe(false);
+    it('basic 字体码位 = 基址 + zid − 1，基址随数据走（A 区 U+F0000 或旧的 U+100000）', () => {
+        expect(basicZid(0xf0000, 0xf0000, 7441)).toBe(1);
+        expect(basicZid(0xf1d10, 0xf0000, 7441)).toBe(7441);
+        expect(basicZid(0xf1d11, 0xf0000, 7441)).toBeNull();
+        expect(basicZid(0xefffff, 0xf0000, 7441)).toBeNull();
+        expect(basicPua(1, 0x100000)).toBe(0x100000);
+        expect(basicPua(300, 0xf0000)).toBe(0xf0000 + 299);
+        expect(basicZid(0x100001, 0x100000, 7441)).toBe(2);
+    });
+    it('私用区判断只看私用区，不分谁的码（A 区与字表码同号段）', () => {
+        expect(isPrivateUse(0xf102e)).toBe(true);
+        expect(isPrivateUse(0xe7b8)).toBe(true);
+        expect(isPrivateUse(0x100000)).toBe(true);
         expect(isPrivateUse(0x6b77)).toBe(false);
     });
     it('IDS 输入认得出', () => {
@@ -33,8 +38,7 @@ describe('未收字 zid', () => {
         expect(parseZidQuery('han-102998')).toEqual({ kind: 'xref', scheme: 'han', code: 'han-102998' });
         expect(parseZidQuery('ws2024-02701')).toEqual({ kind: 'xref', scheme: 'irgws', code: 'WS2024-02701' });
         expect(parseZidQuery('G2-8275')).toEqual({ kind: 'xref', scheme: 'gb', code: 'G2-8275' });
-        expect(parseZidQuery('U+100001')).toEqual({ kind: 'zid', zid: 2 });
-        expect(parseZidQuery('\u{100002}')).toEqual({ kind: 'zid', zid: 3 });
+        expect(parseZidQuery('U+F0001')).toBeNull();     // 私用码按码位查，不当 zid
         expect(parseZidQuery('⿰木鳥')).toEqual({ kind: 'ids', ids: '⿰木鳥' });
         expect(parseZidQuery('國')).toBeNull();
         expect(parseZidQuery('U+570B')).toBeNull();
@@ -60,11 +64,11 @@ describe('未收字 zid', () => {
         expect(hasGlyph(ROWS[0])).toBe(false);
         expect(hasGlyph(ROWS[1])).toBe(true);
         expect(hasGlyph(ROWS[2])).toBe(false);
-        expect(zidChar(2).codePointAt(0)).toBe(0x100001);
+        expect(zidChar(2, 0xf0000).codePointAt(0)).toBe(0xf0001);
     });
     it('字体码位只给草稿、已审定的', () => {
-        expect(zidPua(toZid(ROWS[1]))).toBe(0x100001);
-        expect(zidPua(toZid(ROWS[2]))).toBeNull();
+        expect(zidPua(toZid(ROWS[1]), 0xf0000)).toBe(0xf0001);
+        expect(zidPua(toZid(ROWS[2]), 0xf0000)).toBeNull();
         expect(toZid(ROWS[1]).xref).toEqual([{ scheme: 'han', code: 'han-102998' }, { scheme: 'irgws', code: 'WS2024-02701' }]);
     });
 });

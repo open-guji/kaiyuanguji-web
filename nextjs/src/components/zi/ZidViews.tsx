@@ -5,7 +5,8 @@
  * 字體裏還沒有這些字的字形（登記冊 glyph=none），字頭用虛線框寫編號，字形靠 IDS 讀。
  */
 import { useEffect, useMemo, useState } from 'react';
-import { ZI_BASE, getZidList, type ZiIndex } from '@/lib/zi/data';
+import { ZI_BASE, basicBase, getZidList, type ZiIndex } from '@/lib/zi/data';
+import { basicZid } from '@/lib/zi/pua';
 import { blockOf, hex } from '@/lib/zi/meta';
 import {
     ZID_SCHEMES, ZID_STATUS, filterZids, findIds, findZid, hasGlyph, toZid, zidChar, zidPua, zname, type Zid, type ZidRow,
@@ -50,8 +51,8 @@ export function loadBasicFont(index: ZiIndex): Promise<boolean> {
     return fontPromise;
 }
 
-/** basic 字體有沒有載好 */
-export function useBasicFont(index: ZiIndex | null): boolean {
+/** basic 字體載好了返回它的碼位基址，沒載好（或這版數據沒有字體）返回 null */
+export function useBasicFont(index: ZiIndex | null): number | null {
     const [ok, setOk] = useState(false);
     useEffect(() => {
         if (!index?.font) return;
@@ -59,18 +60,18 @@ export function useBasicFont(index: ZiIndex | null): boolean {
         loadBasicFont(index).then((v) => { if (live) setOk(v); });
         return () => { live = false; };
     }, [index]);
-    return ok;
+    return ok && index ? basicBase(index) : null;
 }
 
 /** 有字形且字體載好：字形；否則虛線框寫編號 */
-export function ZidGlyph({ row, font, size = 'small' }: { row: ZidRow; font: boolean; size?: 'small' | 'large' }) {
-    if (!font || !hasGlyph(row)) return <ZidBox zid={row[0]} size={size} />;
+export function ZidGlyph({ row, font, size = 'small' }: { row: ZidRow; font: number | null; size?: 'small' | 'large' }) {
+    if (font === null || !hasGlyph(row)) return <ZidBox zid={row[0]} size={size} />;
     return (
         <span
-            title={`${zname(row[0])}：basic 字體字形（U+${(0x100000 + row[0] - 1).toString(16).toUpperCase()}）`}
+            title={`${zname(row[0])}：basic 字體字形（U+${(font + row[0] - 1).toString(16).toUpperCase()}）`}
             style={{ fontFamily: `"${FONT_FAMILY}", serif` }}
             className={size === 'large' ? 'text-[108px] leading-none' : 'text-[26px] leading-none'}
-        >{zidChar(row[0])}</span>
+        >{zidChar(row[0], font)}</span>
     );
 }
 
@@ -92,9 +93,9 @@ export function ZidStatusBadge({ st }: { st: string }) {
 }
 
 /** 列表、字頁上的一個未收字：編號、IDS、最近字 */
-export function ZidTile({ row, onZid, font = false }: { row: ZidRow; onZid: (n: number) => void; font?: boolean }) {
+export function ZidTile({ row, onZid, font = null }: { row: ZidRow; onZid: (n: number) => void; font?: number | null }) {
     const [zid, ids, near, st] = row;
-    const glyph = font && hasGlyph(row);
+    const glyph = font !== null && hasGlyph(row);
     return (
         <button
             type="button"
@@ -140,7 +141,7 @@ export function ZidPage({ zid, rows, index, onGo, onZid, onList }: {
         );
     }
     const s = ZID_STATUS[z.status];
-    const pua = zidPua(z);
+    const pua = zidPua(z, basicBase(index));
     const parts = [...new Set([...z.ids].filter((c) => blockOf(c.codePointAt(0)!)))];
     const toZ = z.to.match(/^Z(\d+)$/);
     const toU = /^U\+[0-9A-F]{4,6}$/.test(z.to) ? String.fromCodePoint(parseInt(z.to.slice(2), 16)) : '';
@@ -344,9 +345,18 @@ export function AliasView({ ch, alias, index, onGo, onZid, SourceTag }: {
     ch: string; alias: [string, string, string][]; index: ZiIndex;
     onGo: (c: string) => void; onZid: (n: number) => void; SourceTag: (p: { src: string }) => React.ReactNode;
 }) {
-    const rows = useZidList(index, alias.some((a) => a[1]));
+    const rows = useZidList(index, true);
+    const own = rows ? basicZid(ch.codePointAt(0)!, basicBase(index), rows.length) : null;
     return (
-        <Section title="外來私用碼" desc="別的來源自用的私用區碼，不是本項目的編號；這裏只記它對應哪個形、歸哪個正字">
+        <>
+        {own !== null && (
+            <Section title="basic 字體碼位" desc="本項目 basic 字體（open-hanzi-basic）按未收字編號排的私用區碼">
+                <button type="button" onClick={() => onZid(own)} className="rounded bg-vermilion/10 px-2 py-0.5 text-vermilion hover:bg-vermilion/20">
+                    U+{hex(ch)} 是 {zname(own)} 的 basic 字體碼位
+                </button>
+            </Section>
+        )}
+        <Section title="別的來源的私用碼" desc="別的來源（如項目組字表）自用的私用區碼，同一號段可能與 basic 字體重合；這裏只記它對應哪個形、歸哪個正字">
             {alias.length ? (
                 <ul className="space-y-2">
                     {alias.map(([src, ids, regular]) => {
@@ -367,7 +377,8 @@ export function AliasView({ ch, alias, index, onGo, onZid, SourceTag }: {
                         );
                     })}
                 </ul>
-            ) : <p className="text-sm text-secondary">庫裏沒有 U+{hex(ch)} 的來源記錄。</p>}
+            ) : <p className="text-sm text-secondary">庫裏沒有別的來源用 U+{hex(ch)}。</p>}
         </Section>
+        </>
     );
 }

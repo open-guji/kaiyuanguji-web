@@ -13,6 +13,7 @@
  * 分片格式代號 FORMAT 與 hanzi `guji_hanzi/site.py` 的 FORMAT 對應，改了字段兩邊一起加一。
  */
 import { DATA_ORIGIN } from '@/lib/hosts';
+import { LEGACY_BASIC_BASE } from './pua';
 import type { ZidRow } from './zid';
 
 export const ZI_FORMAT = 1;
@@ -44,6 +45,8 @@ export interface ZiIndex {
     zid?: Record<string, number>;
     /** basic 字體（open-hanzi-basic，woff2）的相對路徑 f/…；字形有無看 z/all 裏的 glyph */
     font?: string;
+    /** basic 字體碼位基址：zid → base + zid − 1（舊數據沒有，按 LEGACY_BASIC_BASE） */
+    basic?: { base: number };
 }
 
 /** 外來私用碼的一條別名：[來源, IDS 鍵, 正字]；庫裏沒有字形信息的 IDS、正字爲空 */
@@ -113,6 +116,11 @@ export function getZiIndex(base = ZI_BASE, fetcher: Fetcher = fetch): Promise<Zi
         indexPromise.catch(() => { indexPromise = null; });
     }
     return indexPromise;
+}
+
+/** basic 字體碼位基址 */
+export function basicBase(index: ZiIndex): number {
+    return index.basic?.base ?? LEGACY_BASIC_BASE;
 }
 
 /** 碼位所在分片的鍵：U+6B77 → 'c:6b' */

@@ -2,7 +2,7 @@
  * 未收字編號 zid（open-hanzi-id）：讀 hanzi 登記冊 `config/zid/` 導出的整冊列表 `z/all`，供字頁、瀏覽、查詢用。
  * 設計見 hanzi `doc/數據結構.md` §4.5.1。
  */
-import { BASIC_LAST, basicPua, basicZid, looksLikeIds } from './pua';
+import { basicPua, looksLikeIds } from './pua';
 
 /** 整冊一行：[zid, IDS, 最近字, 狀態, 去向, 字形, ['scheme:code'…], 登記人, 日期, 說明] */
 export type ZidRow = [number, string, string, string, string, string, string[], string, string, string];
@@ -55,15 +55,13 @@ export function hasGlyph(r: ZidRow): boolean {
 }
 
 /** zid 在 basic 字體裏的字符 */
-export function zidChar(n: number): string {
-    return String.fromCodePoint(basicPua(n));
+export function zidChar(n: number, base: number): string {
+    return String.fromCodePoint(basicPua(n, base));
 }
 
 /** basic 字體裏的碼位；只收草稿、已審定的，其餘給 null */
-export function zidPua(z: Zid): number | null {
-    if (!ZID_STATUS[z.status]?.live) return null;
-    const cp = basicPua(z.zid);
-    return cp <= BASIC_LAST ? cp : null;
+export function zidPua(z: Zid, base: number): number | null {
+    return ZID_STATUS[z.status]?.live ? basicPua(z.zid, base) : null;
 }
 
 export type ZidQuery =
@@ -73,7 +71,7 @@ export type ZidQuery =
     | null;
 
 /**
- * 查字框裏認得出的 zid 類輸入：Z123、han-102998、WS2024-02701、G2-8275、第 16 平面碼位（U+100000 起或字本身）、IDS。
+ * 查字框裏認得出的 zid 類輸入：Z123、han-102998、WS2024-02701、G2-8275、IDS。私用區碼位（含 basic 字體碼位）按碼位查，由字頁判斷。
  * 認不出返回 null，由查字頁按普通字、輸入碼處理。
  */
 export function parseZidQuery(raw: string): ZidQuery {
@@ -83,10 +81,6 @@ export function parseZidQuery(raw: string): ZidQuery {
     if ((m = v.match(/^han-(\d{6})$/i))) return { kind: 'xref', scheme: 'han', code: `han-${m[1]}` };
     if ((m = v.match(/^ws(\d{4})-(\d{5})$/i))) return { kind: 'xref', scheme: 'irgws', code: `WS${m[1]}-${m[2]}` };
     if ((m = v.match(/^g(\d)-(\d{4})$/i))) return { kind: 'xref', scheme: 'gb', code: `G${m[1]}-${m[2]}` };
-    m = v.match(/^(?:U\+|u\+)([0-9a-fA-F]{6})$/);
-    const cp = m ? parseInt(m[1], 16) : [...v].length === 1 ? v.codePointAt(0)! : -1;
-    const z = cp >= 0 ? basicZid(cp) : null;
-    if (z !== null) return { kind: 'zid', zid: z };
     if (looksLikeIds(v)) return { kind: 'ids', ids: v };
     return null;
 }
