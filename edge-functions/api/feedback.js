@@ -616,7 +616,7 @@ export async function hashEditKey(key) {
   return (await sha256Hex(String(key))).slice(0, 32);
 }
 
-async function kvPost(kv, type, content, pageUrl, resourceId, contact, test, subtype, images = [], at = undefined, memberId = '') {
+async function kvPost(kv, type, content, pageUrl, resourceId, contact, test, subtype, images = [], at = undefined, memberId = '', authorName = '') {
   const id = generateId();
   const record = {
     id,
@@ -635,6 +635,7 @@ async function kvPost(kv, type, content, pageUrl, resourceId, contact, test, sub
   if (at?.u) record.u = at.u;
   if (contact) record.contact = contact;
   if (memberId) record.member = memberId;
+  if (memberId && authorName) record.authorName = String(authorName).slice(0, 40); // 提交时的昵称快照，公开读当作者名
   // 读者自己改／删／追加评论的凭据：editKey 只在提交响应里给一次（前端记在本机），库里只存它的哈希；
   // 登录会员另可凭会员号（record.member）操作，见 feedback-owner.js
   const editKey = newEditKey();
@@ -698,7 +699,9 @@ function desensitizeText(text) {
  */
 function toPublic(rec) {
   // routedIssue 是内部转办的 issue 号、resolvedRef 是内部处理凭据（commit／issue），都不公开
-  const { contact, updatedBy, routedIssue, resolvedRef, images, member, ownerHash, revisions, comments, ...rest } = rec; // eslint-disable-line no-unused-vars
+  const { contact, updatedBy, routedIssue, resolvedRef, images, member, authorName, ownerHash, revisions, comments, ...rest } = rec; // eslint-disable-line no-unused-vars
+  // 作者：会员有昵称显示昵称，没有就显示会员号前 4 位（会员号本身不公开）；匿名不带
+  if (typeof member === 'string' && member) rest.author = (typeof authorName === 'string' && authorName) || member.slice(0, 4);
   // 读者追加的评论公开（同样脱敏）；ownerHash 是读者凭据的哈希、revisions 是改前的旧稿（只给站方看）
   if (Array.isArray(comments) && comments.length) {
     rest.comments = comments.map((c) => ({ id: c.id, at: c.at, text: desensitizeText(c.text) }));
@@ -985,7 +988,7 @@ export async function onRequestPost(context) {
 
     const kv = getKV(context);
     const who = await memberFromRequest(context.request, context);
-    const result = await kvPost(kv, type, content, pageUrl, resourceId, contact, test, subtype, parsedImages.items, at, who ? who.id : '');
+    const result = await kvPost(kv, type, content, pageUrl, resourceId, contact, test, subtype, parsedImages.items, at, who ? who.id : '', who ? who.nickname || '' : '');
 
     return new Response(JSON.stringify({ success: true, ...result }), {
       status: 200, headers,

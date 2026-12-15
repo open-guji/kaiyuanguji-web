@@ -28,21 +28,36 @@ interface FeedbackDialogProps {
     fetchImpl?: typeof fetch;
 }
 
+const DRAFT_KEY = 'kyg-fb-draft';
+const readDraft = (): { text: string; contact: string } => {
+    try {
+        const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
+        return d && typeof d.text === 'string' ? { text: d.text, contact: typeof d.contact === 'string' ? d.contact : '' } : { text: '', contact: '' };
+    } catch { return { text: '', contact: '' }; }
+};
+const writeDraft = (text: string, contact: string) => {
+    try {
+        if (text.trim() || contact.trim()) localStorage.setItem(DRAFT_KEY, JSON.stringify({ text, contact }));
+        else localStorage.removeItem(DRAFT_KEY);
+    } catch { /* 存不了就算了 */ }
+};
+
 const FOCUSABLE = 'a[href], button:not([disabled]), textarea, input, [tabindex]:not([tabindex="-1"])';
 
 /**
  * 反馈弹窗（N7 样张第 2 组）：桌面居中，手机（<768px）贴底成抽屉，样式见 globals.css 的 .og-fb-*。
  * 类型是一排文字页签，输入框靠底色区分，整个弹窗只有「提交」一个按钮。
  *
- * 无障碍：模态对话框，打开时焦点落在正文输入框，Tab 困在里面，Esc 或点遮罩关闭，
+ * 无障碍：模态对话框，打开时焦点落在正文输入框，Tab 困在里面，Esc 关闭（点遮罩只在还没写内容时关闭；写了的内容存本机草稿），
  * 关闭后焦点还给打开它的那个元素。
  */
 export default function FeedbackDialog({ initialContext, initialType, onClose, onSubmitted, fetchImpl }: FeedbackDialogProps) {
     const t = useSiteT();
     const [type, setType] = useState<FeedbackKind>(initialType);
     const [context, setContext] = useState<FeedbackContext | null>(initialContext);
-    const [text, setText] = useState('');
-    const [contact, setContact] = useState('');
+    // 草稿存本机：误点遮罩、Esc 关掉也不丢，下次打开自动带回；提交成功后清掉
+    const [text, setText] = useState(() => readDraft().text);
+    const [contact, setContact] = useState(() => readDraft().contact);
     const [subtype, setSubtype] = useState<FeedbackSubtype | undefined>(undefined);
     const [status, setStatus] = useState<'idle' | 'submitting' | 'done'>('idle');
     const [error, setError] = useState('');
@@ -71,6 +86,10 @@ export default function FeedbackDialog({ initialContext, initialType, onClose, o
             returnTo?.focus?.();
         };
     }, []);
+
+    useEffect(() => {
+        if (status !== 'done') writeDraft(text, contact);
+    }, [text, contact, status]);
 
     // 成功后焦点移到「关闭」，读屏能听到结果
     useEffect(() => {
@@ -135,6 +154,7 @@ export default function FeedbackDialog({ initialContext, initialType, onClose, o
                 t,
             );
             rememberMine(newId);
+            writeDraft('', '');
             setStatus('done');
             onSubmitted?.();
         } catch (err) {
@@ -144,7 +164,7 @@ export default function FeedbackDialog({ initialContext, initialType, onClose, o
     };
 
     return (
-        <div className="og-fb-mask" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+        <div className="og-fb-mask" onMouseDown={(e) => { if (e.target === e.currentTarget && !text.trim() && !contact.trim() && images.length === 0) onClose(); }}>
             <div ref={panelRef} className="og-fb-dialog" role="dialog" aria-modal="true" aria-labelledby={titleId}>
                 <div className="og-fb-head">
                     <h2 id={titleId}>{t('feedback.dialog.title')}</h2>

@@ -31,6 +31,19 @@ describe('FeedbackDialog', () => {
         expect(onClose).toHaveBeenCalledTimes(3);
     });
 
+    it('写了内容后点遮罩不关；Esc 关掉的内容作为草稿，下次打开带回', () => {
+        localStorage.clear();
+        const onClose = jest.fn();
+        const { container, unmount } = render(<FeedbackDialog initialContext={null} initialType="suggestion" onClose={onClose} />);
+        fireEvent.change(screen.getByRole('textbox', { name: '反馈内容' }), { target: { value: '写了很多' } });
+        fireEvent.mouseDown(container.querySelector('.og-fb-mask')!);
+        expect(onClose).not.toHaveBeenCalled();
+        unmount();
+        render(<FeedbackDialog initialContext={null} initialType="suggestion" onClose={onClose} />);
+        expect(screen.getByRole('textbox', { name: '反馈内容' })).toHaveValue('写了很多');
+        localStorage.clear();
+    });
+
     it('点在弹窗里面不关', () => {
         const onClose = jest.fn();
         render(<FeedbackDialog initialContext={null} initialType="suggestion" onClose={onClose} />);

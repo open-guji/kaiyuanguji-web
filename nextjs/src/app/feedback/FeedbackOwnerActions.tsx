@@ -95,6 +95,8 @@ function FeedbackOwnerActions({ id, content, editable, onChanged }: {
 export interface OwnerFields {
     comments?: { id: string; at: string; text: string }[];
     editedAt?: string;
+    /** 会員昵稱；沒有昵稱是會員號前 4 位；匿名沒有 */
+    author?: string;
 }
 
 const dateOf = (iso: string) => (Number.isNaN(new Date(iso).getTime()) ? '' : new Date(iso).toISOString().slice(0, 10));

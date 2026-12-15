@@ -234,7 +234,7 @@ function MetaDiscussion({ book, title }: { book: string; title: string }) {
             <ul className="m-0 flex list-none flex-col gap-3 p-0">
                 {shown.map((it) => (
                     <li key={it.id} className="rounded border p-3" style={{ ...line, backgroundColor: 'var(--color-raise)' }}>
-                        <div className="text-[12px]" style={{ color: 'var(--color-ink-3)' }}>{boardLabel(it.type)} · {FB_STATUS[it.status] ?? it.status}{it.createdAt ? ` · ${it.createdAt.slice(0, 10)}` : ''}{it.editedAt ? ' · 已修改' : ''}</div>
+                        <div className="text-[12px]" style={{ color: 'var(--color-ink-3)' }}>{boardLabel(it.type)}{it.author && <> · <span data-no-convert>{it.author}</span></>} · {FB_STATUS[it.status] ?? it.status}{it.createdAt ? ` · ${it.createdAt.slice(0, 10)}` : ''}{it.editedAt ? ' · 已修改' : ''}</div>
                         <p className="my-1 text-[14px]" data-no-convert>{it.content}</p>
                         {it.reply && <p className="my-1 text-[13px]" style={{ color: 'var(--color-ink-2)' }}>回覆：<span data-no-convert>{it.reply}</span></p>}
                         <FeedbackExtras item={it} onChanged={() => load(true)} />

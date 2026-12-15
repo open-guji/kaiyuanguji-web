@@ -194,6 +194,7 @@ export default function FeedbackPageContent({ board }: { board?: string } = {}) 
                                     <span className="og-fb-meta-type">{embedded ? boardLabel(item.type) : TYPE_LABEL_KEY[item.type] ? t(TYPE_LABEL_KEY[item.type]) : item.type}</span>
                                     {mine.has(item.id) && <> · <span className="og-fb-mine">{t('feedback.page.mine')}</span></>}
                                     {rid && <> · <RelatedLink id={rid} /></>}
+                                    {(item as typeof item & OwnerFields).author && <> · <span data-no-convert>{(item as typeof item & OwnerFields).author}</span></>}
                                     {formatDate(item.createdAt) && <> · {formatDate(item.createdAt)}</>}
                                     {(item as typeof item & OwnerFields).editedAt && <> · {t('feedback.page.edited')}</>}
                                     {' · '}
