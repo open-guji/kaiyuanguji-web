@@ -193,7 +193,7 @@ export default function ZiDictionary() {
                         : !index ? <p className="text-secondary">讀取數據…</p>
                         : zr.kind === 'zid'
                             ? <ZidPage zid={zr.zid} rows={zids} index={index} onGo={go} onZid={onZid} onList={(q) => onZList(q)} />
-                            : <ZidList q={zr.q} st={zr.st} rows={zids} onZid={onZid} onFilter={(q, st) => goZ({ kind: 'list', q, st }, true)} />}
+                            : <ZidList q={zr.q} st={zr.st} rows={zids} index={index} onZid={onZid} onFilter={(q, st) => goZ({ kind: 'list', q, st }, true)} />}
                 </div>
             </div>
         );

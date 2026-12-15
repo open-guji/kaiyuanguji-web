@@ -5,10 +5,10 @@
  * 字體裏還沒有這些字的字形（登記冊 glyph=none），字頭用虛線框寫編號，字形靠 IDS 讀。
  */
 import { useEffect, useMemo, useState } from 'react';
-import { getZidList, type ZiIndex } from '@/lib/zi/data';
+import { ZI_BASE, getZidList, type ZiIndex } from '@/lib/zi/data';
 import { blockOf, hex } from '@/lib/zi/meta';
 import {
-    ZID_SCHEMES, ZID_STATUS, filterZids, findIds, findZid, toZid, zidPua, zname, type Zid, type ZidRow,
+    ZID_SCHEMES, ZID_STATUS, filterZids, findIds, findZid, hasGlyph, toZid, zidChar, zidPua, zname, type Zid, type ZidRow,
 } from '@/lib/zi/zid';
 
 export type ZRoute = { kind: 'zid'; zid: number } | { kind: 'list'; q: string; st: string };
@@ -37,6 +37,43 @@ function Section({ title, desc, children }: { title: React.ReactNode; desc?: str
     );
 }
 
+const FONT_FAMILY = 'OpenHanziBasic';
+let fontPromise: Promise<boolean> | null = null;
+
+/** 載入 basic 字體（只載一次）；載好返回 true，不支持或載失敗返回 false，頁面退回虛線框 */
+export function loadBasicFont(index: ZiIndex): Promise<boolean> {
+    if (!index.font || typeof FontFace === 'undefined' || typeof document === 'undefined') return Promise.resolve(false);
+    if (!fontPromise) {
+        const face = new FontFace(FONT_FAMILY, `url(${ZI_BASE}/${index.font}) format("woff2")`);
+        fontPromise = face.load().then((f) => { document.fonts.add(f); return true; }).catch(() => false);
+    }
+    return fontPromise;
+}
+
+/** basic 字體有沒有載好 */
+export function useBasicFont(index: ZiIndex | null): boolean {
+    const [ok, setOk] = useState(false);
+    useEffect(() => {
+        if (!index?.font) return;
+        let live = true;
+        loadBasicFont(index).then((v) => { if (live) setOk(v); });
+        return () => { live = false; };
+    }, [index]);
+    return ok;
+}
+
+/** 有字形且字體載好：字形；否則虛線框寫編號 */
+export function ZidGlyph({ row, font, size = 'small' }: { row: ZidRow; font: boolean; size?: 'small' | 'large' }) {
+    if (!font || !hasGlyph(row)) return <ZidBox zid={row[0]} size={size} />;
+    return (
+        <span
+            title={`${zname(row[0])}：basic 字體字形（U+${(0x100000 + row[0] - 1).toString(16).toUpperCase()}）`}
+            style={{ fontFamily: `"${FONT_FAMILY}", serif` }}
+            className={size === 'large' ? 'text-[108px] leading-none' : 'text-[26px] leading-none'}
+        >{zidChar(row[0])}</span>
+    );
+}
+
 /** 字體裏還沒有字形：虛線框寫編號 */
 export function ZidBox({ zid, size = 'small' }: { zid: number; size?: 'small' | 'large' }) {
     const large = size === 'large';
@@ -55,8 +92,9 @@ export function ZidStatusBadge({ st }: { st: string }) {
 }
 
 /** 列表、字頁上的一個未收字：編號、IDS、最近字 */
-export function ZidTile({ row, onZid }: { row: ZidRow; onZid: (n: number) => void }) {
+export function ZidTile({ row, onZid, font = false }: { row: ZidRow; onZid: (n: number) => void; font?: boolean }) {
     const [zid, ids, near, st] = row;
+    const glyph = font && hasGlyph(row);
     return (
         <button
             type="button"
@@ -65,7 +103,10 @@ export function ZidTile({ row, onZid }: { row: ZidRow; onZid: (n: number) => voi
             className={`flex min-w-[96px] max-w-[220px] flex-col items-start gap-0.5 rounded-lg border bg-white px-2.5 py-1.5 text-left hover:border-vermilion ${ZID_STATUS[st]?.live === false ? 'border-dashed border-border opacity-60' : 'border-border'}`}
         >
             <span className="font-mono text-[11px] text-secondary">{zname(zid)}{near && <> · 近 <span className="text-[13px] text-ink">{near}</span></>}</span>
-            <span className="break-all text-lg leading-snug">{ids || '？'}</span>
+            <span className="flex items-center gap-2">
+                {glyph && <ZidGlyph row={row} font={font} />}
+                <span className={`break-all leading-snug ${glyph ? 'text-sm text-secondary' : 'text-lg'}`}>{ids || '？'}</span>
+            </span>
         </button>
     );
 }
@@ -78,6 +119,7 @@ export function ZidPage({ zid, rows, index, onGo, onZid, onList }: {
     onGo: (c: string) => void; onZid: (n: number) => void; onList: (q: string) => void;
 }) {
     const row = rows ? findZid(rows, zid) : undefined;
+    const font = useBasicFont(index);
     const z: Zid | null = row ? toZid(row) : null;
     const siblings = useMemo(
         () => (rows && z?.near ? rows.filter((r) => r[2] === z.near && r[0] !== z.zid) : []),
@@ -112,7 +154,7 @@ export function ZidPage({ zid, rows, index, onGo, onZid, onList }: {
                     aria-label="字頭"
                     className="grid aspect-square w-[150px] place-items-center border border-border bg-white"
                     style={{ backgroundImage: 'linear-gradient(#e7e2d6,#e7e2d6),linear-gradient(#e7e2d6,#e7e2d6)', backgroundSize: '1px 100%,100% 1px', backgroundPosition: 'center', backgroundRepeat: 'no-repeat' }}
-                ><ZidBox zid={z.zid} size="large" /></div>
+                ><ZidGlyph row={row!} font={font} size="large" /></div>
                 <div>
                     <div className="text-sm tabular-nums text-secondary">未收字編號 {zname(z.zid)}{pua ? ` · 字體碼位 U+${pua.toString(16).toUpperCase()}` : ''}</div>
                     <h1 className="mb-2.5 mt-1 break-all text-4xl">{z.ids || '？'}</h1>
@@ -133,7 +175,7 @@ export function ZidPage({ zid, rows, index, onGo, onZid, onList }: {
                 </div>
             )}
             {z.status === 'draft' && (
-                <p className="mt-5 text-sm text-secondary">草稿：{ZID_STATUS.draft.desc}。字體裏還沒有它的字形，先按 IDS 讀。</p>
+                <p className="mt-5 text-sm text-secondary">草稿：{ZID_STATUS.draft.desc}。{hasGlyph(row!) ? '' : '字體裏還沒有它的字形，先按 IDS 讀。'}</p>
             )}
 
             <div className="grid grid-cols-1 gap-x-8 tablet:grid-cols-2">
@@ -175,7 +217,7 @@ export function ZidPage({ zid, rows, index, onGo, onZid, onList }: {
 
             {(siblings.length > 0 || sameIds.length > 0) && (
                 <Section title={`同一最近字的未收字（${siblings.length}）`} desc={sameIds.length ? `另有 ${sameIds.length} 個 IDS 完全相同` : undefined}>
-                    <div className="flex flex-wrap gap-2">{[...sameIds, ...siblings.filter((r) => !sameIds.includes(r))].slice(0, 60).map((r) => <ZidTile key={r[0]} row={r} onZid={onZid} />)}</div>
+                    <div className="flex flex-wrap gap-2">{[...sameIds, ...siblings.filter((r) => !sameIds.includes(r))].slice(0, 60).map((r) => <ZidTile key={r[0]} row={r} onZid={onZid} font={font} />)}</div>
                 </Section>
             )}
 
@@ -188,7 +230,7 @@ export function ZidPage({ zid, rows, index, onGo, onZid, onList }: {
                             <th className={th}>字體碼位</th>
                             <td className="py-1.5">{pua ? <><span className="font-mono">U+{pua.toString(16).toUpperCase()}</span>（open-hanzi-basic）</> : '—（只有草稿、已審定的字進字體）'}</td>
                         </tr>
-                        <tr className="border-b border-border"><th className={th}>字形</th><td className="py-1.5">{z.glyph === 'src' ? '來自來源字體' : z.glyph === 'auto' ? '由 IDS 自動合成' : z.glyph === 'hand' ? '人修過' : '字體裏還沒有'}</td></tr>
+                        <tr className="border-b border-border"><th className={th}>字形</th><td className="py-1.5">{z.glyph === 'src' ? '來自沮誦明朝擴1（SIL OFL 1.1），收在 basic 字體裏' : z.glyph === 'auto' ? '由 IDS 自動合成' : z.glyph === 'hand' ? '人修過' : '字體裏還沒有'}</td></tr>
                         <tr className="border-b border-border"><th className={th}>登記</th><td className="py-1.5">{[z.by, z.at].filter(Boolean).join(' · ') || '—'}</td></tr>
                         {z.note && <tr className="border-b border-border"><th className={th}>說明</th><td className="py-1.5">{z.note}</td></tr>}
                     </tbody>
@@ -212,12 +254,13 @@ export function ZidPage({ zid, rows, index, onGo, onZid, onList }: {
 const PAGE = 240;
 
 /** 瀏覽、篩選全部未收字 */
-export function ZidList({ q, st, rows, onZid, onFilter }: {
-    q: string; st: string; rows: ZidRow[] | null;
+export function ZidList({ q, st, rows, index, onZid, onFilter }: {
+    q: string; st: string; rows: ZidRow[] | null; index: ZiIndex;
     onZid: (n: number) => void; onFilter: (q: string, st: string) => void;
 }) {
     const [v, setV] = useState(q);
     const [n, setN] = useState(PAGE);
+    const font = useBasicFont(index);
     useEffect(() => { setV(q); setN(PAGE); }, [q, st]);
     const hits = useMemo(() => (rows ? filterZids(rows, q, st) : []), [rows, q, st]);
     const counts = useMemo(() => {
@@ -230,7 +273,7 @@ export function ZidList({ q, st, rows, onZid, onFilter }: {
         <div>
             <h1 className="text-3xl">未收字</h1>
             <p className="mt-2 max-w-[760px] text-sm leading-relaxed text-secondary">
-                Unicode 還沒收、本項目登記編號（zid）的字。字體裏還沒有字形，按 IDS 顯示。
+                Unicode 還沒收、本項目登記編號（zid）的字。有字形的顯示字形，其餘按 IDS 顯示。
                 篩選框可輸入部件（如「木」或「木鳥」，IDS 裏都含的才列）、最近字、Z 號、IRG 工作集流水號（WS2024-…）、國標區位（G2-…）或字表 id（han-…）。
             </p>
             <form role="search" className="mt-4 flex max-w-[640px] gap-2" onSubmit={(e) => { e.preventDefault(); onFilter(v.trim(), st); }}>
@@ -257,7 +300,7 @@ export function ZidList({ q, st, rows, onZid, onFilter }: {
             {!rows ? <p className="mt-6 text-secondary">讀取未收字登記冊…</p> : (
                 <>
                     <p className="mt-4 text-sm text-secondary">{q ? `「${q}」：` : ''}{hits.length.toLocaleString()} 個</p>
-                    <div className="mt-2 flex flex-wrap gap-2">{hits.slice(0, n).map((r) => <ZidTile key={r[0]} row={r} onZid={onZid} />)}</div>
+                    <div className="mt-2 flex flex-wrap gap-2">{hits.slice(0, n).map((r) => <ZidTile key={r[0]} row={r} onZid={onZid} font={font} />)}</div>
                     {hits.length > n && (
                         <button type="button" onClick={() => setN(n + PAGE * 2)} className="mt-4 rounded border border-border bg-white px-4 py-1.5 text-sm hover:border-ink">
                             再顯示 {Math.min(PAGE * 2, hits.length - n)} 個（還有 {(hits.length - n).toLocaleString()} 個）
@@ -272,11 +315,12 @@ export function ZidList({ q, st, rows, onZid, onFilter }: {
 /** 字頁上：最近字是本字的未收字 */
 export function ZnSection({ zn, index, onZid }: { zn: number[]; index: ZiIndex; onZid: (n: number) => void }) {
     const rows = useZidList(index);
+    const font = useBasicFont(index);
     const list = rows ? zn.map((n) => findZid(rows, n)).filter((r): r is ZidRow => !!r) : null;
     return (
         <Section title={`未收字（${zn.length}）`} desc="Unicode 未收、本項目編號的字，最近字是本字">
             {!list ? <p className="text-sm text-secondary">讀取…</p> : (
-                <div className="flex flex-wrap gap-2">{list.map((r) => <ZidTile key={r[0]} row={r} onZid={onZid} />)}</div>
+                <div className="flex flex-wrap gap-2">{list.map((r) => <ZidTile key={r[0]} row={r} onZid={onZid} font={font} />)}</div>
             )}
         </Section>
     );

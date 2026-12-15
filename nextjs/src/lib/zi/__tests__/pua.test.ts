@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from '@jest/globals';
 import { getZidList, lookupAlias, resetZiCache, type ZiIndex } from '../data';
 import { basicPua, basicZid, isForeignPua, isPrivateUse, looksLikeIds } from '../pua';
-import { filterZids, findIds, findXref, findZid, parseZidQuery, toZid, zidPua, type ZidRow } from '../zid';
+import { filterZids, findIds, findXref, findZid, hasGlyph, parseZidQuery, toZid, zidChar, zidPua, type ZidRow } from '../zid';
 
 describe('私用区码位', () => {
     it('第 16 平面是 basic 字体（U+100000 + zid − 1）；第 15 平面、基本平面私用区是外来码', () => {
@@ -22,8 +22,8 @@ describe('私用区码位', () => {
 
 const ROWS: ZidRow[] = [
     [1, '⿰玉旦', '', 'draft', '', 'none', [], 'CV3', '2026-12-06', '全唐文 007 左王右旦'],
-    [2, '⿰木鳥', '梟', 'draft', '', 'none', ['han:han-102998', 'irgws:WS2024-02701'], 'Claude', '2026-12-13', ''],
-    [3, '⿱木木鳥', '', 'withdrawn', '', 'none', ['gb:G2-8275'], 'Claude', '2026-12-13', ''],
+    [2, '⿰木鳥', '梟', 'draft', '', 'src', ['han:han-102998', 'irgws:WS2024-02701'], 'Claude', '2026-12-13', ''],
+    [3, '⿱木木鳥', '', 'withdrawn', '', 'src', ['gb:G2-8275'], 'Claude', '2026-12-13', ''],
 ];
 
 describe('未收字 zid', () => {
@@ -55,6 +55,12 @@ describe('未收字 zid', () => {
         expect(filterZids(ROWS, 'WS2024').map((r) => r[0])).toEqual([2]);
         expect(filterZids(ROWS, 'Z3').map((r) => r[0])).toEqual([3]);
         expect(filterZids(ROWS, '木', 'draft').map((r) => r[0])).toEqual([2]);
+    });
+    it('字形：glyph 不是 none 且还能用才显示；字符按 U+100000 + zid − 1', () => {
+        expect(hasGlyph(ROWS[0])).toBe(false);
+        expect(hasGlyph(ROWS[1])).toBe(true);
+        expect(hasGlyph(ROWS[2])).toBe(false);
+        expect(zidChar(2).codePointAt(0)).toBe(0x100001);
     });
     it('字体码位只给草稿、已审定的', () => {
         expect(zidPua(toZid(ROWS[1]))).toBe(0x100001);
