@@ -49,6 +49,16 @@ export const ZID_SCHEMES: Record<string, { name: string; desc: string }> = {
     cns: { name: 'CNS 11643', desc: '臺灣 CNS 11643 字面-碼' },
 };
 
+/** 登記冊說這個 zid 在 basic 字體裏有字形（glyph 不是 none），且還能用 */
+export function hasGlyph(r: ZidRow): boolean {
+    return r[5] !== 'none' && !!ZID_STATUS[r[3]]?.live;
+}
+
+/** zid 在 basic 字體裏的字符 */
+export function zidChar(n: number): string {
+    return String.fromCodePoint(basicPua(n));
+}
+
 /** basic 字體裏的碼位；只收草稿、已審定的，其餘給 null */
 export function zidPua(z: Zid): number | null {
     if (!ZID_STATUS[z.status]?.live) return null;

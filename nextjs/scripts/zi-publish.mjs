@@ -17,7 +17,9 @@ const POINTER_CACHE = 'public, max-age=60';
 const TYPE = 'application/json; charset=utf-8';
 /** 刻例图 e/<sha256>.<扩展名>：文件名就是内容 sha256 */
 const IMAGE_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp' };
-const typeOf = (rel) => (rel.endsWith('.json') ? TYPE : IMAGE_TYPES[rel.split('.').pop()]);
+/** basic 字体 f/open-hanzi-basic.<sha12>.woff2：文件名带内容 sha256 前 12 位 */
+const FONT_RE = /^f\/[a-z0-9-]+\.([0-9a-f]{12})\.woff2$/;
+const typeOf = (rel) => (rel.endsWith('.json') ? TYPE : rel.endsWith('.woff2') ? 'font/woff2' : IMAGE_TYPES[rel.split('.').pop()]);
 
 function walk(dir) {
     return readdirSync(dir).flatMap((n) => {
@@ -36,7 +38,13 @@ export function checkExport(root) {
         if (!m || !IMAGE_TYPES[m[2]]) throw new Error(`${r} 不是 e/<sha256>.<png|jpg|webp>`);
         if (createHash('sha256').update(readFileSync(join(root, r))).digest('hex') !== m[1]) throw new Error(`${r} 内容与文件名的 sha256 不符`);
     }
-    const other = all.filter((r) => !r.endsWith('.json') && !r.startsWith('e/'));
+    const fonts = all.filter((r) => r.startsWith('f/'));
+    for (const r of fonts) {
+        const m = r.match(FONT_RE);
+        if (!m) throw new Error(`${r} 不是 f/<名>.<sha12>.woff2`);
+        if (createHash('sha256').update(readFileSync(join(root, r))).digest('hex').slice(0, 12) !== m[1]) throw new Error(`${r} 内容与文件名的 sha 不符`);
+    }
+    const other = all.filter((r) => !r.endsWith('.json') && !r.startsWith('e/') && !r.startsWith('f/'));
     if (other.length) throw new Error(`包里有认不得的文件，如 ${other[0]}`);
     if (!rels.includes('pointer.json')) throw new Error('缺 pointer.json');
     const ptr = JSON.parse(readFileSync(join(root, 'pointer.json'), 'utf8'));
@@ -44,13 +52,13 @@ export function checkExport(root) {
     if (!rels.includes(ptr.index)) throw new Error(`pointer.json 指向的 ${ptr.index} 不在包里`);
     const index = JSON.parse(readFileSync(join(root, ptr.index), 'utf8'));
     if (index.version !== ptr.version) throw new Error('pointer.json 与索引的版本号对不上');
-    const missing = [...Object.values(index.files), ...Object.values(index.exemplars ?? {})].filter((f) => !all.includes(f));
+    const missing = [...Object.values(index.files), ...Object.values(index.exemplars ?? {}), ...(index.font ? [index.font] : [])].filter((f) => !all.includes(f));
     if (missing.length) throw new Error(`索引里有 ${missing.length} 个分片不在包里，如 ${missing[0]}`);
     for (const r of rels) {
         if (r !== 'pointer.json' && !/\.[0-9a-f]{12}\.json$/.test(r)) throw new Error(`${r} 文件名不带内容指纹`);
         JSON.parse(readFileSync(join(root, r), 'utf8'));
     }
-    return { ptr, index, files: [...rels.filter((r) => r !== 'pointer.json'), ...images] };
+    return { ptr, index, files: [...rels.filter((r) => r !== 'pointer.json'), ...images, ...fonts] };
 }
 
 async function main() {

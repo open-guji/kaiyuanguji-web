@@ -8,7 +8,7 @@ import { useMemo, type ReactNode } from 'react';
 import { type ZiIndex, type ZiSourceRow } from '@/lib/zi/data';
 import { GROUPS, sourceLabel } from '@/lib/zi/relations';
 import { ZID_STATUS } from '@/lib/zi/zid';
-import { ZidTile, useZidList } from './ZidViews';
+import { ZidTile, useBasicFont, useZidList } from './ZidViews';
 
 /**
  * 示例字：按「查了能看到什麼」分卡，每卡幾組，每組講清楚這幾個字怎麼對。
@@ -240,6 +240,7 @@ function SourceTable({ rows }: { rows: ZiSourceRow[] }) {
 /** 首頁的未收字一節：說明、各狀態字數、幾個例子、進瀏覽頁 */
 function ZidIntro({ index, onZid, onZList }: { index: ZiIndex; onZid: (n: number) => void; onZList: (q: string) => void }) {
     const rows = useZidList(index);
+    const font = useBasicFont(index);
     // 例子：Z1 和最近字有着落的前幾個
     const sample = useMemo(() => (rows?.length ? [rows[0], ...rows.filter((r) => r[2] && r[0] !== rows[0][0]).slice(0, 7)] : []), [rows]);
     return (
@@ -250,7 +251,7 @@ function ZidIntro({ index, onZid, onZList }: { index: ZiIndex; onZid: (n: number
             </h2>
             <p className="mb-3 text-sm leading-relaxed text-secondary">
                 Unicode 還沒收的字，本項目給它編號 zid（Z1、Z2…，從 1 起、只增不回收），記它的 IDS、最近字和 IRG 工作集、國標等外界編號。
-                現在大多來自項目組字表，狀態是草稿；字體裏還沒有字形，先按 IDS 顯示。可以按部件篩，如
+                現在大多來自項目組字表，狀態是草稿；有字形的顯示字形，其餘按 IDS 顯示。可以按部件篩，如
                 {['木', '鳥', '金', '口'].map((c) => (
                     <button key={c} type="button" onClick={() => onZList(c)} className="mx-0.5 text-ink underline decoration-border underline-offset-4 hover:text-vermilion">{c}</button>
                 ))}。
@@ -263,7 +264,7 @@ function ZidIntro({ index, onZid, onZList }: { index: ZiIndex; onZid: (n: number
                 </p>
             )}
             {!rows ? <p className="text-sm text-secondary">讀取數據…</p> : (
-                <div className="flex flex-wrap gap-2">{sample.map((r) => <ZidTile key={r[0]} row={r} onZid={onZid} />)}</div>
+                <div className="flex flex-wrap gap-2">{sample.map((r) => <ZidTile key={r[0]} row={r} onZid={onZid} font={font} />)}</div>
             )}
         </section>
     );

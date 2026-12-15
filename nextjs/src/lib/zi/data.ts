@@ -6,6 +6,7 @@
  *   <ZI_BASE>/c/<碼位高位>.<sha>.json  字記錄，256 碼位一片
  *   <ZI_BASE>/p/…  部件 → 字；<ZI_BASE>/k/<wb|cj>-<首字母>.<sha>.json  輸入碼 → 字
  *   <ZI_BASE>/x/pua.<sha>.json        外來私用碼 → [[來源, IDS, 正字]]
+ *   <ZI_BASE>/f/open-hanzi-basic.<sha>.woff2  basic 字體：zid → U+100000 + zid − 1 的字形
  *   <ZI_BASE>/z/all.<sha>.json        未收字登記冊整冊（zid，見 lib/zi/zid.ts）
  *
  * 除 pointer.json 外文件名都帶內容指紋，可以永久緩存；這裏在內存裏再緩存一份，同一會話不重複取。
@@ -41,6 +42,8 @@ export interface ZiIndex {
     chars: number;
     /** 未收字登記冊各狀態的字數，如 {draft: 7441} */
     zid?: Record<string, number>;
+    /** basic 字體（open-hanzi-basic，woff2）的相對路徑 f/…；字形有無看 z/all 裏的 glyph */
+    font?: string;
 }
 
 /** 外來私用碼的一條別名：[來源, IDS 鍵, 正字]；庫裏沒有字形信息的 IDS、正字爲空 */
