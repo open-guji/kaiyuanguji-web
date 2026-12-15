@@ -40,9 +40,6 @@ export const CHOICES = ['char', 'none', 'unsure', 'cut', 'jiazhu', 'main', 'figu
 // ai_confirm_none（AI 判无字、人点确认；collect 落 v=nochar_ack）与 released_unsure（放行错判给不出字；落 v=release_withdraw）：GM2 12-04，定稿前不上线写库
 // unk_desc（补描述，GM4 PUA 流程 12-05）：book-text 里已落成 □＋unk 的格（没有待审条目）补部件描述或改判；不带 item，要 a＋u；只收 unrec／figure／damaged（阙文）
 const UNK_DESC_CHOICES = ['unrec', 'figure', 'damaged'];
-const RELEASED_CHOICES = ['char', 'ai_confirm_none', 'released_unsure'];
-// 参校本二遍复核（kind=ref_review，GM2 12-04）：book＝照书文、ref＝照参校字、char＝另写一字、unclear＝看不清（放回待审）；不收 none
-const REF_CHOICES = ['book', 'ref', 'char', 'unclear'];
 // 选的字从哪儿点来（只用来量相似字有没有用，下游不据此落裁决）：候选、相似字、机器读字、自己写、确认预勾、特殊符号
 export const PICK_SRCS = ['cand', 'alt', 'machine', 'custom', 'preselect', 'symbol'];
 const PICK_RANK_MAX = 99;
@@ -99,36 +96,22 @@ export function validateReview(body) {
     if (ub.error) return { error: 'u_box 无效' };
     if (uv.value && ub.value && ub.value !== uv.value) return { error: 'u 与框不一致（冲突），未记录这张票', conflict: true };
   }
-  const refReview = body.kind === 'ref_review';
-  if (typeof choice !== 'string' || !(refReview ? REF_CHOICES : CHOICES).includes(choice)) return { error: 'choice 无效' };
-  if (refReview) {
-    if (!uv.value) return { error: '参校复核须带 u' };
-    if (typeof a !== 'string' || !RE_CELL.test(a)) return { error: '参校复核须带 a（格位坐标）' };
-    if (choice !== 'char' && body.char) return { error: '只有 choice=char 才带字' };
-  }
-  // 放行错判登记（人审终局④，GM2/GM4 12-04）：已放行格没有待审条目，不带 item，改要 a＋u；只收 char／none／unsure
-  const releasedWrong = body.kind === 'released_wrong';
-  if (releasedWrong) {
-    if (!RELEASED_CHOICES.includes(choice)) return { error: '放行错判只收 char／ai_confirm_none／released_unsure' };
-    if (!uv.value) return { error: '放行错判须带 u' };
-    if (typeof a !== 'string' || !RE_CELL.test(a)) return { error: '放行错判须带 a（格位坐标）' };
-    if (choice !== 'char' && body.char) return { error: 'unsure 不带字' };
-  }
+  if (typeof choice !== 'string' || !CHOICES.includes(choice)) return { error: 'choice 无效' };
+  // 放行错判、参校复核、形近字簇三类票型 12-15 下线（Sheldon 定，另行设计新表）；kind 只收 unk_desc
   const unkDesc = body.kind === 'unk_desc';
   if (unkDesc) {
-    if (releasedWrong) return { error: 'kind 冲突' };
     if (!UNK_DESC_CHOICES.includes(choice)) return { error: '补描述只收 unrec／figure／damaged' };
     if (!uv.value) return { error: '补描述须带 u' };
     if (typeof a !== 'string' || !RE_CELL.test(a)) return { error: '补描述须带 a（格位坐标）' };
   }
-  if (body.kind !== undefined && body.kind !== null && body.kind !== '' && !releasedWrong && !refReview && !unkDesc) return { error: 'kind 无效' };
+  if (body.kind !== undefined && body.kind !== null && body.kind !== '' && !unkDesc) return { error: 'kind 无效' };
   if (typeof body.aid !== 'string' || !RE_AID.test(body.aid)) return { error: 'aid 无效' };
   // 条目 id（必填）与版本：每格独立，票按条目记，没有批号
   const itemF = {};
-  const noItem = releasedWrong || refReview || unkDesc;
-  if (!releasedWrong && choice === 'released_unsure') return { error: 'released_unsure 只用于放行错判' };
+  const noItem = unkDesc;
+  if (choice === 'released_unsure') return { error: 'released_unsure 随放行错判下线' };
   if (noItem) {
-    if (body.item !== undefined && body.item !== null && body.item !== '') return { error: '放行错判、参校复核、补描述不带 item' };
+    if (body.item !== undefined && body.item !== null && body.item !== '') return { error: '补描述不带 item' };
   } else if (typeof body.item !== 'string' || !RE_ITEM.test(body.item)) return { error: 'item（待审条目 id）必填，请刷新页面后再提交' };
   else itemF.item = body.item;
   if (body.ver !== undefined && body.ver !== null) {
@@ -160,8 +143,8 @@ export function validateReview(body) {
     unk = body.unk.trim();
   }
 
-  let note = releasedWrong ? 'released_wrong' : '';
-  if (!releasedWrong && body.note !== undefined && body.note !== null) {
+  let note = '';
+  if (body.note !== undefined && body.note !== null) {
     if (typeof body.note !== 'string') return { error: 'note 须为字符串' };
     if ([...body.note].length > NOTE_MAX) return { error: `note 不能超过 ${NOTE_MAX} 字` };
     note = body.note.trim();
@@ -190,44 +173,7 @@ export function validateReview(body) {
       pick.cands_by = body.cands_by;
     }
   }
-  // 参校复核的出卡信息：复核集 set、参校本名 ref、书文现字 book_c、参校字 ref_c（只作记录，原码位，不做异体／简繁折叠）
-  const refF = {};
-  if (refReview) {
-    for (const k of ['set', 'ref']) {
-      const v = body[k];
-      if (v === undefined || v === null || v === '') continue;
-      if (typeof v !== 'string' || [...v].length > 40 || /[\u0000-\u001f\u007f]/.test(v)) return { error: `${k} 无效` };
-      refF[k] = v;
-    }
-    for (const k of ['book_c', 'ref_c']) {
-      const v = body[k];
-      if (v === undefined || v === null || v === '') continue;
-      if (!isSingleChar(v)) return { error: `${k} 须恰好一个字` };
-      refF[k] = v;
-    }
-  }
-  return { value: { book, vol: normalizeVol(vol), ...(a ? { a } : {}), ...(uv.value ? { u: uv.value } : {}), ...(unkDesc ? { kind: 'unk_desc' } : {}), ...(releasedWrong ? { kind: 'released_wrong', ...(char ? { chosen_char: char } : {}) } : {}), ...(refReview ? { kind: 'ref_review', ...refF, ...(char ? { chosen_char: char } : {}) } : {}), ...itemF, choice, ...(char ? { char } : {}), ...(alt ? { alt } : {}), ...(unk ? { unk } : {}), note, shown, ...pick, aid: body.aid } };
-}
-
-// 形近字簇批量判（kind=cluster_vote，GM2/GM4 12-06 定稿 family-votes）：一票定一簇（≤48 展示格），choice 必须是该簇 options 之一（由页面带来，manager 落事件时再核）
-const CLUSTER_MAX_CELLS = 48;
-const RE_FAMILY = /^[A-Za-z0-9_.-]{1,40}$/;
-const RE_CLUSTER_ID = /^[0-9a-f]{12}$/;
-const RE_CLUSTER_KEY = /^[A-Za-z0-9_.\u4e00-\u9fff-]{1,24}$/;
-const RE_CELLREF = /^[A-Za-z0-9_.-]{1,16}#\d{1,9}$/; // 册#u
-export function validateClusterVote(body) {
-  if (!body || typeof body !== 'object') return { error: '请求体须为 JSON 对象' };
-  const { book, family, cluster_id: clusterId, cluster, choice } = body;
-  if (typeof book !== 'string' || !RE_BOOK.test(book)) return { error: 'book 无效' };
-  if (typeof family !== 'string' || !RE_FAMILY.test(family)) return { error: 'family 无效' };
-  if (typeof clusterId !== 'string' || !RE_CLUSTER_ID.test(clusterId)) return { error: 'cluster_id 无效' };
-  if (typeof cluster !== 'string' || !RE_CLUSTER_KEY.test(cluster)) return { error: 'cluster（簇名）无效' };
-  if (typeof choice !== 'string' || !choice || [...choice].length > 20 || /[\u0000-\u001f\u007f]/.test(choice)) return { error: 'choice 无效' };
-  if (typeof body.aid !== 'string' || !RE_AID.test(body.aid)) return { error: 'aid 无效' };
-  const excluded = body.excluded === undefined || body.excluded === null ? [] : body.excluded;
-  if (!Array.isArray(excluded) || excluded.length > CLUSTER_MAX_CELLS) return { error: `excluded 最多 ${CLUSTER_MAX_CELLS} 格` };
-  for (const x of excluded) if (typeof x !== 'string' || !RE_CELLREF.test(x)) return { error: 'excluded 每项须是「册#u」' };
-  return { value: { kind: 'cluster_vote', book, family, cluster_id: clusterId, cluster, choice, excluded: [...new Set(excluded)], aid: body.aid } };
+  return { value: { book, vol: normalizeVol(vol), ...(a ? { a } : {}), ...(uv.value ? { u: uv.value } : {}), ...(unkDesc ? { kind: 'unk_desc' } : {}), ...itemF, choice, ...(char ? { char } : {}), ...(alt ? { alt } : {}), ...(unk ? { unk } : {}), note, shown, ...pick, aid: body.aid } };
 }
 
 /** 按 IP 的固定窗口限速；max／prefix 缺省是精校的口径，charfix 传自己的（互不占名额） */
@@ -283,10 +229,7 @@ async function ipHash(context, ip) {
 
 /** 票的 KV 键：按条目 `cr:i:<书>:<条目>:<投票人>`。没有批号 */
 export function voteKey(v, voter) {
-  if (v.kind === 'cluster_vote') return `cl:${v.book}:${v.family}:${v.cluster_id}:${encodeURIComponent(v.cluster).replace(/%/g, '~')}:${voter}`; // 收件箱键只许 ASCII：簇名（类01）按 UTF-8 百分号编码、% 换成 ~；真值读 value.cluster
-  if (v.kind === 'ref_review') return `rf:${v.book}:${normalizeVol(v.vol)}:${v.u}:${voter}`;
   if (v.kind === 'unk_desc') return `ud:${v.book}:${normalizeVol(v.vol)}:${v.u}:${voter}`;
-  if (v.kind === 'released_wrong') return `rw:${v.book}:${normalizeVol(v.vol)}:${v.u}:${voter}`;
   return `cr:i:${v.book}:${v.item}:${voter}`;
 }
 
@@ -308,7 +251,7 @@ export async function onRequestPost(context) {
   try {
     let body;
     try { body = await context.request.json(); } catch { return json(headers, 400, { success: false, error: '请求体不是合法 JSON' }); }
-    const v = body && body.kind === 'cluster_vote' ? validateClusterVote(body) : validateReview(body);
+    const v = validateReview(body);
     if (v.error) {
       logLine('log', { rid, res: v.conflict ? 409 : 400, err: v.error, book: body && body.book, vol: body && body.vol, item: body && body.item, ms: Date.now() - t0 });
       return json(headers, v.conflict ? 409 : 400, { success: false, error: v.error, ...(v.conflict ? { conflict: true } : {}) });
@@ -338,9 +281,9 @@ export async function onRequestPost(context) {
     stage = 'write';
     const tw = Date.now();
     // 12-13 Sheldon：普通精校票直接存 text_decision（Worker POST /v1/web/vote，一票一行未确定的读者意见，整张票在 extra._vote）；
-    // 放行错判、参校复核、字形簇投票、补描述这几类没迁，仍写 web_inbox
+    // 补描述（unk_desc）没迁，仍写 web_inbox（放行错判、参校复核、字形簇三类已下线）
     if (!rest.kind) await writeBallotStrict(context, record);
-    else await writeInboxStrict(context, rest.kind === 'released_wrong' || rest.kind === 'ref_review' || rest.kind === 'cluster_vote' ? rest.kind : 'cellreview', key, record, record.ts);
+    else await writeInboxStrict(context, 'cellreview', key, record, record.ts);
     const total = Date.now() - t0;
     // 成功只记慢的（>2s）或写第一次没成功的，免得刷日志
     const diag = getLastWriteDiag();
