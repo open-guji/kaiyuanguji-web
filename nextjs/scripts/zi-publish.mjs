@@ -7,7 +7,8 @@
  *       DRY_RUN=1 只核对不传、SRC（解包目录）、PURGE_URLS_OUT（写 pointer.json 的数据域名地址，给 purge-urls.py）。不打印任何密钥。
  */
 import { createHash } from 'node:crypto';
-import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, relative, resolve, sep } from 'node:path';
 import { DATA_ORIGIN } from '../../config/hosts.mjs';
 
@@ -79,7 +80,11 @@ async function main() {
     // 大于 1 MB 的（如 z/all）分块传：整块单次上传在跨洋链路上会超时，重试时签名失效，报「签名无效」
     const put = (Key, Body, CacheControl, ContentType = TYPE) => new Promise((ok, ko) => {
         const done = (e) => (e ? ko(e) : ok());
-        if (Body.length > 1048576) cos.sliceUploadFile({ Bucket: bucket, Region: region, Key, Body, SliceSize: 1048576, ContentType, CacheControl }, done);
+        if (Body.length > 1048576) {
+            const tmp = join(mkdtempSync(join(tmpdir(), 'zi-')), 'big');       // sliceUploadFile 只收文件路径
+            writeFileSync(tmp, Body);
+            cos.sliceUploadFile({ Bucket: bucket, Region: region, Key, FilePath: tmp, SliceSize: 1048576, ContentType, CacheControl }, done);
+        }
         else cos.putObject({ Bucket: bucket, Region: region, Key, Body, ContentType, CacheControl }, done);
     });
 
