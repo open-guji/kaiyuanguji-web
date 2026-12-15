@@ -460,6 +460,15 @@ function FormsSection({ forms, index, onGo, onZid }: {
                                 className="font-mono text-[11px] text-secondary hover:text-vermilion"
                             >{r}</button>
                         ))}
+                        {ref.split(';').filter((r) => /^Z[0-9]+$/.test(r)).map((r) => (
+                            <button
+                                key={r}
+                                type="button"
+                                onClick={() => onZid(parseInt(r.slice(1), 10))}
+                                title="這個形的未收字編號"
+                                className="font-mono text-[11px] text-secondary hover:text-vermilion"
+                            >{r}</button>
+                        ))}
                     </span>
                 ))}
             </div>
