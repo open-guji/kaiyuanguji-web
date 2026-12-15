@@ -149,6 +149,12 @@ export function validateReview(body) {
     if ([...body.note].length > NOTE_MAX) return { error: `note 不能超过 ${NOTE_MAX} 字` };
     note = body.note.trim();
   }
+  // no_glyph_lib（「磨损、污渍」勾选，Sheldon 12-15）：字认得出、照常定字，但这张图不入字形库、不当训练样本；只认 true，缺省不存
+  let noGlyphLib = false;
+  if (body.no_glyph_lib !== undefined && body.no_glyph_lib !== null) {
+    if (typeof body.no_glyph_lib !== 'boolean') return { error: 'no_glyph_lib 须为布尔' };
+    noGlyphLib = body.no_glyph_lib;
+  }
   let shown = '';
   if (body.shown !== undefined && body.shown !== null) {
     if (typeof body.shown !== 'string' || [...body.shown].length > SHOWN_MAX) return { error: 'shown 无效' };
@@ -173,7 +179,7 @@ export function validateReview(body) {
       pick.cands_by = body.cands_by;
     }
   }
-  return { value: { book, vol: normalizeVol(vol), ...(a ? { a } : {}), ...(uv.value ? { u: uv.value } : {}), ...(unkDesc ? { kind: 'unk_desc' } : {}), ...itemF, choice, ...(char ? { char } : {}), ...(alt ? { alt } : {}), ...(unk ? { unk } : {}), note, shown, ...pick, aid: body.aid } };
+  return { value: { book, vol: normalizeVol(vol), ...(a ? { a } : {}), ...(uv.value ? { u: uv.value } : {}), ...(unkDesc ? { kind: 'unk_desc' } : {}), ...itemF, choice, ...(char ? { char } : {}), ...(alt ? { alt } : {}), ...(unk ? { unk } : {}), ...(noGlyphLib ? { no_glyph_lib: true } : {}), note, shown, ...pick, aid: body.aid } };
 }
 
 /** 按 IP 的固定窗口限速；max／prefix 缺省是精校的口径，charfix 传自己的（互不占名额） */
