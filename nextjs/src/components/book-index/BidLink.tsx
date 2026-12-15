@@ -95,6 +95,8 @@ export default function BidLink({ id, children, className, showIcon = true, ...p
     return (
         <Link
             href={entryHref(id)}
+            // 正文里可能有几十个书目引用，视口内预取会一口气拉几十个 RSC + promotions 分片（page-weight 12-15）
+            prefetch={false}
             className={`inline-flex items-center text-vermilion hover:underline font-medium decoration-dotted underline-offset-4 ${className || ''}`}
             {...props}
         >

@@ -4,7 +4,7 @@
  * 漢字字典首頁（/zi 不帶 c）：大查字框、怎麼查、示例字、數據規模、關係怎麼讀、來源表。
  * 規模、來源表都從入口索引 index.<sha>.json 讀，跟庫版本走；示例字是手挑的，挑時（2026.12.3）都核過庫裏有對應關係。
  */
-import { useMemo, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { type ZiIndex, type ZiSourceRow } from '@/lib/zi/data';
 import { GROUPS, sourceLabel } from '@/lib/zi/relations';
 import { ZID_STATUS } from '@/lib/zi/zid';
@@ -237,14 +237,32 @@ function SourceTable({ rows }: { rows: ZiSourceRow[] }) {
     );
 }
 
+/** 元素進入（或接近）視口後變 true，之後保持 true */
+function useNearViewport<T extends Element>(margin = 300): [React.RefObject<T | null>, boolean] {
+    const ref = useRef<T | null>(null);
+    const [near, setNear] = useState(false);
+    useEffect(() => {
+        const el = ref.current;
+        if (!el) return;
+        if (typeof IntersectionObserver === 'undefined') { setNear(true); return; }
+        const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { setNear(true); io.disconnect(); } }, { rootMargin: `${margin}px` });
+        io.observe(el);
+        return () => io.disconnect();
+    }, [margin]);
+    return [ref, near];
+}
+
 /** 首頁的未收字一節：說明、各狀態字數、幾個例子、進瀏覽頁 */
 function ZidIntro({ index, onZid, onZList }: { index: ZiIndex; onZid: (n: number) => void; onZList: (q: string) => void }) {
-    const rows = useZidList(index);
-    const font = useBasicFont(index);
+    // 這一節在首頁下半，登記冊整冊（z/all 解壓 2.4MB）和 basic 字體（165KB）等它滾進視口（提前 300px）再取；
+    // 不然每個打開 /zi 的人都白下 ~600KB（page-weight 測試 12-15）。無 IntersectionObserver 的環境直接取。
+    const [secRef, near] = useNearViewport<HTMLElement>();
+    const rows = useZidList(index, near);
+    const font = useBasicFont(near ? index : null);
     // 例子：Z1 和最近字有着落的前幾個
     const sample = useMemo(() => (rows?.length ? [rows[0], ...rows.filter((r) => r[2] && r[0] !== rows[0][0]).slice(0, 7)] : []), [rows]);
     return (
-        <section className="pt-10">
+        <section ref={secRef} className="pt-10">
             <h2 className="mb-1 flex items-baseline gap-3 text-lg font-semibold">
                 未收字
                 <button type="button" onClick={() => onZList('')} className="text-sm font-normal text-vermilion underline-offset-4 hover:underline">瀏覽全部 →</button>

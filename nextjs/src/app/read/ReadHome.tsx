@@ -135,7 +135,7 @@ function Cards({ cards }: { cards: ReadCard[] }) {
         <ul className="read-cards" style={S.grid} data-read-list>
             {cards.map((c) => (
                 <li key={c.id}>
-                    <Link href={readCardHref(c)} style={S.card} data-read-card={c.id}>
+                    <Link href={readCardHref(c)} prefetch={false} style={S.card} data-read-card={c.id}>
                         <div style={S.cardTitle}>{convert(c.title)}</div>
                         {c.edition && <div style={S.edition}>{convert(c.edition)}</div>}
                         <div style={S.meta}>
