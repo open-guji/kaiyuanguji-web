@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""12-04：数据站点规则「latest-json 不缓存」改为边缘缓存 30 秒（和源站 latest.json 的 max-age=30 一致）。
+"""12-04：数据站点规则「latest-json 不缓存」改为边缘缓存 30 秒（和源站 latest.json 的 max-age=30 一致）；12-15 起 TTL 改 120 秒。
 起因：/latest.json 约 24.7 万次/天、/h1/manifest-root.json 约 6 万次/天，因为「不缓存」全部回源读 COS（占读请求约三成）。
 发布时本来就会主动清这些指针的缓存（data.yml "Purge data pointers"），所以 30 秒 TTL 不影响发布后生效。用户 12-04 在 thread 同意改规则。
 默认只读（打印规则现状与改后动作）；--apply 才调 ModifyL7AccRule，并读回核对；--revert 改回不缓存。
@@ -9,7 +9,7 @@ from tencentcloud.common import credential
 from tencentcloud.teo.v20220901 import models, teo_client
 
 RULE_NAME = 'latest-json 不缓存'
-TTL = 30
+TTL = 120   # 12-15：30→120 秒（Sheldon 授权由我定）。发布时会主动清指针缓存，所以最多影响没清掉的边缘节点
 cred = credential.Credential(os.environ['TENCENT_SECRET_ID'], os.environ['TENCENT_SECRET_KEY'])
 client = teo_client.TeoClient(cred, '')
 zone = os.environ['EDGEONE_DATA_ZONE_ID']
