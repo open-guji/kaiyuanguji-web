@@ -85,7 +85,7 @@ async function main() {
             const key = keyOf(rel);
             if (await head(key)) { kept += 1; continue; }
             const body = readFileSync(join(root, rel));
-            await put(key, body, IMMUTABLE, typeOf(rel));
+            try { await put(key, body, IMMUTABLE, typeOf(rel)); } catch (e) { throw new Error(`${key}（${body.length} 字节）：${e.message || e.code}`); }
             sent += 1; bytes += body.length;
         }
     }));
