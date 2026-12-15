@@ -1170,6 +1170,8 @@ export interface ReviewDraft {
     /** choice=unrec 时的部件描述（可空；空时导出写「无法识别」） */
     unk?: string;
     note?: string;
+    /** 「磨损、污渍」勾选：字认得出、照常定字，但这张图不入字形库、不当训练样本（沿用 manager／cv 的 no_glyph_lib 标记）；没勾不带 */
+    no_glyph_lib?: boolean;
     /** 提交时页面显示的机器读字 */
     shown?: string;
     /** 字从哪儿点来（见 Pick）；带了字（char）才带 */

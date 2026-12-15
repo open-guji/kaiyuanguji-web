@@ -84,6 +84,19 @@ describe('POST 校验', () => {
         }
     });
 
+    it('「磨损、污渍」勾选 no_glyph_lib：只认布尔 true，随票存下；没勾不存；非布尔 400', async () => {
+        const ok = await fn.onRequestPost(post({ ...base, choice: 'char', char: '於', no_glyph_lib: true }));
+        expect(ok.status).toBe(200);
+        expect(JSON.parse(store.get(crKeys()[0])!)).toMatchObject({ choice: 'char', char: '於', no_glyph_lib: true });
+        inbox.reset();
+        await fn.onRequestPost(post({ ...base, choice: 'char', char: '於' }));
+        expect(JSON.parse(store.get(crKeys()[0])!).no_glyph_lib).toBeUndefined();
+        inbox.reset();
+        await fn.onRequestPost(post({ ...base, choice: 'char', char: '於', no_glyph_lib: false }));
+        expect(JSON.parse(store.get(crKeys()[0])!).no_glyph_lib).toBeUndefined();
+        expect((await fn.onRequestPost(post({ ...base, choice: 'char', char: '於', no_glyph_lib: 'yes' }))).status).toBe(400);
+    });
+
     it('八档里除 char 外都不必带 char；也都能同时带一个字（用户 10-21：切分错了也先给字），带的字须恰好一个', async () => {
         for (const choice of ['none', 'unsure', 'cut', 'jiazhu', 'main', 'damaged']) {
             const ok = await fn.onRequestPost(post({ ...base, a: `1:1:${choice.length}`, choice }));

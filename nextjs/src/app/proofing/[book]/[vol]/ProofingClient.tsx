@@ -123,7 +123,7 @@ interface CellRowProps {
     /** 后台提交最终失败的错误（该格已恢复为待审） */
     failedErr?: string;
     /** advance：提交后自动跳下一张（正常字符选字、或非正常字符点「确认」才跳） */
-    onSubmit: (cell: PendingCell, choice: ReviewChoice, char?: string, pick?: Pick, note?: string, advance?: boolean, alt?: string) => Promise<string | null>;
+    onSubmit: (cell: PendingCell, choice: ReviewChoice, char?: string, pick?: Pick, note?: string, advance?: boolean, alt?: string, worn?: boolean) => Promise<string | null>;
     context: CellContext | null;
     pendingSet: Set<string>;
     selected: boolean;
@@ -368,6 +368,8 @@ function CellRow({ cell, imageUrl, crop, pageOnly, done, failedErr, onSubmit, co
     const [err, setErr] = useState<string | null>(null);
     const [showMore, setShowMore] = useState(false);
     const [noteOpen, setNoteOpen] = useState(false);
+    // 「磨损、污渍」（可选勾选，Sheldon 12-15）：字认得出、可以定，但图被磨损或污渍弄脏，不适合入字形库；随票交 no_glyph_lib
+    const [worn, setWorn] = useState(false);
     const [sentNote, setSentNote] = useState<string | null>(null);
     const lastPick = useRef<Pick | undefined>(undefined);
     const pre = useMemo(() => preselect(cell), [cell]);
@@ -381,8 +383,9 @@ function CellRow({ cell, imageUrl, crop, pageOnly, done, failedErr, onSubmit, co
         setErr(null);
         const n = note.trim();
         const noChar = choice === 'figure' || choice === 'unrec';              // 图形、认不出的字：不带字
+        const wornOk = !noChar && choice !== 'unsure' && choice !== 'ai_confirm_none' && choice !== 'released_unsure';   // 这些档本来就不进字形库／不定字，勾了也不交
         const a = noChar ? [...n].slice(0, 60).join('') : '';   // 图形说明／认不出字的部件描述就写在下面的备注框里
-        const e = await onSubmit(cell, choice, noChar ? undefined : char, noChar ? undefined : pick, n || undefined, advance, a || undefined);
+        const e = await onSubmit(cell, choice, noChar ? undefined : char, noChar ? undefined : pick, n || undefined, advance, a || undefined, wornOk && worn ? true : undefined);
         setBusy(false);
         if (e) setErr(e);
         else setSentNote(n);
@@ -447,6 +450,10 @@ function CellRow({ cell, imageUrl, crop, pageOnly, done, failedErr, onSubmit, co
                         </div>
                         : pageOnly ? <div data-testid="page-only" style={{ ...NO_IMG, color: '#a60' }}>这一格没有坐标，请在左侧整页上找{cellPlace(cell.a).replace(/第 \d+ 字.*$/, '')}</div>
                         : <div style={NO_IMG}>这格没有页图</div>}
+                    <label data-testid="worn-box" title="字能认出来，但图被磨损或污渍弄脏了：这一格照样定字，只是不拿它进字形库、不当训练样本（可选）"
+                        style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 6, fontSize: 12, color: worn ? '#8a3d06' : '#6b5a48', cursor: busy ? 'default' : 'pointer' }}>
+                        <input type="checkbox" checked={worn} disabled={busy} onChange={e => setWorn(e.target.checked)} />磨损、污渍
+                    </label>
                 </div>
                 <div style={{ flex: '1 1 260px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
                     {cell.sent && <SentLine sent={cell.sent} at={rawA(cell.a)} />}
@@ -1004,14 +1011,14 @@ function Proofing({ book, vol, info = null, embedded = false, hrefOf, renderExtr
         if (nextDefer) writeDefer(book, v, nextDefer.filter(k => mine(k) && itemOf.has(k)).map(k => itemOf.get(k)!));
     }, [merged, book]);
 
-    const submitCell = useCallback((cell: PendingCell, fields: { choice: ReviewChoice; char?: string; alt?: string; note?: string; pick?: Pick }) => {
+    const submitCell = useCallback((cell: PendingCell, fields: { choice: ReviewChoice; char?: string; alt?: string; note?: string; pick?: Pick; worn?: boolean }) => {
         if (!cell.item) return Promise.resolve('这一格缺少条目编号，请刷新页面后再提交');
         const info = loaded[volOf(cell)];
         const cut = info ? cutConflict(cell, info.order, info.pos) : { conflict: false };
         if (cut.conflict) return Promise.resolve('这一格的字格编号与框不是同一次切分的，已标为冲突、没有提交，请告知整理组');
-        const { choice, char, alt, note, pick } = fields;
+        const { choice, char, alt, note, pick, worn } = fields;
         return submitReview({ book, vol: volOf(cell), a: rawA(cell.a), ...itemFields(cell), ...(cut.uBox ? { u_box: cut.uBox } : {}), choice, ...(char ? { char } : {}), ...(choice === 'figure' && alt ? { alt } : {}), ...(choice === 'unrec' && alt ? { unk: alt } : {}), ...(cell.c ? { shown: cell.c } : {}),
-            ...(note ? { note } : {}), ...(char ? pickFields(pick, cell.cands?.by) : {}) }, getAid(), undefined, undefined, 3000);
+            ...(note ? { note } : {}), ...(worn ? { no_glyph_lib: true } : {}), ...(char ? pickFields(pick, cell.cands?.by) : {}) }, getAid(), undefined, undefined, 3000);
     }, [book, volOf, loaded]);
 
     // 乐观提交：点完先在本地记下、马上收起这一格跳下一张，接口在后台排队慢慢发；最终失败再把这一格恢复为待审并报错。
@@ -1030,7 +1037,7 @@ function Proofing({ book, vol, info = null, embedded = false, hrefOf, renderExtr
     const doneRef = useRef(done);
     doneRef.current = done;
 
-    const submitOptimistic = useCallback((cell: PendingCell, fields: { choice: ReviewChoice; char?: string; alt?: string; note?: string; pick?: Pick }): string | null => {
+    const submitOptimistic = useCallback((cell: PendingCell, fields: { choice: ReviewChoice; char?: string; alt?: string; note?: string; pick?: Pick; worn?: boolean }): string | null => {
         const v = volOf(cell);
         if (!cell.item) return '这一格缺少条目编号，请刷新页面后再提交';
         const itemId = cell.item;
@@ -1064,8 +1071,8 @@ function Proofing({ book, vol, info = null, embedded = false, hrefOf, renderExtr
         return () => window.removeEventListener('beforeunload', h);
     }, [inflight]);
 
-    const onSubmit = useCallback(async (cell: PendingCell, choice: ReviewChoice, char?: string, pick?: Pick, note?: string, advance?: boolean, alt?: string) => {
-        const e = submitOptimistic(cell, { choice, char, alt, note, pick });
+    const onSubmit = useCallback(async (cell: PendingCell, choice: ReviewChoice, char?: string, pick?: Pick, note?: string, advance?: boolean, alt?: string, worn?: boolean) => {
+        const e = submitOptimistic(cell, { choice, char, alt, note, pick, worn });
         if (e) return e;
         // 「只看还没回应的」勾着时，刚交上的这一张马上收起（用户 10-26）；在跳走之前先收，下一张照算
         if (advance) { setHiddenDone(prev => (prev.has(cell.a) ? prev : new Set(prev).add(cell.a))); setAdvanceFrom(cell.a); }   // 选了字或点「确认」自动跳到下一张没回应的（调研 A D1）
