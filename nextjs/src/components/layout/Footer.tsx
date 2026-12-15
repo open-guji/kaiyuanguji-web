@@ -40,7 +40,7 @@ export default function Footer() {
               <ul>
                 {links.map((link) => (
                   <li key={link.href}>
-                    <Link href={link.href}>{t(link.labelKey)}</Link>
+                    <Link href={link.href} prefetch={false}>{t(link.labelKey)}</Link>
                   </li>
                 ))}
                 <li>
@@ -54,8 +54,8 @@ export default function Footer() {
             <div className="og-footer-bottom">
               <span>{t('footer.copyright', { year: currentYear })}</span>
               <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.zh-hans" target="_blank" rel="noopener noreferrer">{t('footer.license')}</a>
-              <Link href="/privacy">{t('footer.privacy')}</Link>
-              <Link href="/beta">{t('footer.beta')}</Link>
+              <Link href="/privacy" prefetch={false}>{t('footer.privacy')}</Link>
+              <Link href="/beta" prefetch={false}>{t('footer.beta')}</Link>
               <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">
                 {icp}
               </a>

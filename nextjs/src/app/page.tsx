@@ -73,7 +73,7 @@ export default async function HomePage() {
           <p className="home-under">
             <span><T k="home.count" vars={{ n: countWan }} /></span>
             {HOME_EXAMPLES.map((e) => (
-              <Link key={e.href} href={e.href}>
+              <Link key={e.href} href={e.href} prefetch={false}>
                 <T k={e.labelKey} />
               </Link>
             ))}
