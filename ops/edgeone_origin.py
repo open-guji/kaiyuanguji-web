@@ -33,8 +33,12 @@ def show():
 
 show()
 if mode in ('http', 'https'):
+    # 只传协议会把回源 Host 头重置成加速域名（COS 回 400），所以每次都带上原回源地址，并读回核对 Host 头
+    cur = show()
+    od = cur['OriginDetail']
     call('ModifyAccelerationDomain', ZoneId=zone, DomainName=show.domain, OriginProtocol=mode.upper(),
-         HttpOriginPort=80, HttpsOriginPort=443)
+         HttpOriginPort=80, HttpsOriginPort=443,
+         OriginInfo={'OriginType': od['OriginType'], 'Origin': od['Origin'], 'HostHeader': od['Origin']})
     d = show()
     if d.get('OriginProtocol') != mode.upper():
         sys.exit('✗ 读回的回源协议不符')
