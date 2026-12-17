@@ -21,6 +21,7 @@ interface PageExtent {
     content: [number, number, number, number];
 }
 import { DATA_ORIGIN } from './hosts';
+import { fetchRetry } from './fetch-retry';
 import { commonsImageUrl, invert3, preferCommons, registerCommonsWarp, validCommons, validCos } from './commons-warp';
 
 export const FACSIMILE_BASE = process.env.NEXT_PUBLIC_FACSIMILE_BASE || `${DATA_ORIGIN}/iiif`;
@@ -178,7 +179,8 @@ function loadFacsimileExact(bookId: string, vol: string): Promise<ReaderPageImag
     let p = cache.get(url);
     if (!p) {
         registerCommonsWarp();   // COS 单版整页也走同一条摆正路径
-        p = Promise.all([fetch(url).then(r => (r.ok ? r.json() : null)), preferCommons()])
+        // manifest 没在边缘缓存里时回源 COS 偶发 522（10 秒才回）：单次 4 秒超时＋重试，不然取不到整页图和裁图全没有（12-17 清缓存后第 3 册校对页）
+        p = Promise.all([fetchRetry(url).then(r => (r.ok ? r.json() : null)), preferCommons()])
             .then(([m, commons]) => (m && Array.isArray(m.items) ? canvasesToImages(m.items, { commons }) : null))
             .catch(() => null);
         cache.set(url, p);

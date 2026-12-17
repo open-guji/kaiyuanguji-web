@@ -25,4 +25,11 @@ describe('loadFacsimile 册号写法', () => {
         expect(got).toEqual([]);
         expect(urls.map(u => u.split('/').slice(-2, -1)[0])).toEqual(['2', '02']);
     });
+    it('manifest 回源 522 时重试，不当成没有书影', async () => {
+        let n = 0;
+        global.fetch = jest.fn(async () => (n++ === 0 ? ({ ok: false, status: 522, headers: new Headers() } as Response) : ({ ok: true, status: 200, json: async () => ({ items: [] }) } as Response))) as unknown as typeof fetch;
+        const got = await loadFacsimile('zzretry', '03');
+        expect(got).toEqual([]);
+        expect(n).toBe(2);
+    });
 });
