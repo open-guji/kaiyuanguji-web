@@ -67,6 +67,16 @@ export interface ItemFetcherOptions {
     retries?: number;
     retryDelayMs?: number;
     /**
+     * 备用数据根：COS 桶自己的域名（与 base 同一份文件、同样的路径）。给了它，数据站（EdgeOne）这次取不到——5xx、网络错、
+     * 或 primaryTimeoutMs 内没读完——就改从这里直接取一次（占用一次 retries；retries 为 0 时不启用）。
+     * 指针（latest.json、manifest-root.json）反过来：先取这里，取不到再取数据站。
+     * 起因（docs/数据站522-排查与对策.md）：EdgeOne 海外节点回源 COS 时三四成连不上，等 5～10 秒回 522；服务端渲染跑在海外，
+     * 而从海外直连 COS 是通的。
+     */
+    fallbackBase?: string;
+    /** 配了 fallbackBase 时，第一次（先选的那个来源）最多等这么久，毫秒；缺省 2500 */
+    primaryTimeoutMs?: number;
+    /**
      * 请求是否带 cache: 'force-cache'（默认 true，页面据此保持 ISR）。
      * 中间件（边缘运行时）传 false：那里不认这个选项，可能直接抛错。
      */
@@ -156,44 +166,56 @@ export function createItemFetcher(opts: ItemFetcherOptions) {
     const forceCache = opts.forceCache ?? true;
     const retries = opts.retries ?? 1;
     const retryDelayMs = opts.retryDelayMs ?? 250;
+    const fallbackBase = retries > 0 && opts.fallbackBase ? opts.fallbackBase.replace(/\/$/, '') : null;
+    const primaryTimeoutMs = Math.min(timeoutMs, opts.primaryTimeoutMs ?? 2_500);
     const immutable = new Lru<Promise<unknown>>(opts.lruSize ?? 500);
     const pointers = new Map<string, { at: number; value: Promise<unknown> }>();
 
     /**
      * 发一次请求并读完响应体（read 在超时信号的保护下）；网络错与 5xx 按 retries 原地重试，404/403 与超时不重试。
+     * 配了 fallbackBase 就有两个来源：第一次取先选的那个、限时 primaryTimeoutMs，失败（含超时）后的各次都改取另一个、限时 timeoutMs，不再等间隔。
+     * 先选哪个：默认数据站（有边缘缓存、带压缩）；directFirst 先选备用数据根——给指针用，指针的地址本来就绕开边缘缓存，走数据站只多一段回源。
      */
-    async function fetchRead<R>(url: string, read: (res: Response) => Promise<R>): Promise<R> {
+    async function fetchRead<R>(url: string, read: (res: Response) => Promise<R>, directFirst = false): Promise<R> {
+        const direct = fallbackBase && url.startsWith(`${base}/`) ? fallbackBase + url.slice(base.length) : null;
+        const sources = direct === null ? [url] : directFirst ? [direct, url] : [url, direct];
         for (let attempt = 0; ; attempt++) {
+            const target = sources[Math.min(attempt, sources.length - 1)];
+            const canSwitch = sources.length > 1 && attempt === 0;
+            const next = canSwitch ? `改取 ${sources[1] === direct ? '备用数据根' : '数据站'}` : `${retryDelayMs}ms 后重试`;
             // force-cache：让页面保持 ISR（带 s-maxage），no-store 会把整页变成动态渲染、CDN 不缓存
-            const timeout = timeoutSignal(timeoutMs);
+            const timeout = timeoutSignal(canSwitch ? primaryTimeoutMs : timeoutMs);
             try {
                 // 数据站对无 UA 请求会 302 到 /for-crawlers.html（12-14 起的反爬规则）；边缘函数的 fetch 不带 UA，
                 // 不带这个头就读到 HTML／502，草稿 id 重定向全部退到 307 兜底。
                 const init: RequestInit = { signal: timeout.signal, headers: { 'User-Agent': 'openguji-ssr/1' } };
                 if (forceCache) init.cache = 'force-cache';
-                const res = await doFetch(url, init);
+                const res = await doFetch(target, init);
                 if (res.status >= 500 && attempt < retries) {
-                    console.warn(`[item-data] ${url} HTTP ${res.status}，${retryDelayMs}ms 后重试`);
+                    console.warn(`[item-data] ${target} HTTP ${res.status}，${next}`);
                 } else {
-                    return await read(res);
+                    const out = await read(res);
+                    if (attempt > 0 && sources.length > 1) console.warn(`[item-data] ${sources[0]} 取不到，已从${target === direct ? '备用数据根' : '数据站'}取到`);
+                    return out;
                 }
             } catch (err) {
                 const name = (err as Error)?.name;
-                if (err instanceof NotFound || name === 'AbortError' || name === 'TimeoutError' || attempt >= retries) throw err;
-                console.warn(`[item-data] ${url} 失败（${(err as Error).message}），${retryDelayMs}ms 后重试`);
+                const timedOut = name === 'AbortError' || name === 'TimeoutError';
+                if (err instanceof NotFound || (timedOut && !canSwitch) || attempt >= retries) throw err;
+                console.warn(`[item-data] ${target} 失败（${(err as Error).message}），${next}`);
             } finally {
                 timeout.clear();
             }
-            await new Promise((r) => setTimeout(r, retryDelayMs));
+            if (!canSwitch) await new Promise((r) => setTimeout(r, retryDelayMs));
         }
     }
 
-    function getJson<T>(url: string): Promise<T> {
+    function getJson<T>(url: string, directFirst = false): Promise<T> {
         return fetchRead(url, async (res) => {
             if (res.status === 404 || res.status === 403) throw new NotFound(`${url} HTTP ${res.status}`);
             if (!res.ok) throw new Error(`${url} HTTP ${res.status}`);
             return (await res.json()) as T;
-        });
+        }, directFirst);
     }
 
     /** 不可变对象：成功结果进 LRU；失败不留，下次重试 */
@@ -213,7 +235,7 @@ export function createItemFetcher(opts: ItemFetcherOptions) {
         const hit = pointers.get(path);
         if (!fresh && hit && t - hit.at < pointerTtl) return hit.value as Promise<T>;
         const bucket = Math.floor(t / pointerTtl);
-        const value = getJson<T>(`${base}/${path}?t=${bucket}`);
+        const value = getJson<T>(`${base}/${path}?t=${bucket}`, true);
         pointers.set(path, { at: t, value });
         value.catch(() => {
             if (pointers.get(path)?.value === value) pointers.delete(path);
@@ -507,10 +529,26 @@ export function defaultItemDataBase(): string {
     return (process.env.NEXT_PUBLIC_COS_BASE || DATA_ORIGIN).replace(/\/$/, '');
 }
 
+/**
+ * 数据站的源站：COS 桶自己的域名（公有读；数据站 EdgeOne 就是回源到这里，路径一一对应）。
+ * 只给服务端兜底用：它不带跨域头、不压缩，浏览器不能直接取。
+ */
+const DATA_BUCKET_ORIGIN = 'https://book-index-data-1394555822.cos.ap-shanghai.myqcloud.com';
+
+/**
+ * 服务端的备用数据根（见 ItemFetcherOptions.fallbackBase）：把默认数据根的域名换成桶域名，路径（如 /staging）保留。
+ * 数据根不是正式数据域名（本地联调、自定义镜像）时没有对应的桶路径，不启用；KYG_DATA_DIRECT=0 可整体关掉。
+ */
+export function defaultItemDataFallbackBase(base = defaultItemDataBase()): string | undefined {
+    if (process.env.KYG_DATA_DIRECT === '0') return undefined;
+    if (base !== DATA_ORIGIN && !base.startsWith(`${DATA_ORIGIN}/`)) return undefined;
+    return DATA_BUCKET_ORIGIN + base.slice(DATA_ORIGIN.length);
+}
+
 let _default: ReturnType<typeof createItemFetcher> | null = null;
 
 function defaultFetcher(): ReturnType<typeof createItemFetcher> {
-    if (!_default) _default = createItemFetcher({ base: defaultItemDataBase() });
+    if (!_default) _default = createItemFetcher({ base: defaultItemDataBase(), fallbackBase: defaultItemDataFallbackBase() });
     return _default;
 }
 
