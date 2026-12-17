@@ -251,6 +251,15 @@ export const PENDING_REASONS = {
         "hint": "参校本这一位没有字（漏字或引文异文），请核对",
         "ui": "pick"
     },
+    // R05 ref_simplified：cv 第四步放行闸 seed_admit.ref_simplified_veto（缺省开，CV4 12-17）：放行字就是整理本（参校本）字、它在强简体字清单（cv config/dicts/simplified_strong.txt）里，而库首位不是对应繁体（库没认出、库判 diff、或库首位就是它自己且没判 same）→ 退回待审，疑问码 ref_simplified，detail 写「简体字/库首位」如 实/實。库首位是对应繁体且没判 diff 的格不进待审，直接换成繁体放行（evidence.ref_simplified.via=lib_swap）。起因：脉经 2:29:2:13a、4:36:11:4b 参校简体「实」被写进文本，GM2 12-17 全库扫出 186 格现代简体（史汉后三国参校本是殆知阁简体语料）
+    "ref_simplified": {
+        "code": "R05",
+        "category": "reference",
+        "route": "human",
+        "label": "参校本简体字",
+        "hint": "参校本这里是简体字，刻本应是繁体（或刻形本就是简俗写），请看图定字",
+        "ui": "pick"
+    },
     // R04 ref_none_solo：本页／本列没配参校本或参校本读不到（ref_by_design，align_ref ref_kind none／note「未配置整理本」「整理本读不到」、none_cols）、没有参校字，且不是旧人裁绑丢（human_unbound 仍归 X01）。原落 L04 lib_unrecognized 细分 no_ref（全唐文 12-10 看图 6/7 机器字清楚且对，不是库认不出）；放行靠看图第二路（12-10 Sheldon 口径：机器≥0.95＋图清楚＋另一模型盲读同字，先剔切分嫌疑格）
     "ref_none_solo": {
         "code": "R04",
