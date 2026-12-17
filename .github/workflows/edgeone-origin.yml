@@ -1,0 +1,28 @@
+name: EdgeOne data origin protocol
+
+# 手动：查看／修改数据站 data.openguji.com 的回源协议（mode=show／http／https）。show 只读。
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: show / http / https
+        required: true
+        default: show
+
+permissions:
+  contents: read
+
+jobs:
+  origin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m pip install --user tencentcloud-sdk-python-teo -q
+      - name: Origin
+        env:
+          TENCENT_SECRET_ID: ${{ secrets.TENCENT_SECRET_ID }}
+          TENCENT_SECRET_KEY: ${{ secrets.TENCENT_SECRET_KEY }}
+          EDGEONE_DATA_ZONE_ID: ${{ secrets.EDGEONE_DATA_ZONE_ID }}
+          MODE: ${{ inputs.mode }}
+        run: python3 ops/edgeone_origin.py "$MODE"
