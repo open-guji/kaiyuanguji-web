@@ -5,12 +5,13 @@
  * 临时故障不被当成 404、指针缓存与刷新。
  */
 import { describe, it, expect, jest, beforeEach, afterEach } from '@jest/globals';
-import { createItemFetcher, isValidItemId } from '../item-data';
+import { createItemFetcher, defaultItemDataFallbackBase, isValidItemId } from '../item-data';
 
 // 回退时的 console.warn 是给线上排查看的，单测里静音
 beforeEach(() => { jest.spyOn(console, 'warn').mockImplementation(() => {}); });
 afterEach(() => { jest.restoreAllMocks(); });
 import { summarizeItem } from '../item-summary';
+import { DATA_ORIGIN } from '@/lib/hosts';
 
 const BASE = 'https://data.example.com/staging';
 const ID = 'd59f20aowb9c'; // 史記，分片键 '9c'
@@ -282,6 +283,86 @@ describe('网络错与 5xx 原地重试一次（overview#322：冷渲染时的�
         const g = createItemFetcher({ base: BASE, fetch: bad.fn as never, retryDelayMs: 0, retries: 2 });
         await expect(g.getCurrentJson('items/x/manifest.json')).rejects.toThrow('HTTP 503');
         expect(bad.calls.filter((u) => u.includes('manifest.json'))).toHaveLength(3);
+    });
+
+    describe('备用数据根（fallbackBase：数据站 522 时直连桶域名）', () => {
+        const DIRECT = 'https://bucket.example.com/root';
+        /** 永不回的请求：只在被中止时失败（数据站回源连不上、5～10 秒才回 522 的样子） */
+        const hang = (init?: RequestInit) => new Promise<Response>((_r, rej) => {
+            const sig = init?.signal as AbortSignal;
+            sig.addEventListener('abort', () => rej(sig.reason ?? new DOMException('timeout', 'TimeoutError')));
+        });
+
+        const X = 'current/items/x/manifest.json';
+        /** 指针先取备用数据根：这几条测的是普通文件，指针一律放在备用数据根上 */
+        const latest = { [`${DIRECT}/latest.json`]: [{ commitId: 'c', cacheKey: 'k1' }] };
+
+        it('普通文件先取数据站；数据站 5xx → 立刻改从备用数据根取同一路径（查询串原样带上）', async () => {
+            const { fn, calls } = flaky({ ...latest, [`${BASE}/${X}`]: [522], [`${DIRECT}/${X}`]: [{ versions: [] }] });
+            const f = createItemFetcher({ base: BASE, fallbackBase: `${DIRECT}/`, fetch: fn as never, retryDelayMs: 10_000 });
+            expect(await f.getCurrentJson('items/x/manifest.json')).toEqual({ versions: [] });
+            expect(calls.slice(1)).toEqual([`${BASE}/${X}?v=k1`, `${DIRECT}/${X}?v=k1`]);
+        });
+
+        it('指针先取备用数据根（地址本来就绕开边缘缓存），取不到再取数据站', async () => {
+            const ok = flaky({ ...latest, [`${BASE}/latest.json`]: [{ commitId: 'cdn' }] });
+            const f = createItemFetcher({ base: BASE, fallbackBase: DIRECT, fetch: ok.fn as never });
+            expect(await f.getLatest()).toMatchObject({ commitId: 'c' });
+            expect(ok.calls.map((u) => u.split('?')[0])).toEqual([`${DIRECT}/latest.json`]);
+
+            const bad = flaky({ [`${DIRECT}/latest.json`]: ['THROW'], [`${BASE}/latest.json`]: [{ commitId: 'cdn' }] });
+            const g = createItemFetcher({ base: BASE, fallbackBase: DIRECT, fetch: bad.fn as never, retryDelayMs: 10_000 });
+            expect(await g.getLatest()).toMatchObject({ commitId: 'cdn' });
+            expect(bad.calls.map((u) => u.split('?')[0])).toEqual([`${DIRECT}/latest.json`, `${BASE}/latest.json`]);
+            expect(bad.calls[1].split('?')[1]).toBe(bad.calls[0].split('?')[1]);
+        });
+
+        it('数据站迟迟不回 → primaryTimeoutMs 后改走备用数据根（没配备用时超时不重试，照旧抛）', async () => {
+            const calls: string[] = [];
+            const fn = jest.fn(async (url: string, init?: RequestInit) => {
+                calls.push(url.split('?')[0]);
+                if (url.startsWith(DIRECT)) return { ok: true, status: 200, json: async () => (url.includes('latest') ? { commitId: 'c' } : { versions: [] }) } as Response;
+                return hang(init);
+            });
+            const f = createItemFetcher({ base: BASE, fallbackBase: DIRECT, fetch: fn as never, primaryTimeoutMs: 30 });
+            const t0 = Date.now();
+            expect(await f.getCurrentJson('items/x/manifest.json')).toEqual({ versions: [] });
+            expect(Date.now() - t0).toBeLessThan(2_000);
+            expect(calls).toEqual([`${DIRECT}/latest.json`, `${BASE}/${X}`, `${DIRECT}/${X}`]);
+
+            const g = createItemFetcher({ base: BASE, fetch: ((_u: string, init?: RequestInit) => hang(init)) as never, timeoutMs: 30 });
+            await expect(g.getLatest()).rejects.toMatchObject({ name: 'TimeoutError' });
+        });
+
+        it('404 是确定答复，不换来源；retries: 0（中间件）不启用备用', async () => {
+            const nf = flaky({ ...latest, [`${DIRECT}/${X}`]: [{ versions: [] }] });
+            const f = createItemFetcher({ base: BASE, fallbackBase: DIRECT, fetch: nf.fn as never, retryDelayMs: 0 });
+            expect(await f.getCurrentJson('items/x/manifest.json')).toBeNull();
+            expect(nf.calls.map((u) => u.split('?')[0])).toEqual([`${DIRECT}/latest.json`, `${BASE}/${X}`]);
+
+            const once = flaky({ [`${BASE}/latest.json`]: [522], [`${DIRECT}/latest.json`]: [{ commitId: 'c' }] });
+            const g = createItemFetcher({ base: BASE, fallbackBase: DIRECT, fetch: once.fn as never, retries: 0 });
+            await expect(g.getLatest()).rejects.toThrow('HTTP 522');
+            expect(once.calls.map((u) => u.split('?')[0])).toEqual([`${BASE}/latest.json`]);
+        });
+
+        it('两个来源都失败 → 抛出，不无限重试', async () => {
+            const bad = flaky({ ...latest, [`${BASE}/${X}`]: [522], [`${DIRECT}/${X}`]: [503] });
+            const f = createItemFetcher({ base: BASE, fallbackBase: DIRECT, fetch: bad.fn as never, retryDelayMs: 0 });
+            await expect(f.getCurrentJson('items/x/manifest.json')).rejects.toThrow('HTTP 503');
+            expect(bad.calls).toHaveLength(3);
+        });
+
+        it('defaultItemDataFallbackBase：只给正式数据域名配，路径保留；可用 KYG_DATA_DIRECT=0 关掉', () => {
+            const direct = defaultItemDataFallbackBase(DATA_ORIGIN)!;
+            expect(direct).toMatch(/^https:\/\/[a-z0-9-]+\.cos\.[a-z0-9-]+\.myqcloud\.com$/);
+            expect(defaultItemDataFallbackBase(`${DATA_ORIGIN}/staging`)).toBe(`${direct}/staging`);
+            expect(defaultItemDataFallbackBase('http://localhost:3000/data')).toBeUndefined();
+            expect(defaultItemDataFallbackBase(`${DATA_ORIGIN}.evil.example`)).toBeUndefined();
+            const old = process.env.KYG_DATA_DIRECT;
+            process.env.KYG_DATA_DIRECT = '0';
+            try { expect(defaultItemDataFallbackBase(DATA_ORIGIN)).toBeUndefined(); } finally { if (old === undefined) delete process.env.KYG_DATA_DIRECT; else process.env.KYG_DATA_DIRECT = old; }
+        });
     });
 
     it('currentUrl：浏览器端同一个地址（current/ ＋ ?v=<版本键>，cacheKey 优先），给阅读页 preload 用（GUJI-631）', async () => {

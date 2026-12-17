@@ -2,24 +2,35 @@
  * 数据 CDN（EdgeOne→COS）偶发 429/5xx/525 或连接断开，隔几百毫秒再取多半就好。
  * 只对这类临时失败重试（最多再试 3 次，指数退避＋抖动，尊重 Retry-After 但最长 3 秒）；
  * 200、404 等确定的答复原样返回。重试用尽后返回最后一次的 Response，或抛出最后一次的网络错误。
- * 每次尝试另设 attemptTimeoutMs（默认 4 秒）：EdgeOne 回源 COS 连不上时要等约 10.5 秒才回 522，
- * 不设单次超时则 3 次尝试要等半分钟；超时当网络错误处理，换一次请求（多半落到别的回源连接）。
+ *
+ * 每次尝试另设「等响应头」的时限（docs/数据站522-排查与对策.md）：EdgeOne 海外节点回源 COS 连不上时，
+ * 要等 5 或 10 秒才回 522；同一地址重发一次约六成直接成功。所以等不到响应头就弃掉重发，不干等。
+ *   - 时限逐次放宽（HEADER_TIMEOUTS_MS），最后一次不设时限：网络本来就慢的读者最后一次照常等到，不会因为时限反而取不到。
+ *   - 时限只管到响应头：头一到就撤掉定时器，正文下载不受它限制（大文件在慢网上下 4 秒以上是常事，不能中途掐断）。
  */
 const RETRY_STATUS = new Set([425, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524, 525, 526]);
-export async function fetchRetry(url: string, init?: RequestInit, retries = 3, baseDelayMs = 200, attemptTimeoutMs = 4000): Promise<Response> {
+
+/** 第 1、2、3 次尝试等响应头的时限；再往后（含最后一次）不设时限 */
+export const HEADER_TIMEOUTS_MS = [2500, 4000, 6000];
+
+/**
+ * @param headerTimeoutsMs 各次尝试等响应头的时限，缺省 HEADER_TIMEOUTS_MS；传数字＝每次都用它（最后一次仍不设时限）
+ */
+export async function fetchRetry(url: string, init?: RequestInit, retries = 3, baseDelayMs = 200, headerTimeoutsMs: number | readonly number[] = HEADER_TIMEOUTS_MS): Promise<Response> {
     for (let attempt = 0; ; attempt++) {
         let res: Response | null = null;
         let err: unknown = null;
+        const last = attempt >= retries;
+        const limit = last ? undefined : typeof headerTimeoutsMs === 'number' ? headerTimeoutsMs : headerTimeoutsMs[attempt];
         try {
-            const signal = typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal && !init?.signal
-                ? AbortSignal.timeout(attemptTimeoutMs)
-                : init?.signal ?? undefined;
-            res = await fetch(url, signal ? { ...init, signal } : init);
+            res = await fetchHeaders(url, init, limit);
             if (!RETRY_STATUS.has(res.status)) return res;
         } catch (e) {
             err = e;
+            // 调用方自己取消的（切章、卸载）：不是临时失败，不重试
+            if (init?.signal?.aborted) throw e;
         }
-        if (attempt >= retries) {
+        if (last) {
             if (res) return res;
             throw err;
         }
@@ -27,5 +38,22 @@ export async function fetchRetry(url: string, init?: RequestInit, retries = 3, b
         const ra = Number(res?.headers.get('retry-after'));
         if (Number.isFinite(ra) && ra > 0) delay = Math.max(delay, Math.min(ra * 1000, 3000));
         await new Promise(r => setTimeout(r, delay));
+    }
+}
+
+/** 发一次请求，limitMs 内等不到响应头就中止并抛 TimeoutError；响应头到了就不再计时。调用方自带的 signal 照常生效。 */
+async function fetchHeaders(url: string, init: RequestInit | undefined, limitMs: number | undefined): Promise<Response> {
+    if (limitMs === undefined || typeof AbortController === 'undefined') return fetch(url, init);
+    const ctl = new AbortController();
+    const outer = init?.signal;
+    const onOuterAbort = () => ctl.abort(outer?.reason);
+    if (outer?.aborted) onOuterAbort();
+    else outer?.addEventListener('abort', onOuterAbort, { once: true });
+    const timer = setTimeout(() => ctl.abort(new DOMException(`等响应头超过 ${limitMs}ms`, 'TimeoutError')), limitMs);
+    try {
+        return await fetch(url, { ...init, signal: ctl.signal });
+    } finally {
+        // 只撤定时器；outer 的监听留着——正文还在下的时候调用方取消，仍要能传到这次请求
+        clearTimeout(timer);
     }
 }

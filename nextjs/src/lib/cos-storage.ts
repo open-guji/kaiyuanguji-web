@@ -106,7 +106,7 @@ async function lookupBookVersion(id: string): Promise<string | null> {
         if (!e) {
             const globalKey = seededTextVersion() ?? await resolveCosVersion();
             const entry: { p: Promise<BookVersionShard | null>; failedAt?: number } = {
-                p: fetch(bookVersionShardUrl(`${COS_BASE}/current`, shardKey, globalKey))
+                p: fetchRetry(bookVersionShardUrl(`${COS_BASE}/current`, shardKey, globalKey))
                     .then(r => (r.ok ? r.json() : null))
                     .then(j => parseBookVersionShard(j))
                     .catch(() => null),
@@ -147,7 +147,7 @@ export function resolveCosVersion(): Promise<string> {
     if (!_versionPromise) {
         // EdgeOne 控制台已为 /latest.json 配「节点缓存 TTL: 不缓存 + 浏览器缓存
         // 30 秒」规则（2026-05-14），客户端只需告诉浏览器别走自身缓存。
-        _versionPromise = fetch(`${COS_BASE}/latest.json`, { cache: 'no-store' })
+        _versionPromise = fetchRetry(`${COS_BASE}/latest.json`, { cache: 'no-store' })
             .then(r => {
                 if (!r.ok) throw new Error(`latest.json HTTP ${r.status}`);
                 return r.json();
@@ -340,7 +340,7 @@ async function lookupPromotionH1(id: string): Promise<{ promoted: string | null 
         const cacheKey = `${shardKey}.${shardHash}`;
         let shardPromise = _h1PromotionShardCache.get(cacheKey);
         if (!shardPromise) {
-            shardPromise = fetch(`${getH1BaseUrl()}/promotions/${cacheKey}.json`, { cache: 'force-cache' })
+            shardPromise = fetchRetry(`${getH1BaseUrl()}/promotions/${cacheKey}.json`, { cache: 'force-cache' })
                 .then(r => {
                     if (!r.ok) throw new Error(`promotions/${cacheKey}.json HTTP ${r.status}`);
                     return r.json() as Promise<Record<string, string>>;
@@ -443,7 +443,7 @@ let _h1TextRootDocPromise: Promise<H1TextRootDoc> | null = null;
 
 function resolveH1TextManifestRoot(): Promise<H1TextManifestRoot> {
     if (!_h1TextManifestRootPromise) {
-        _h1TextManifestRootPromise = fetch(`${getH1BaseUrl()}/text-manifest-root.json`, { cache: 'no-store' })
+        _h1TextManifestRootPromise = fetchRetry(`${getH1BaseUrl()}/text-manifest-root.json`, { cache: 'no-store' })
             .then(r => {
                 if (!r.ok) throw new Error(`text-manifest-root.json HTTP ${r.status}`);
                 return r.json() as Promise<H1TextManifestRoot>;
@@ -460,7 +460,7 @@ function resolveH1TextManifestRoot(): Promise<H1TextManifestRoot> {
 function resolveH1TextRootDoc(): Promise<H1TextRootDoc> {
     if (!_h1TextRootDocPromise) {
         _h1TextRootDocPromise = resolveH1TextManifestRoot()
-            .then(pointer => fetch(`${getH1BaseUrl()}/text-roots/${pointer.root}`, { cache: 'force-cache' }))
+            .then(pointer => fetchRetry(`${getH1BaseUrl()}/text-roots/${pointer.root}`, { cache: 'force-cache' }))
             .then(r => {
                 if (!r.ok) throw new Error(`text-roots/<root> HTTP ${r.status}`);
                 return r.json() as Promise<H1TextRootDoc>;
@@ -493,7 +493,7 @@ async function resolveH1TextShard(ownerId: string, root: H1TextRootDoc): Promise
     const cacheKey = `${shardKey}.${shardHash}`;
     let shardPromise = _h1TextShardCache.get(cacheKey);
     if (!shardPromise) {
-        shardPromise = fetch(`${getH1BaseUrl()}/text-manifest/${shardKey}.${shardHash}.json`, { cache: 'force-cache' })
+        shardPromise = fetchRetry(`${getH1BaseUrl()}/text-manifest/${shardKey}.${shardHash}.json`, { cache: 'force-cache' })
             .then(r => {
                 if (!r.ok) throw new Error(`text-manifest/${shardKey}.${shardHash}.json HTTP ${r.status}`);
                 return r.json() as Promise<Record<string, Record<string, string>>>;
@@ -529,13 +529,13 @@ async function fetchH1TextRaw(ownerId: string, relPath: string): Promise<string 
         let hash = await resolveH1TextHash(ownerId, relPath);
         if (!hash) return null;
 
-        let res = await fetch(`${getH1BaseUrl()}/text/${encodeURIComponent(ownerId)}/${insertH1TextHash(relPath, hash)}`, { cache: 'force-cache' });
+        let res = await fetchRetry(`${getH1BaseUrl()}/text/${encodeURIComponent(ownerId)}/${insertH1TextHash(relPath, hash)}`, { cache: 'force-cache' });
         if (res.status === 404) {
             invalidateH1TextRoot();
             const freshHash = await resolveH1TextHash(ownerId, relPath);
             if (freshHash && freshHash !== hash) {
                 hash = freshHash;
-                res = await fetch(`${getH1BaseUrl()}/text/${encodeURIComponent(ownerId)}/${insertH1TextHash(relPath, hash)}`, { cache: 'force-cache' });
+                res = await fetchRetry(`${getH1BaseUrl()}/text/${encodeURIComponent(ownerId)}/${insertH1TextHash(relPath, hash)}`, { cache: 'force-cache' });
             }
         }
         return res.ok ? await res.text() : null;
@@ -823,7 +823,7 @@ export function createCosStorage(): IndexStorage {
         if (!shard) {
             shard = (async () => {
                 try {
-                    const res = await fetch(await withCacheBust(`promotions/${key}.json`), { cache: 'force-cache' });
+                    const res = await fetchRetry(await withCacheBust(`promotions/${key}.json`), { cache: 'force-cache' });
                     if (!res.ok) return null;
                     // 打包只会产出非空的合法片：版本不对、形状坏了、空表一律当「这片不可用」，退回整档，
                     // 不能把它当成「没有升格」（buildPromotionMap 对坏输入返回空表，会让重定向静默失效）
