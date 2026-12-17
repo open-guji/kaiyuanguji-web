@@ -1,6 +1,6 @@
 name: EdgeOne data origin protocol
 
-# 手动：查看／修改数据站 data.openguji.com 的回源协议（mode=show／http／https）。show 只读。
+# 手动：查看／修改数据站的回源协议（mode=show／http／https）。show 只读。
 on:
   workflow_dispatch:
     inputs:
