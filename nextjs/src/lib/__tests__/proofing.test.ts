@@ -168,6 +168,18 @@ describe('loadProofing', () => {
         expect(asked).not.toContain('vol01.punct.json');
         expect(r.status === 'ok' && r.order.map(s => s.c + (s.post ?? '')).join('')).toBe('甲乙。');
     });
+    it('章有 reader_cord_file：先取瘦身副本；副本取不到退回全本（全本冷取会 522，整页图就全没了）', async () => {
+        const idx = { chapters: [{ file: 'vol01.json', vol: 'vol01', proofing: true, pending_file: 'vol01.pending.json', cord_file: 'vol01.cord.json', reader_cord_file: 'vol01.cord.reader.json' }] };
+        const asked: string[] = [];
+        const r1 = await loadProofing(deps({ getIndex: async () => idx, getFile: async (_i: string, _k: string, f: string) => { asked.push(f); return cord; } }), 'b1', 'vol01');
+        expect(asked).toEqual(['vol01.cord.reader.json']);
+        expect(r1.status === 'ok' && r1.cord).not.toBeNull();
+        const asked2: string[] = [];
+        const r2 = await loadProofing(deps({ getIndex: async () => idx, getFile: async (_i: string, _k: string, f: string) => { asked2.push(f); return f === 'vol01.cord.json' ? cord : null; } }), 'b1', 'vol01');
+        expect(asked2.filter(f => f.startsWith('vol01.cord'))[0]).toBe('vol01.cord.reader.json');
+        expect(asked2).toContain('vol01.cord.json');
+        expect(r2.status === 'ok' && r2.cord).not.toBeNull();
+    });
     it('章号带路径不请求', async () => {
         const getCosPending = jest.fn(async () => pending);
         expect((await loadProofing(deps({ getCosPending }), 'b1', '../x')).status).toBe('none');

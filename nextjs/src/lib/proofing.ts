@@ -1059,6 +1059,24 @@ async function getChapterFile(deps: ProofingDeps, book: string, key: string, fil
     return null;
 }
 
+/**
+ * 一章 cord 的候选文件，先瘦身的阅读副本（reader_cord_file，约全本的六成、CDN 上常驻），再全本 cord_file。
+ * 全本 1.6MB 冷取时 data 站会 522 超时，取不到 cord 整页图和裁图全没有（12-17 第 3 册「这格没有页图」）；两份的页序与格框一致。
+ */
+function cordFilesOf(chapter: Record<string, unknown>): string[] {
+    const ok = (k: string) => (typeof chapter[k] === 'string' && SAFE_FILE.test(chapter[k] as string) ? (chapter[k] as string) : null);
+    return [...new Set([ok('reader_cord_file'), ok('cord_file')].filter((f): f is string => !!f))];
+}
+
+/** 按顺序取，第一个取到的就用；都取不到给 null */
+async function getFirstChapterFile(deps: ProofingDeps, book: string, key: string, files: string[]): Promise<unknown> {
+    for (const f of files) {
+        const raw = await getChapterFile(deps, book, key, f);
+        if (raw) return raw;
+    }
+    return null;
+}
+
 /** 只取一册的 cord（格坐标与页序），给不读待审单的页（形近字簇页）按坐标截字用；取不到给 null，不抛 */
 export async function loadCord(deps: Omit<ProofingDeps, 'getCosPending'>, book: string, vol: string): Promise<CordIndex | null> {
     try {
@@ -1066,9 +1084,9 @@ export async function loadCord(deps: Omit<ProofingDeps, 'getCosPending'>, book: 
         for (const versionKey of versionKeys(manifest)) {
             const index = await deps.getIndex(book, versionKey).catch(() => null);
             const chapter = pickChapterByStem(index, vol);
-            const file = chapter && typeof chapter.cord_file === 'string' && SAFE_FILE.test(chapter.cord_file) ? chapter.cord_file : null;
-            if (!file) continue;
-            const raw = await getChapterFile(deps as ProofingDeps, book, versionKey, file);
+            const files = chapter ? cordFilesOf(chapter) : [];
+            if (!files.length) continue;
+            const raw = await getFirstChapterFile(deps as ProofingDeps, book, versionKey, files);
             if (raw) return parseCord(raw);
         }
     } catch { /* 取不到就没有 */ }
@@ -1089,13 +1107,13 @@ export async function loadProofing(deps: ProofingDeps, book: string, vol: string
             const pendingFile = `${vol}.pending.json`;
             if (!chapter || !SAFE_FILE.test(pendingFile)) continue;
             const named = (k: string) => (typeof chapter[k] === 'string' && SAFE_FILE.test(chapter[k] as string) ? (chapter[k] as string) : null);
-            const cordFile = named('cord_file');
+            const cordFiles = cordFilesOf(chapter);
             const charFile = named('char_file');
             // 已标点的章：上下文带上标点（阅读器瘦身副本小一些、读过的人浏览器里也可能已有，优先用它）
             const punctFile = named('reader_punct_file') ?? named('punct_file');
             const [pendingRaw, cordRaw, charRaw, punctRaw] = await Promise.all([
                 cosRaw,
-                cordFile ? getChapterFile(deps, book, versionKey, cordFile) : null,
+                cordFiles.length ? getFirstChapterFile(deps, book, versionKey, cordFiles) : null,
                 charFile ? getChapterFile(deps, book, versionKey, charFile) : null,
                 charFile && punctFile ? getChapterFile(deps, book, versionKey, punctFile) : null,
             ]);
