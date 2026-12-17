@@ -120,7 +120,7 @@ def canvas_commons(table, page):
 # Commons 的 DjVu／PDF 页缩略图（pageN-<宽>px-<文件名>.jpg）按该页原尺寸等比缩放，宽度可放大，所以矩阵就是 inv(k·H)。
 # 档位一律 3840（Commons 页缩略图的最高档）。
 
-PAGE_NO_RE = re.compile(r'_(\d{1,5})\.(?:tiff?|jpe?g|jp2|png|pbm|pgm|ppm)$', re.I)
+PAGE_NO_RE = re.compile(r'[_/](\d{1,5})\.(?:tiff?|jpe?g|jp2|png|pbm|pgm|ppm)$', re.I)   # 哈佛 IIIF 的 s1:v03/0002.jpg 页号前是 /
 
 
 def commons_file_url(source):
@@ -181,10 +181,11 @@ def _inv3(m):
             [(d * h - e * g) / det, (b * g - a * h) / det, (a * e - b * d) / det]]
 
 
-def canvas_commons_generic(table, page, entry=None, attribution=None):
-    """页表一页（＋旁车该页）→ canvas 的 `bim:commons`；来源不是 Commons、认不出源件页号或算不出矩阵返回 None。"""
-    src = next((s for s in table.get('sources', []) if s.get('key') == (page.get('src') or '').partition(':')[0]), None)
-    if not src or src.get('kind') != 'commons':
+def canvas_commons_generic(table, page, entry=None, attribution=None, equiv_src=None):
+    """页表一页（＋旁车该页）→ canvas 的 `bim:commons`；来源不是 Commons、认不出源件页号或算不出矩阵返回 None。
+    equiv_src：页表来源是原图件、但 Commons 有同批扫描整册文件时，调用方给出 {'commons_title': …}（见 commons-equiv.json），当作 Commons 来源用。"""
+    src = equiv_src or next((s for s in table.get('sources', []) if s.get('key') == (page.get('src') or '').partition(':')[0]), None)
+    if not src or (not equiv_src and src.get('kind') != 'commons'):
         return None
     file_url = commons_file_url(src)
     if file_url and not file_url.lower().endswith(('.djvu', '.pdf')):

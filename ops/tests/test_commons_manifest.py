@@ -46,6 +46,27 @@ class Attach(unittest.TestCase):
         self.assertEqual(st['cos'], 1)
         self.assertEqual(new['items'][0]['bim:cos']['url'], 'https://data.test/iiif/b/001/srcbw/p0002/full/3840,/0/default.webp')
 
+    def test_equiv_commons_for_file_source(self):
+        # 康熙字典（哈佛 IIIF 原图 zip）：页表来源是 kind=file、src 页号前是 `/`；commons-equiv.json 给出 Commons 整册 PDF，第 N 页＝源图第 N 张
+        t = {'rev': 1, 'book_id': '988mhdsvsz', 'vol': '03', 'sources': [{'key': 's1', 'kind': 'file', 'name': 'harvard.zip'}],
+             'pages': [{'seq': '0002a', 'page': 2, 'w': 1952, 'h': 3347, 'src': 's1:v03/0002.jpg', 'ops': [{'crop': [1924, 0, 1952, 3347]}]},
+                       {'seq': '0002b', 'page': 3, 'w': 1924, 'h': 3347, 'src': 's1:v03/0002.jpg', 'ops': [{'crop': [0, 0, 1924, 3347]}]}]}
+        side = {'pages': {'0002a': {'src': {'id': 's1:v03/0002.jpg', 'w': 3876, 'h': 3347}, 'H': [[1, 0, 1924], [0, 1, 0], [0, 0, 1]]},
+                          '0002b': {'src': {'id': 's1:v03/0002.jpg', 'w': 3876, 'h': 3347}, 'H': [[1, 0, 0], [0, 1, 0], [0, 0, 1]]}}}
+        man = {'items': [canvas('0002a', 1952, 3347), canvas('0002b', 1924, 3347)]}
+        new, st = m.attach(man, t, side)
+        self.assertEqual((st['commons'], st['not_commons']), (2, 0))
+        a, b = (c['bim:commons'] for c in new['items'])
+        self.assertIn('/thumb/e/ed/Harvard_drs_17752267_', a['url'])
+        self.assertTrue(a['url'].endswith('_v.3.pdf/page2-3840px-Harvard_drs_17752267_%E5%BA%B7%E7%86%99%E5%AD%97%E5%85%B8_v.3.pdf.jpg'))
+        k = 3840 / 3876
+        self.assertAlmostEqual(b['matrix'][0], 1 / k, places=6)      # 缩略图像素 → 页图像素：左半叶不平移
+        self.assertAlmostEqual(a['matrix'][2], -1924, places=3)      # 右半叶减去切口 x
+        self.assertEqual((a['width'], a['height']), (3840, round(3347 * k)))
+        # 同样的页表换一本书（不在 commons-equiv.json 里）：不挂
+        _, st2 = m.attach(man, {**t, 'book_id': 'zzzzzzzzzz'}, side)
+        self.assertEqual(st2['commons'], 0)
+
     def test_idempotent_and_not_commons(self):
         t = {'rev': 1, 'sources': [{**SRC, 'kind': 'file'}], 'pages': [{'seq': '0001', 'page': 1, 'w': 1, 'h': 1, 'src': 's1', 'ops': []}]}
         man = {'items': [canvas('0001', 1, 1)]}

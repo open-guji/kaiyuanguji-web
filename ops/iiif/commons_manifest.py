@@ -66,12 +66,25 @@ def cos_of(p, entry, ledger, book_id, vol_dir, cos_w, public_url):
     return pagemeta.bim_cos_page(p['seq'], p['w'], p['h'], public_url, book_id, vol_dir, cos_w)
 
 
+def equiv_source(table, path=os.path.join(HERE, 'commons-equiv.json')):
+    """这册页表的来源是原图件、Commons 上有同批扫描整册文件（commons-equiv.json）时，给出 Commons 来源项；否则 None。"""
+    try:
+        with open(path, encoding='utf-8') as f:
+            e = json.load(f).get(table.get('book_id'))
+    except FileNotFoundError:
+        return None
+    if not e or not str(table.get('vol', '')).isdigit():
+        return None
+    return {'key': 'equiv', 'kind': 'commons', 'commons_title': e['title'].format(n=int(table['vol']))}
+
+
 def attach(man, table, sidecar, attribution=None, cos=None):
     """给 manifest 的每个 canvas 写 bim:commons（算得出且宽高对得上的页）。
     cos＝(ledger, book_id, vol_dir, 宽, public_url) 时同时写 bim:cos（整页黑白图要先传好）。返回 (新 manifest, 统计)。"""
     entries = (sidecar or {}).get('pages', {})
     stats = {'canvases': len(man.get('items', [])), 'commons': 0, 'no_page': 0, 'size_mismatch': 0, 'not_commons': 0, 'cos': 0}
     items = []
+    equiv = equiv_source(table)
     for c, p in canvas_page_map(table, man.get('items', [])):
         nc = {k: v for k, v in c.items() if k != 'bim:commons'}
         if cos and p is not None and (int(p['w']), int(p['h'])) == (int(c['width']), int(c['height'])):
@@ -82,7 +95,7 @@ def attach(man, table, sidecar, attribution=None, cos=None):
         elif (int(p['w']), int(p['h'])) != (int(c['width']), int(c['height'])):
             stats['size_mismatch'] += 1
         else:
-            cm = CW.canvas_commons_generic(table, p, entries.get(p['seq']), attribution)
+            cm = CW.canvas_commons_generic(table, p, entries.get(p['seq']), attribution, equiv)
             if cm:
                 nc['bim:commons'] = cm
                 stats['commons'] += 1
