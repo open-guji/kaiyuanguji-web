@@ -32,4 +32,17 @@ describe('fetchRetry', () => {
         await expect(fetchRetry('u', undefined, 1, 1)).rejects.toThrow('Failed to fetch');
         expect(f).toHaveBeenCalledTimes(2);
     });
+    it('单次尝试超时后换一次请求（522 要 10 秒才回，不能等满）', async () => {
+        const f = jest.fn<typeof fetch>()
+            .mockImplementationOnce((_u, init) => new Promise((_r, rej) => {
+                (init?.signal as AbortSignal).addEventListener('abort', () => rej(new DOMException('timeout', 'TimeoutError')));
+            }))
+            .mockResolvedValueOnce(resp(200));
+        globalThis.fetch = f as unknown as typeof fetch;
+        const t0 = Date.now();
+        const r = await fetchRetry('u', undefined, 2, 1, 50);
+        expect(r.status).toBe(200);
+        expect(f).toHaveBeenCalledTimes(2);
+        expect(Date.now() - t0).toBeLessThan(2000);
+    });
 });

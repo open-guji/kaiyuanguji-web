@@ -704,7 +704,7 @@ export function createCosStorage(): IndexStorage {
         try {
             const url = await textFileUrlLegacy(id, key, file);
             if (!url) return null;
-            const res = await fetch(url, { cache: 'no-cache' });
+            const res = await fetchRetry(url, { cache: 'no-cache' });
             return res.ok ? await res.json() : null;
         } catch {
             return null;
@@ -714,7 +714,7 @@ export function createCosStorage(): IndexStorage {
     // 现行布局下取 current/ 里一份阅读文本（地址带这本书的 bookVer）；不存在／出错返回 null
     async function getTextRawLegacy(relPath: string): Promise<string | null> {
         try {
-            const res = await fetch(`${COS_BASE}/current/${relPath}?v=${await versionKeyForPath(relPath)}`, { cache: 'no-cache' });
+            const res = await fetchRetry(`${COS_BASE}/current/${relPath}?v=${await versionKeyForPath(relPath)}`, { cache: 'no-cache' });
             return res.ok ? await res.text() : null;
         } catch {
             return null;
@@ -746,7 +746,7 @@ export function createCosStorage(): IndexStorage {
         if (!hubsPromise) {
             hubsPromise = (async () => {
                 try {
-                    const res = await fetch(await withCacheBust('_hubs.json'), { cache: 'no-cache' });
+                    const res = await fetchRetry(await withCacheBust('_hubs.json'), { cache: 'no-cache' });
                     if (!res.ok) return null;
                     const data = await res.json();
                     return data && typeof data === 'object' && !Array.isArray(data) ? data : null;
@@ -765,7 +765,7 @@ export function createCosStorage(): IndexStorage {
         if (!safe.test(id) || (item !== undefined && !safe.test(item))) return null;
         try {
             const rel = item === undefined ? `mentions/${id}.json` : `mentions/${id}/${item}.json`;
-            const res = await fetch(await withCacheBust(rel), { cache: 'no-cache' });
+            const res = await fetchRetry(await withCacheBust(rel), { cache: 'no-cache' });
             return res.ok ? await res.json() : null;
         } catch {
             return null;
@@ -778,7 +778,7 @@ export function createCosStorage(): IndexStorage {
         const safe = /^[\w-]+$/;
         if (!safe.test(workId) || !safe.test(g) || !Number.isInteger(n) || n < 1) return null;
         try {
-            const res = await fetch(await withCacheBust(`book-groups/${workId}/${g}/${n}.json`), { cache: 'force-cache' });
+            const res = await fetchRetry(await withCacheBust(`book-groups/${workId}/${g}/${n}.json`), { cache: 'force-cache' });
             if (!res.ok) return null;
             const data = await res.json();
             return Array.isArray(data) ? data : null;
