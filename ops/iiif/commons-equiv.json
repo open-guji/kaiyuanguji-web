@@ -1,0 +1,7 @@
+{
+  "_说明": "页表来源是原图件（kind=file，如哈佛 IIIF 的 zip）、但 Commons 上有同一批扫描的整册 PDF/DjVu 的书：按册号推出 Commons 文件名，commons_manifest.py 据此补 bim:commons。title 里的 {n} 换成册号（不补零）。前提：Commons 第 N 页＝页表来源里第 N 张图（src 里的数字），整页等比（用前先逐页核对宽高比与内容对位）。",
+  "988mhdsvsz": {
+    "title": "File:Harvard drs 17752267 康熙字典 v.{n}.pdf",
+    "核对": "第 3 册 45 页：Commons 1920px 缩略图与哈佛原图宽高比相差 ≤0.3%；5 页（3、7、17、24、40）与 COS 页图拼回的整页互相关 0.93–0.97、位移 0（2026-12-17）"
+  }
+}
