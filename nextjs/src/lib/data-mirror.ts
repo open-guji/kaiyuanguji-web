@@ -11,6 +11,7 @@
  * 开关：构建变量 NEXT_PUBLIC_DATA_MIRROR=0 整体关；读者侧 localStorage['kyg_data_mirror'] = 'on'|'off' 强制。
  */
 import { DATA_ORIGIN, DATA_MIRROR_ORIGIN } from './hosts';
+import { shouldTrack } from './analytics';
 
 /** 镜像里有的路径（其余如 iiif/、v/、proof/ 一律只走主源） */
 const MIRRORED = /^\/(latest\.json$|h1\/|current\/)/;
@@ -68,9 +69,34 @@ export function startMirrorProbe(): void {
     const timer = ctl ? setTimeout(() => ctl.abort(), PROBE_TIMEOUT_MS) : null;
     const t0 = Date.now();
     fetch(`${DATA_MIRROR_ORIGIN}/__ping?t=${t0}`, { cache: 'no-store', signal: ctl?.signal })
-        .then((res) => saveState(res.ok && Date.now() - t0 <= PROBE_OK_RTT_MS))
-        .catch(() => saveState(false))
+        .then((res) => {
+            const rtt = Date.now() - t0;
+            const ok = res.ok && rtt <= PROBE_OK_RTT_MS;
+            saveState(ok);
+            reportReach(ok ? 'ok' : res.ok ? 'slow' : 'fail');
+        })
+        .catch(() => { saveState(false); reportReach('fail'); })
         .finally(() => { if (timer) clearTimeout(timer); });
+}
+
+/**
+ * 连通性上报（只为统计「哪些地区的读者连得上镜像」）：探测出结果后，每个浏览器每 12 小时最多一次，
+ * 向数据站取一个固定的小文件 `/_p/m-<ok|slow|fail>.json`（不带任何参数、不带 cookie）。
+ * 请求打到 EdgeOne 数据站——所有读者都连得上（连不上镜像的也连得上），用 EdgeOne 分析按「URL × 省份」统计
+ * （ops/edgeone_geo.py），不经云函数、不进 COS（文件在边缘长缓存）。不记 IP 以外的任何东西，遵守 DNT／GPC（analytics.shouldTrack）。
+ */
+const REPORT_KEY = 'kyg_mirror_reach_at';
+const REPORT_EVERY_MS = 12 * 3600_000;
+export function reportReach(kind: 'ok' | 'slow' | 'fail'): void {
+    if (process.env.NODE_ENV === 'test' || typeof window === 'undefined' || typeof fetch === 'undefined') return;
+    try {
+        if (!shouldTrack(window.location.pathname, navigator)) return;
+        const st = storage();
+        const last = Number(st?.getItem(REPORT_KEY) || 0);
+        if (last && Date.now() - last < REPORT_EVERY_MS) return;
+        st?.setItem(REPORT_KEY, String(Date.now()));
+        void fetch(`${DATA_ORIGIN}/_p/m-${kind}.json`, { mode: 'no-cors', credentials: 'omit', keepalive: true }).catch(() => {});
+    } catch { /* 统计失败不影响页面 */ }
 }
 
 /** 镜像请求失败（网络错、5xx、超时）：改走主源，下次打开页面再探测 */
