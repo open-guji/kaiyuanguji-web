@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SubmitQueue } from '@/lib/submit-queue';
+import { parseStackInput, parseStackKey, stackGroups, stackPosName } from '@/lib/stack-cell';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { createTextApi } from 'book-index-ui';
@@ -617,12 +618,111 @@ function QuickReview({ groups, cropOf, onConfirm }: {
     );
 }
 
+interface StackMember {
+    cell: PendingCell;
+    crop: CellRowProps['crop'];
+    imageUrl: string | null;
+    done?: string;
+    failedErr?: string;
+}
+
+/**
+ * 叠格卡（char v0.8，圈十五＝27:7:5.1 十、27:7:5.2 五）：同一格号里上下叠着几个字，每个字是各自的待审条目；
+ * 并成一张卡，一个输入框自上而下一次写完（十五），自动拆成 .1／.2 两票，每票仍是单字、各走各的条目。
+ * 拆不干净（数目不对）不让交；想一个一个看，点「分开审」退回逐格卡。
+ */
+function StackRow({ members, onSubmit, selected, onSelect, onSplit }: {
+    members: StackMember[];
+    onSubmit: CellRowProps['onSubmit'];
+    selected: boolean;
+    onSelect: (a: string) => void;
+    onSplit: () => void;
+}) {
+    const n = members.length;
+    const first = members[0].cell;
+    const baseKey = parseStackKey(first.a)!.base;
+    const [text, setText] = useState('');
+    const [note, setNote] = useState('');
+    const [busy, setBusy] = useState(false);
+    const [err, setErr] = useState<string | null>(null);
+    const parsed = useMemo(() => parseStackInput(text, n), [text, n]);
+    const allDone = members.every(m => !!m.done);
+    const doneText = members.map(m => parseDone(m.done).char ?? '？').join('');
+    const failed = members.map(m => m.failedErr).find(Boolean);
+    const submit = async () => {
+        if (!parsed.chars || busy) return;
+        setBusy(true);
+        setErr(null);
+        // 按序号逐个交：每一票都是普通的单字票（choice=char），服务端与落地不用懂叠格；全部交完才跳下一张
+        for (let i = 0; i < n; i++) {
+            const e = await onSubmit(members[i].cell, 'char', parsed.chars[i], { src: 'custom' }, note.trim() || undefined, true);
+            if (e) { setErr(`${stackPosName(i + 1, n)}「${parsed.chars[i]}」没交上：${e}`); break; }
+        }
+        setBusy(false);
+    };
+    const anchors = members.slice(1).map(m => <span key={m.cell.a} id={`cell-${m.cell.a}`} aria-hidden style={{ position: 'absolute', top: 0 }} />);
+    if (allDone && !selected) {
+        return (
+            <li id={`cell-${first.a}`} data-testid="stack-card" data-collapsed="1"
+                onClickCapture={() => onSelect(first.a)} onFocusCapture={() => onSelect(first.a)}
+                style={{ position: 'relative', border: '1px solid #e3d8c4', borderRadius: 10, padding: '8px 14px', marginBottom: 8, listStyle: 'none', background: '#fffdf8', opacity: 0.75, scrollMarginTop: 96, display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', fontSize: 13, color: '#6b5a48' }}>
+                {anchors}
+                <span>{cellPlace(baseKey)}</span>
+                <span data-testid="done-badge" title={`已提交：${zis(doneText)}`} style={{ ...CHIP, background: '#e3f3e8', color: '#166534' }}>已提交叠格「{zis(doneText)}」</span>
+                <span style={{ flex: 1 }} />
+                <button type="button" onClick={() => onSelect(first.a)} className={BTN_CLASS} style={pillStyle(false, false)}>改</button>
+            </li>
+        );
+    }
+    return (
+        <li id={`cell-${first.a}`} data-testid="stack-card" data-selected={selected ? '1' : undefined}
+            onClickCapture={() => onSelect(first.a)} onFocusCapture={() => onSelect(first.a)}
+            style={{ position: 'relative', border: selected ? '2px solid #c2410c' : '1px solid #e3d8c4', borderRadius: 10, padding: selected ? '11px 13px' : '12px 14px', marginBottom: 12, listStyle: 'none', background: '#fffdf8', scrollMarginTop: 96, display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {anchors}
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: 13, color: '#6b5a48' }}>
+                <span>{cellPlace(baseKey)}</span>
+                <span data-testid="stack-chip" style={{ ...CHIP, background: '#e8eefc', color: '#1e3a8a' }}>叠格：一格里上下叠着 {n} 个字</span>
+                {allDone && <span data-testid="done-badge" style={{ ...CHIP, background: '#e3f3e8', color: '#166534' }}>已提交「{zis(doneText)}」，想改再写</span>}
+            </div>
+            <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'flex-start' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    {members.map((m, i) => (
+                        <div key={m.cell.a} data-testid="stack-member" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                            <span style={{ ...CHIP, background: '#f1ece2', color: '#57534e', minWidth: 20, textAlign: 'center' }}>{stackPosName(i + 1, n)}</span>
+                            {m.imageUrl && m.crop ? <CellCrop src={m.imageUrl} crop={m.crop} estimated={m.crop.estimated} size={96} /> : <div style={{ ...NO_IMG, width: 72, height: 72 }}>{m.crop ? '这格没有页图' : '没有坐标'}</div>}
+                            {m.cell.c && <span style={{ fontSize: 13, color: '#6b5a48' }}>机器读作 <span style={{ fontSize: 24, fontFamily: ZI_FONT, color: '#1c1917' }}><Zi c={m.cell.c} /></span></span>}
+                        </div>
+                    ))}
+                </div>
+                <div style={{ flex: '1 1 240px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                        <input value={text} onChange={e => { setText(e.target.value); setErr(null); }} aria-label={`自上而下写这一格里的 ${n} 个字`} placeholder={`自上而下一次写 ${n} 个字`}
+                            onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); void submit(); } }}
+                            style={{ width: 168, height: 40, boxSizing: 'border-box', fontSize: 16, padding: '0 10px', border: '1px solid #cdbfa6', borderRadius: 8, background: '#fff', fontFamily: ZI_FONT }} />
+                        <button type="button" disabled={busy || !parsed.chars} onClick={() => void submit()} className={BTN_CLASS}
+                            style={{ ...btnStyle('primary', false, busy || !parsed.chars), height: 40, borderRadius: 8 }}>提交这 {n} 个字</button>
+                        <button type="button" disabled={busy} onClick={onSplit} className={BTN_CLASS} title="一个字一个字分别审（有的字要选「非字」「切分错误」等，就用这个）" style={btnStyle('small')}>分开审</button>
+                    </div>
+                    <div data-testid="stack-preview" style={{ fontSize: 13, minHeight: 20, color: parsed.error && text ? '#b45309' : '#44403c' }}>
+                        {parsed.chars
+                            ? members.map((m, i) => <span key={m.cell.a} style={{ marginRight: 10 }}>{stackPosName(i + 1, n)}「<span style={{ fontFamily: ZI_FONT, fontSize: 16 }}>{zis(parsed.chars![i])}</span>」<small style={{ color: '#8a7a66' }}>＝.{parseStackKey(m.cell.a)?.n}</small></span>)
+                            : text ? parsed.error : `例：圈十五，上「十」下「五」，写「十五」`}
+                    </div>
+                    <textarea value={note} onChange={e => setNote(e.target.value.slice(0, 500))} maxLength={500} aria-label="备注" rows={1} placeholder="备注（选填）"
+                        style={{ width: '100%', boxSizing: 'border-box', fontSize: 13, padding: '6px 10px', border: '1px solid #cdbfa6', borderRadius: 8, background: '#fff', resize: 'vertical' }} />
+                    {(err || failed) && <span role="alert" data-testid="stack-err" style={{ fontSize: 12, color: '#c33' }}>{err ?? failed}</span>}
+                </div>
+            </div>
+        </li>
+    );
+}
+
 /** 「第 9 页 第 7 列第 17 字」；夹注半格带「（夹注右/左）」 */
 function cellPlace(key: string): string {
     const a = rawA(key);
-    const m = /^(\d+):(\d+):(-?\d+)([a-z]?)$/.exec(a);
+    const m = /^(\d+):(\d+):(-?\d+)([a-z]?)(?:\.([1-9]))?$/.exec(a);
     if (!m) return `格 ${a}`;
-    const half = m[4] === 'a' ? '（夹注右行）' : m[4] === 'b' ? '（夹注左行）' : '';
+    const half = (m[4] === 'a' ? '（夹注右行）' : m[4] === 'b' ? '（夹注左行）' : '') + (m[5] ? `（叠格第 ${m[5]} 字，自上而下）` : '');
     if (Number(m[3]) < 0) return `第 ${Number(m[1])} 页 第 ${Number(m[2])} 列抬头${half}`;
     return `第 ${Number(m[1])} 页 第 ${Number(m[2])} 列第 ${Number(m[3])} 字${half}`;
 }
@@ -1124,6 +1224,16 @@ function Proofing({ book, vol, info = null, embedded = false, hrefOf, renderExtr
     const cur = Math.min(page, pages - 1);
     const slice = useMemo(() => shown.slice(cur * PAGE_SIZE, (cur + 1) * PAGE_SIZE), [shown, cur]);
     const selected = sel && slice.some(c => c.a === sel) ? sel : slice[0]?.a ?? null;
+    // 叠格（圈十五）：同一格号下序号 1..k 齐全的并成一张卡；点「分开审」的那组退回逐格卡
+    const [splitStacks, setSplitStacks] = useState<Set<string>>(() => new Set());
+    const stackOf = useMemo(() => {
+        const m = new Map<string, PendingCell[]>();
+        for (const g of stackGroups(slice)) {
+            if (splitStacks.has(parseStackKey(g[0].a)!.base)) continue;
+            for (const c of g) m.set(c.a, g);
+        }
+        return m;
+    }, [slice, splitStacks]);
     const selCell = selected ? cells.find(c => c.a === selected) ?? null : null;
     const selVol = selCell ? volOf(selCell) : vol;
     const cord = loaded[selVol]?.cord ?? null;
@@ -1334,6 +1444,8 @@ function Proofing({ book, vol, info = null, embedded = false, hrefOf, renderExtr
                         )}
                         <ul style={{ padding: 0 }}>
                             {slice.map((cell, i) => {
+                                const sg = stackOf.get(cell.a);
+                                if (sg && sg[0].a !== cell.a) return null;   // 叠格组的后几个并进第一张卡里
                                 const v = volOf(cell);
                                 const info = loaded[v];
                                 const vcord = info?.cord ?? null;
@@ -1344,6 +1456,15 @@ function Proofing({ book, vol, info = null, embedded = false, hrefOf, renderExtr
                                         <b>{tocTitle.get(v) ?? volTitle(v, info?.chapterTitle)}</b>
                                         <span className="text-[13px]" style={{ color: 'var(--color-ink-3)' }}>剩 {cells.filter(c => volOf(c) === v && !done[c.a]).length} 格</span>
                                     </li> : null;
+                                if (sg) {
+                                    const members: StackMember[] = sg.map(m => {
+                                        const mi = loaded[volOf(m)];
+                                        const mc = resolveCrop(m, mi?.cord ?? null);
+                                        return { cell: m, crop: mc, imageUrl: mc ? images.get(imgKey(volOf(m), mc.seq))?.hires ?? null : null, done: done[m.a], failedErr: failed[m.a] };
+                                    });
+                                    return <React.Fragment key={cell.a}>{head}<StackRow members={members} onSubmit={onSubmit} selected={sg.some(m => m.a === selected)} onSelect={setSel}
+                                        onSplit={() => setSplitStacks(prev => new Set(prev).add(parseStackKey(cell.a)!.base))} /></React.Fragment>;
+                                }
                                 return <React.Fragment key={cell.a}>{head}<CellRow cell={cell} crop={crop} pageOnly={!crop && !!resolvePage(cell, vcord)} imageUrl={crop ? images.get(imgKey(v, crop.seq))?.hires ?? null : null} done={done[cell.a]} failedErr={failed[cell.a]} extra={renderExtra?.(cell)} onSubmit={onSubmit}
                                     context={info ? contextAround(info.order, info.pos, rawA(cell.a)) : null} pendingSet={info?.rawSet ?? EMPTY_SET} selected={cell.a === selected} onSelect={setSel} /></React.Fragment>;
                             })}

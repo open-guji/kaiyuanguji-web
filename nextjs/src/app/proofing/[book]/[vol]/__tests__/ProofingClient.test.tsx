@@ -354,6 +354,44 @@ describe('精校页显示（GUJI-557）', () => {
         expect(body(3)).toMatchObject({ choice: 'none', char: '末', pick_src: 'custom' });
     });
 
+    it('叠格（圈十五）：.1/.2 并成一张卡，一个框写「十五」自动拆成两票，各带自己的条目、格号和单字', async () => {
+        const fetchSpy = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ success: true }) });
+        (global as { fetch?: unknown }).fetch = fetchSpy;
+        loadProofing.mockResolvedValue(ok([
+            { a: '27:7:4', c: '增', u: 4 },
+            { a: '27:7:5.1', c: '士', u: 5 },
+            { a: '27:7:5.2', c: '丑', u: 6 },
+        ]));
+        render(<ProofingClient book="b9" vol="vol01" />);
+        const card = await screen.findByTestId('stack-card');
+        expect(screen.getAllByTestId('cell-card')).toHaveLength(1);        // 叠格不再各占一张卡：只剩 27:7:4 一张普通卡
+        expect(within(card).getAllByTestId('stack-member')).toHaveLength(2);
+        expect(within(card).getByTestId('stack-chip').textContent).toMatch(/叠着 2 个字/);
+        const input = within(card).getByLabelText('自上而下写这一格里的 2 个字');
+        const submit = within(card).getByRole('button', { name: '提交这 2 个字' });
+        expect(submit).toBeDisabled();
+        fireEvent.change(input, { target: { value: '十' } });              // 数目不对：说明，不让交
+        expect(within(card).getByTestId('stack-preview').textContent).toMatch(/叠了 2 个字.*写了 1 个/);
+        expect(submit).toBeDisabled();
+        fireEvent.change(input, { target: { value: '十五' } });
+        expect(within(card).getByTestId('stack-preview').textContent).toMatch(/上「十」.*＝\.1.*下「五」.*＝\.2/);
+        fireEvent.click(submit);
+        await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2));
+        const body = (i: number) => JSON.parse(fetchSpy.mock.calls[i][1].body);
+        expect(body(0)).toMatchObject({ a: '27:7:5.1', item: iid('27:7:5.1'), u: 5, choice: 'char', char: '十', pick_src: 'custom' });
+        expect(body(1)).toMatchObject({ a: '27:7:5.2', item: iid('27:7:5.2'), u: 6, choice: 'char', char: '五', pick_src: 'custom' });
+    });
+
+    it('叠格：点「分开审」退回逐格卡；只有 .1 没有 .2 的不成组', async () => {
+        loadProofing.mockResolvedValue(ok([{ a: '27:7:5.1', c: '士', u: 5 }, { a: '27:7:5.2', c: '丑', u: 6 }, { a: '28:1:2.1', c: '甲', u: 7 }]));
+        render(<ProofingClient book="b9" vol="vol01" />);
+        const card = await screen.findByTestId('stack-card');
+        expect(screen.getAllByTestId('cell-card')).toHaveLength(1);        // 28:1:2.1 单独一项：照旧一张普通卡
+        fireEvent.click(within(card).getByRole('button', { name: '分开审' }));
+        await waitFor(() => expect(screen.queryByTestId('stack-card')).toBeNull());
+        expect(screen.getAllByTestId('cell-card')).toHaveLength(3);
+    });
+
     it('卡片带 cands/1：按名次出候选（旧字段不再用），点第二个带 pick_rank=2 和 cands_by', async () => {
         const fetchSpy = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ success: true }) });
         (global as { fetch?: unknown }).fetch = fetchSpy;
