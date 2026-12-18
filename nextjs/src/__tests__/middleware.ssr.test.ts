@@ -19,6 +19,7 @@ const mockCreateItemFetcher = jest.fn((_opts: Record<string, unknown>) => ({ get
 jest.mock('../lib/server/item-data', () => ({
     createItemFetcher: (opts: Record<string, unknown>) => mockCreateItemFetcher(opts),
     defaultItemDataBase: () => 'https://data.example.com',
+    edgeFetcherOptions: () => ({ base: 'https://data.example.com', retries: 0 }),
 }));
 
 // jest.mock 与从 @jest/globals 引入的 jest 同用时不会被提升到 import 之前，中间件改为用到时再引
@@ -167,10 +168,10 @@ describe('middleware.ssr：/item/<id>（FX1）', () => {
         expect(r.location).toBeNull();
     });
 
-    it('建取数实例时传 forceCache: false（边缘运行时不认 force-cache）', async () => {
+    it('取数实例的选项来自 edgeFetcherOptions（forceCache: false、镜像→桶直连的细节在 item-data 测试里）', async () => {
         mockGetItem.mockResolvedValue(hit({ title: '史記' }));
         await run(`/item/${MERGED}`);
-        expect(mockCreateItemFetcher).toHaveBeenCalledWith(expect.objectContaining({ forceCache: false, retries: 0 }));
+        expect(mockCreateItemFetcher).toHaveBeenCalledWith(expect.objectContaining({ base: 'https://data.example.com', retries: 0 }));
     });
 
     it("取条目先走 current/（overview#322 B1）；草稿 id 只问 current/（#491：边缘上不再白串 h1 的 3 跳）", async () => {

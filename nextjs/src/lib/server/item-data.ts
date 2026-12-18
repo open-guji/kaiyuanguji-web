@@ -189,7 +189,8 @@ export function createItemFetcher(opts: ItemFetcherOptions) {
         // 指针（directFirst）不走镜像：镜像上的指针有节点缓存，发布后清页面缓存时读到旧指针会把旧内容又缓存一天
         const mirror = mirrorBase && !directFirst && url.startsWith(`${base}/`) ? mirrorBase + url.slice(base.length) : null;
         const normal = direct === null ? [url] : directFirst ? [direct, url] : [url, direct];
-        const sources = mirror ? [mirror, ...normal] : normal;
+        // 有镜像：镜像 → 桶域名直连 → 数据站。数据站（EdgeOne）海外回源 COS 三到五成 522、要等 10 秒，放最后
+        const sources = mirror ? [mirror, ...(direct !== null ? [direct] : []), url] : normal;
         const nameOf = (t: string) => (t === mirror ? '镜像' : t === direct ? '备用数据根' : '数据站');
         for (let attempt = 0; ; attempt++) {
             const target = sources[Math.min(attempt, sources.length - 1)];
@@ -537,6 +538,19 @@ export function createItemFetcher(opts: ItemFetcherOptions) {
     }
 
     return { getItem, resolvePromotion, getCurrentJson, getCurrentText, getCurrentTextHead, getLatest, currentUrl, getBookVersion };
+}
+
+/**
+ * 中间件（边缘运行时）的取数选项。中间件对每个 /item 请求先取条目判断是否被并／升格：
+ * 原先直接问数据站，冷条目（边缘还没缓存）要回源 COS，海外三到五成 522、等 10 秒，指针再来一次就是 20～30 秒（2026-12-18 实测：
+ * 预热数据站条目后冷页全部 2～9 秒，不预热五成要 13～40 秒）。所以正式站改成：镜像 → 桶域名直连，不碰数据站。
+ * 测试站（数据根带 /staging）与本地联调保持原样。
+ */
+export function edgeFetcherOptions(base = defaultItemDataBase()): ItemFetcherOptions {
+    const common = { timeoutMs: 3_000, forceCache: false, pointerTtlMs: 300_000, lruSize: 2000 };
+    const mirror = defaultItemDataMirrorBase(base);
+    if (!mirror) return { base, retries: 0, ...common };
+    return { base: mirror, fallbackBase: DATA_BUCKET_ORIGIN, retries: 1, primaryTimeoutMs: 2_000, ...common };
 }
 
 /** 服务端默认数据根：构建期注入的 NEXT_PUBLIC_COS_BASE（测试站是 …/staging），没配则用正式数据根 */
