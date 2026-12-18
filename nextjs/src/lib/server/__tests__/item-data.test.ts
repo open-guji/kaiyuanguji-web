@@ -285,6 +285,45 @@ describe('网络错与 5xx 原地重试一次（overview#322：冷渲染时的�
         expect(bad.calls.filter((u) => u.includes('manifest.json'))).toHaveLength(3);
     });
 
+    describe('海外镜像（mirrorBase：R2，先问镜像，404／失败再问主源）', () => {
+        const MIRROR = 'https://mirror.example.com/staging';
+        const mirrorRoutes = (routes: Routes): Routes => Object.fromEntries(Object.entries(routes).map(([k, v]) => [k.replace(BASE, MIRROR), v]));
+        const mk = (routes: Routes) => {
+            const { fn, calls } = mockFetch({ [`${BASE}/h1/manifest-root.json`]: { version: 2, root: 'r1.json' }, ...routes });
+            return { f: createItemFetcher({ base: BASE, mirrorBase: MIRROR, fetch: fn as never, retryDelayMs: 0 }), calls };
+        };
+
+        it('镜像有就只问镜像，主源一次都不碰', async () => {
+            const { f, calls } = mk(mirrorRoutes(h1Routes()));
+            expect((await f.getItem(ID))?.entry.title).toBe('史記');
+            expect(calls.length).toBe(4);
+            // 指针不走镜像（发布后清缓存时读到旧指针会把旧内容又缓存一天），其余三级走镜像
+            expect(calls[0].startsWith(`${BASE}/h1/manifest-root.json`)).toBe(true);
+            expect(calls.slice(1).every((u) => u.startsWith(MIRROR))).toBe(true);
+        });
+
+        it('镜像 404（还没同步到）→ 立刻问主源，主源有就用', async () => {
+            const { f, calls } = mk({ ...mirrorRoutes({ ...h1Routes(), [`${BASE}/h1/entry/${ID}.e1111111.json`]: 404 }), [`${BASE}/h1/entry/${ID}.e1111111.json`]: ENTRY });
+            expect((await f.getItem(ID))?.entry.title).toBe('史記');
+            expect(calls.filter((u) => u.includes('/h1/entry/'))).toEqual([`${MIRROR}/h1/entry/${ID}.e1111111.json`, `${BASE}/h1/entry/${ID}.e1111111.json`]);
+        });
+
+        it('镜像网络错 → 改问主源', async () => {
+            const { f } = mk({ ...mirrorRoutes({ ...h1Routes(), [`${BASE}/h1/roots/r1.json`]: 'THROW' }), ...h1Routes() });
+            expect((await f.getItem(ID))?.entry.title).toBe('史記');
+        });
+
+        it('镜像和主源都 404 才是 404；retries: 0（中间件）不用镜像', async () => {
+            const both = { ...h1Routes(), [`${BASE}/latest.json`]: { commitId: 'abc123' } };
+            const { f } = mk({ ...mirrorRoutes(both), ...both });
+            expect(await f.getItem('d59f2zzzzz9c')).toBeNull();
+            const { fn, calls } = mockFetch(h1Routes());
+            const g = createItemFetcher({ base: BASE, mirrorBase: MIRROR, fetch: fn as never, retries: 0 });
+            expect((await g.getItem(ID))?.entry.title).toBe('史記');
+            expect(calls.every((u) => u.startsWith(BASE))).toBe(true);
+        });
+    });
+
     describe('备用数据根（fallbackBase：数据站 522 时直连桶域名）', () => {
         const DIRECT = 'https://bucket.example.com/root';
         /** 永不回的请求：只在被中止时失败（数据站回源连不上、5～10 秒才回 522 的样子） */

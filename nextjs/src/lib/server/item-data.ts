@@ -28,7 +28,7 @@ import { dataVersionKey, type LatestPointer } from '../data-version';
 import { bookVersionShardKey, bookVersionShardUrl, parseBookVersionShard, versionForPath, type BookVersionShard } from '../book-version';
 import { PROMOTION_SHARD_KEY_LENGTH } from '../promotions';
 import { decodeChapterHead } from '../reader-head';
-import { DATA_ORIGIN } from '../hosts';
+import { DATA_ORIGIN, DATA_MIRROR_ORIGIN } from '../hosts';
 
 export { isValidItemId };
 
@@ -74,6 +74,12 @@ export interface ItemFetcherOptions {
      * 而从海外直连 COS 是通的。
      */
     fallbackBase?: string;
+    /**
+     * 海外镜像数据根（Cloudflare R2，与 base 同一份路径；data-mirror.ts）：给了它（且 retries > 0），第一次取先问镜像，
+     * 镜像答 404／5xx／超时就依次改问数据站、桶域名。服务端渲染跑在海外，镜像出口免费、不占 EdgeOne 请求配额、没有跨境回源的 522。
+     * 镜像可能比主源落后一个发布（同步在 COS 之后），所以镜像的 404 不当「不存在」，一律再问主源。
+     */
+    mirrorBase?: string;
     /** 配了 fallbackBase 时，第一次（先选的那个来源）最多等这么久，毫秒；缺省 2500 */
     primaryTimeoutMs?: number;
     /**
@@ -164,7 +170,9 @@ export function createItemFetcher(opts: ItemFetcherOptions) {
     const pointerTtl = opts.pointerTtlMs ?? 60_000;
     const timeoutMs = opts.timeoutMs ?? 8_000;
     const forceCache = opts.forceCache ?? true;
-    const retries = opts.retries ?? 1;
+    const mirrorBase = (opts.retries ?? 1) > 0 && opts.mirrorBase ? opts.mirrorBase.replace(/\/$/, '') : null;
+    // 有镜像时最多三个来源，至少要能依次试到最后一个
+    const retries = mirrorBase ? Math.max(opts.retries ?? 1, 2) : (opts.retries ?? 1);
     const retryDelayMs = opts.retryDelayMs ?? 250;
     const fallbackBase = retries > 0 && opts.fallbackBase ? opts.fallbackBase.replace(/\/$/, '') : null;
     const primaryTimeoutMs = Math.min(timeoutMs, opts.primaryTimeoutMs ?? 2_500);
@@ -178,11 +186,16 @@ export function createItemFetcher(opts: ItemFetcherOptions) {
      */
     async function fetchRead<R>(url: string, read: (res: Response) => Promise<R>, directFirst = false): Promise<R> {
         const direct = fallbackBase && url.startsWith(`${base}/`) ? fallbackBase + url.slice(base.length) : null;
-        const sources = direct === null ? [url] : directFirst ? [direct, url] : [url, direct];
+        // 指针（directFirst）不走镜像：镜像上的指针有节点缓存，发布后清页面缓存时读到旧指针会把旧内容又缓存一天
+        const mirror = mirrorBase && !directFirst && url.startsWith(`${base}/`) ? mirrorBase + url.slice(base.length) : null;
+        const normal = direct === null ? [url] : directFirst ? [direct, url] : [url, direct];
+        const sources = mirror ? [mirror, ...normal] : normal;
+        const nameOf = (t: string) => (t === mirror ? '镜像' : t === direct ? '备用数据根' : '数据站');
         for (let attempt = 0; ; attempt++) {
             const target = sources[Math.min(attempt, sources.length - 1)];
-            const canSwitch = sources.length > 1 && attempt === 0;
-            const next = canSwitch ? `改取 ${sources[1] === direct ? '备用数据根' : '数据站'}` : `${retryDelayMs}ms 后重试`;
+            // 还有没试过的来源：这次失败后直接换下一个、不等间隔，限时 primaryTimeoutMs
+            const canSwitch = attempt < sources.length - 1;
+            const next = canSwitch ? `改取${nameOf(sources[attempt + 1])}` : `${retryDelayMs}ms 后重试`;
             // force-cache：让页面保持 ISR（带 s-maxage），no-store 会把整页变成动态渲染、CDN 不缓存
             const timeout = timeoutSignal(canSwitch ? primaryTimeoutMs : timeoutMs);
             try {
@@ -195,13 +208,15 @@ export function createItemFetcher(opts: ItemFetcherOptions) {
                     console.warn(`[item-data] ${target} HTTP ${res.status}，${next}`);
                 } else {
                     const out = await read(res);
-                    if (attempt > 0 && sources.length > 1) console.warn(`[item-data] ${sources[0]} 取不到，已从${target === direct ? '备用数据根' : '数据站'}取到`);
+                    if (attempt > 0 && sources.length > 1) console.warn(`[item-data] ${sources[0]} 取不到，已从${nameOf(target)}取到`);
                     return out;
                 }
             } catch (err) {
                 const name = (err as Error)?.name;
                 const timedOut = name === 'AbortError' || name === 'TimeoutError';
-                if (err instanceof NotFound || (timedOut && !canSwitch) || attempt >= retries) throw err;
+                // 镜像的 404 可能只是还没同步到：问下一个来源（主源的 404 才是真 404）
+                const mirrorMiss = err instanceof NotFound && target === mirror && canSwitch;
+                if ((err instanceof NotFound && !mirrorMiss) || (timedOut && !canSwitch) || attempt >= retries) throw err;
                 console.warn(`[item-data] ${target} 失败（${(err as Error).message}），${next}`);
             } finally {
                 timeout.clear();
@@ -545,10 +560,19 @@ export function defaultItemDataFallbackBase(base = defaultItemDataBase()): strin
     return DATA_BUCKET_ORIGIN + base.slice(DATA_ORIGIN.length);
 }
 
+/**
+ * 服务端的镜像数据根：只在数据根就是正式数据域名根（不是测试站 /staging、本地联调）时启用；
+ * KYG_DATA_MIRROR=0 或 NEXT_PUBLIC_DATA_MIRROR=0 关掉。
+ */
+export function defaultItemDataMirrorBase(base = defaultItemDataBase()): string | undefined {
+    if (process.env.KYG_DATA_MIRROR === '0' || process.env.NEXT_PUBLIC_DATA_MIRROR === '0') return undefined;
+    return base === DATA_ORIGIN ? DATA_MIRROR_ORIGIN : undefined;
+}
+
 let _default: ReturnType<typeof createItemFetcher> | null = null;
 
 function defaultFetcher(): ReturnType<typeof createItemFetcher> {
-    if (!_default) _default = createItemFetcher({ base: defaultItemDataBase(), fallbackBase: defaultItemDataFallbackBase() });
+    if (!_default) _default = createItemFetcher({ base: defaultItemDataBase(), fallbackBase: defaultItemDataFallbackBase(), mirrorBase: defaultItemDataMirrorBase() });
     return _default;
 }
 

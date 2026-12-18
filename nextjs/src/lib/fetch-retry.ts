@@ -3,11 +3,16 @@
  * 只对这类临时失败重试（最多再试 3 次，指数退避＋抖动，尊重 Retry-After 但最长 3 秒）；
  * 200、404 等确定的答复原样返回。重试用尽后返回最后一次的 Response，或抛出最后一次的网络错误。
  *
+ * 海外读者另有一个镜像（data-mirror.ts）：数据站地址在镜像范围内且读者在大陆以外时，各次尝试在镜像与主源之间轮流，
+ * 镜像答 404／403（可能还没同步到）立刻改问主源，不占重试次数；大陆读者与不在镜像范围的地址行为不变。
+ *
  * 每次尝试另设「等响应头」的时限（docs/数据站522-排查与对策.md）：EdgeOne 海外节点回源 COS 连不上时，
  * 要等 5 或 10 秒才回 522；同一地址重发一次约六成直接成功。所以等不到响应头就弃掉重发，不干等。
  *   - 时限逐次放宽（HEADER_TIMEOUTS_MS），最后一次不设时限：网络本来就慢的读者最后一次照常等到，不会因为时限反而取不到。
  *   - 时限只管到响应头：头一到就撤掉定时器，正文下载不受它限制（大文件在慢网上下 4 秒以上是常事，不能中途掐断）。
  */
+import { mirrorUrlFor, preferMirror } from './data-mirror';
+
 const RETRY_STATUS = new Set([425, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524, 525, 526]);
 
 /** 第 1、2、3 次尝试等响应头的时限；再往后（含最后一次）不设时限 */
@@ -17,13 +22,17 @@ export const HEADER_TIMEOUTS_MS = [2500, 4000, 6000];
  * @param headerTimeoutsMs 各次尝试等响应头的时限，缺省 HEADER_TIMEOUTS_MS；传数字＝每次都用它（最后一次仍不设时限）
  */
 export async function fetchRetry(url: string, init?: RequestInit, retries = 3, baseDelayMs = 200, headerTimeoutsMs: number | readonly number[] = HEADER_TIMEOUTS_MS): Promise<Response> {
+    const mirror = preferMirror() ? mirrorUrlFor(url) : null;
     for (let attempt = 0; ; attempt++) {
         let res: Response | null = null;
         let err: unknown = null;
         const last = attempt >= retries;
         const limit = last ? undefined : typeof headerTimeoutsMs === 'number' ? headerTimeoutsMs : headerTimeoutsMs[attempt];
+        const useMirror = mirror !== null && attempt % 2 === 0;
         try {
-            res = await fetchHeaders(url, init, limit);
+            res = await fetchHeaders(useMirror ? mirror : url, init, limit);
+            // 镜像还没同步到这个文件（发布中途）：立刻问主源，主源的答复算数
+            if (useMirror && (res.status === 404 || res.status === 403)) res = await fetchHeaders(url, init, limit);
             if (!RETRY_STATUS.has(res.status)) return res;
         } catch (e) {
             err = e;

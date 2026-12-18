@@ -1,0 +1,13 @@
+# 数据镜像 Worker（读穿 R2）。说明见 worker.js、README.md
+name = "guji-bookdata-mirror"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = false
+
+[[r2_buckets]]
+binding = "BOOKDATA"
+bucket_name = "guji-bookdata"
+
+[[routes]]
+pattern = "bookdata.open-guji.com"
+custom_domain = true

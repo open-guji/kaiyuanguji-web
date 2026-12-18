@@ -22,6 +22,7 @@ const HOSTS = JSON.parse(readFileSync(join(ROOT, 'config/hosts.json'), 'utf-8'))
 export const KEYS = [
     ['data', 'DATA_ORIGIN', 'HOST_DATA'],
     ['legacyData', 'LEGACY_DATA_ORIGIN', 'HOST_LEGACY_DATA'],
+    ['dataMirror', 'DATA_MIRROR_ORIGIN', 'HOST_DATA_MIRROR'],
     ['api', 'API_ORIGIN', 'HOST_API'],
     ['legacyApi', 'LEGACY_API_ORIGIN', 'HOST_LEGACY_API'],
     ['site', 'SITE_ORIGIN', 'HOST_SITE'],
