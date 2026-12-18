@@ -346,15 +346,21 @@ describe('网络错与 5xx 原地重试一次（overview#322：冷渲染时的�
             expect(o.retries).toBe(1);
             expect(o.forceCache).toBe(false); // 边缘运行时不认 force-cache
         });
-        it('测试站（带 /staging）保持原样：base 不变、不重试', () => {
+        it('测试站（带 /staging，无镜像）：桶域名直连优先，数据站兜底', () => {
             const o = edgeFetcherOptions(`${DATA_ORIGIN}/staging`);
-            expect(o.base).toBe(`${DATA_ORIGIN}/staging`);
-            expect(o.fallbackBase).toBeUndefined();
-            expect(o.retries).toBe(0);
+            expect(o.base).toContain('cos.ap-shanghai.myqcloud.com');
+            expect(o.base).toMatch(/\/staging$/);
+            expect(o.fallbackBase).toBe(`${DATA_ORIGIN}/staging`);
+            expect(o.retries).toBe(1);
         });
-        it('KYG_DATA_MIRROR=0 关掉镜像时也保持原样', () => {
+        it('本地联调／自定义数据根：保持原样（只问数据根，不重试）', () => {
+            const o = edgeFetcherOptions('http://localhost:9000');
+            expect(o).toMatchObject({ base: 'http://localhost:9000', retries: 0 });
+            expect(o.fallbackBase).toBeUndefined();
+        });
+        it('KYG_DATA_MIRROR=0 关掉镜像：正式站退回桶域名直连优先、数据站兜底', () => {
             process.env.KYG_DATA_MIRROR = '0';
-            try { expect(edgeFetcherOptions(DATA_ORIGIN).base).toBe(DATA_ORIGIN); } finally { delete process.env.KYG_DATA_MIRROR; }
+            try { const o = edgeFetcherOptions(DATA_ORIGIN); expect(o.base).toContain('cos.ap-shanghai'); expect(o.fallbackBase).toBe(DATA_ORIGIN); } finally { delete process.env.KYG_DATA_MIRROR; }
         });
     });
 

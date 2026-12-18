@@ -543,14 +543,18 @@ export function createItemFetcher(opts: ItemFetcherOptions) {
 /**
  * 中间件（边缘运行时）的取数选项。中间件对每个 /item 请求先取条目判断是否被并／升格：
  * 原先直接问数据站，冷条目（边缘还没缓存）要回源 COS，海外三到五成 522、等 10 秒，指针再来一次就是 20～30 秒（2026-12-18 实测：
- * 预热数据站条目后冷页全部 2～9 秒，不预热五成要 13～40 秒）。所以正式站改成：镜像 → 桶域名直连，不碰数据站。
- * 测试站（数据根带 /staging）与本地联调保持原样。
+ * 预热数据站条目后冷页全部 2～9 秒，不预热五成要 13～40 秒）。所以：
+ *   - 正式站：镜像（R2）→ 桶域名直连，不碰数据站；
+ *   - 测试站（数据根带 /staging，没有镜像）：桶域名直连（同样的 /staging 路径）→ 数据站，验收也不再被 522 拖到超时；
+ *   - 本地联调、自定义数据根（没有对应的桶路径）：保持原样，只问数据根、不重试。
  */
 export function edgeFetcherOptions(base = defaultItemDataBase()): ItemFetcherOptions {
     const common = { timeoutMs: 3_000, forceCache: false, pointerTtlMs: 300_000, lruSize: 2000 };
     const mirror = defaultItemDataMirrorBase(base);
-    if (!mirror) return { base, retries: 0, ...common };
-    return { base: mirror, fallbackBase: DATA_BUCKET_ORIGIN, retries: 1, primaryTimeoutMs: 2_000, ...common };
+    if (mirror) return { base: mirror, fallbackBase: DATA_BUCKET_ORIGIN, retries: 1, primaryTimeoutMs: 2_000, ...common };
+    const direct = defaultItemDataFallbackBase(base);
+    if (direct) return { base: direct, fallbackBase: base, retries: 1, primaryTimeoutMs: 2_000, ...common };
+    return { base, retries: 0, ...common };
 }
 
 /** 服务端默认数据根：构建期注入的 NEXT_PUBLIC_COS_BASE（测试站是 …/staging），没配则用正式数据根 */
