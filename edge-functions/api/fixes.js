@@ -18,7 +18,7 @@ export const STATES = ['open', 'adopted', 'rejected', 'discussing'];
 const TEAM_NAME = '整理组';
 const REASON_MAX = 200;
 const RE_VERSION = /^[A-Za-z0-9._-]{1,16}$/;
-const CELL_ORDER = /^(\d+):(\d+):(-?\d+)([ab]{0,2})$/;
+const CELL_ORDER = /^(\d+):(\d+):(-?\d+)([ab]{0,2})(?:\.([1-9]))?$/; // .n 是叠格后缀（char v0.8）
 
 const json = (headers, status, body) => new Response(JSON.stringify(body), { status, headers });
 const clean = (s) => (typeof s === 'string' && s ? desensitizeText(s) : undefined);
@@ -34,7 +34,8 @@ function cellOrder(a, b) {
   const pb = String(b).match(CELL_ORDER);
   if (!pa || !pb) return String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0;
   for (let i = 1; i <= 3; i++) if (+pa[i] !== +pb[i]) return +pa[i] - +pb[i];
-  return pa[4] < pb[4] ? -1 : pa[4] > pb[4] ? 1 : 0;
+  if (pa[4] !== pb[4]) return pa[4] < pb[4] ? -1 : 1;
+  return +(pa[5] || 0) - +(pb[5] || 0); // 同格号：整格在前，叠格按 .1、.2 自上而下
 }
 
 export function fixAt(r) {

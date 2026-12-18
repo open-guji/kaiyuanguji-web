@@ -259,6 +259,12 @@ describe('ReaderClient：历史记录', () => {
         expect(anchorFromHash('#e=abc,de_f-1')).toBe('e=abc,de_f-1');
         expect(anchorFromHash('#e=')).toBeNull();
         expect(anchorFromHash('#e=a b')).toBeNull();
+        // 叠格（char v0.8）：.1–.9 后缀
+        expect(anchorFromHash('#27:7:5.1')).toBe('27:7:5.1');
+        expect(anchorFromHash('#27:7:5.1~27:7:5.2')).toBe('27:7:5.1~27:7:5.2');
+        expect(anchorFromHash('#27:7:5a.2')).toBe('27:7:5a.2');
+        expect(anchorFromHash('#27:7:5.0')).toBeNull();
+        expect(anchorFromHash('#27:7:5.')).toBeNull();
     });
 
     it('浏览器返回（地址变了）：状态与阅读器跟着回到上一章，且不再多推一条', async () => {

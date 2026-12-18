@@ -60,7 +60,7 @@ const CLOSERS = '》〉」』）】”’';
 /** 句末标点：并标点线的改动时不跨过它（一句话里的才并） */
 const SENTENCE_END = /[。！？；…\n]/;
 
-const isNoteCell =(a: string) => /[ab]$/.test(a);
+const isNoteCell =(a: string) => /[ab](?:\.[1-9])?$/.test(a);   // 夹注格（5a、5ba.1 叠格也算）
 const pageOf = (a: string) => Number(a.split(':')[0]);
 
 /** 本章的格＋标点层 → 编辑稿的段 */

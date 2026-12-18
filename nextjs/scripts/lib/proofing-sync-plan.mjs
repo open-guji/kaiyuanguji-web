@@ -58,16 +58,17 @@ export function normalizeRecord(r) {
     return out;
 }
 
-/** 坐标 页:列:格[ab] 按数值排，同格 a 在 b 前 */
+/** 坐标 页:列:格[ab][.n] 按数值排，同格 a 在 b 前；同格号整格在前、叠格（.1、.2，char v0.8）自上而下 */
 export function cellOrder(a, b) {
-    const pa = String(a).match(/^(\d+):(\d+):(-?\d+)([ab]{0,2})$/);
-    const pb = String(b).match(/^(\d+):(\d+):(-?\d+)([ab]{0,2})$/);
+    const pa = String(a).match(/^(\d+):(\d+):(-?\d+)([ab]{0,2})(?:\.([1-9]))?$/);
+    const pb = String(b).match(/^(\d+):(\d+):(-?\d+)([ab]{0,2})(?:\.([1-9]))?$/);
     if (!pa || !pb) return a < b ? -1 : a > b ? 1 : 0;
     for (let i = 1; i <= 3; i++) {
         const d = Number(pa[i]) - Number(pb[i]);
         if (d) return d;
     }
-    return pa[4] < pb[4] ? -1 : pa[4] > pb[4] ? 1 : 0;
+    if (pa[4] !== pb[4]) return pa[4] < pb[4] ? -1 : 1;
+    return Number(pa[5] ?? 0) - Number(pb[5] ?? 0);
 }
 
 /** 快照 jsonl 原文 → 记录数组（坏行跳过，计数返回） */
