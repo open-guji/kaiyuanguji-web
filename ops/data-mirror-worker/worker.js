@@ -41,6 +41,8 @@ export default {
         if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('method not allowed', { status: 405, headers: CORS });
         const url = new URL(request.url);
         const path = url.pathname;
+        // 连通性探测：前端每次打开页面探测一次，能连上就先用镜像（nextjs/src/lib/data-mirror.ts）；不碰 COS、不碰 R2
+        if (path === '/__ping') return new Response(null, { status: 204, headers: { ...CORS, 'cache-control': 'no-store' } });
         if (path.includes('..') || path.includes('//')) return new Response('bad path', { status: 400, headers: CORS });
 
         const v = url.searchParams.get('v');

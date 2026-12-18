@@ -11,7 +11,7 @@
  *   - 时限逐次放宽（HEADER_TIMEOUTS_MS），最后一次不设时限：网络本来就慢的读者最后一次照常等到，不会因为时限反而取不到。
  *   - 时限只管到响应头：头一到就撤掉定时器，正文下载不受它限制（大文件在慢网上下 4 秒以上是常事，不能中途掐断）。
  */
-import { mirrorUrlFor, preferMirror } from './data-mirror';
+import { mirrorUrlFor, preferMirror, reportMirrorFailure } from './data-mirror';
 
 const RETRY_STATUS = new Set([425, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524, 525, 526]);
 
@@ -34,8 +34,10 @@ export async function fetchRetry(url: string, init?: RequestInit, retries = 3, b
             // 镜像还没同步到这个文件（发布中途）：立刻问主源，主源的答复算数
             if (useMirror && (res.status === 404 || res.status === 403)) res = await fetchHeaders(url, init, limit);
             if (!RETRY_STATUS.has(res.status)) return res;
+            if (useMirror) reportMirrorFailure();
         } catch (e) {
             err = e;
+            if (useMirror && !init?.signal?.aborted) reportMirrorFailure();
             // 调用方自己取消的（切章、卸载）：不是临时失败，不重试
             if (init?.signal?.aborted) throw e;
         }

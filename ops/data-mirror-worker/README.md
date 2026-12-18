@@ -4,7 +4,7 @@
 
 - 路径与数据站、COS 桶一致；不可变对象（`h1/entry|manifest|roots|promotions`、带 `?v=` 的 `current/`）第一次被读到时从 COS 取一份存进 R2，之后永远命中；指针与其他路径直通 COS，只在本节点缓存 30 秒。
 - **没有同步流程**：发布只写 COS。镜像永远不会比主源「陈旧」（版本键不同＝R2 键不同）。
-- 客户端：浏览器（大陆以外时区）与海外服务端渲染先问镜像，404／5xx／超时改问数据站（`nextjs/src/lib/fetch-retry.ts`、`nextjs/src/lib/server/item-data.ts`）。大陆读者不变。
+- 客户端：浏览器（每次打开页面探测 /__ping，能连上就用镜像，结论存 localStorage，失败再切回；首次访问按时区猜）与海外服务端渲染先问镜像，404／5xx／超时改问数据站（`nextjs/src/lib/fetch-retry.ts`、`nextjs/src/lib/server/item-data.ts`）。大陆读者连得上 Cloudflare 也会用镜像。
 - 关掉：构建变量 `NEXT_PUBLIC_DATA_MIRROR=0`（前端），`KYG_DATA_MIRROR=0`（服务端），或直接删 Worker 路由——客户端会自动回主源。
 
 ## 部署（Cloudflare 账号，open-guji.com 区域）
