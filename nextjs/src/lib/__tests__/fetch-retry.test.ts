@@ -118,6 +118,19 @@ describe('fetchRetry 海外镜像', () => {
         expect(r.status).toBe(200);
         expect(f.mock.calls.map(c => c[0])).toEqual([`${MIRROR}/current/entry/x.json?v=k`, `${DATA}/current/entry/x.json?v=k`]);
     });
+    it('丢弃的响应要取消正文（否则浏览器一直当它在下载，页面等不到 networkidle）', async () => {
+        await on();
+        const cancel404 = jest.fn(() => Promise.resolve());
+        const cancel503 = jest.fn(() => Promise.resolve());
+        const withBody = (status: number, cancel: () => Promise<void>) => ({ ...resp(status), body: { cancel } }) as unknown as Response;
+        // 镜像 404 → 主源 503（丢弃，重试）→ 镜像 200
+        const f = jest.fn<typeof fetch>().mockResolvedValueOnce(withBody(404, cancel404)).mockResolvedValueOnce(withBody(503, cancel503)).mockResolvedValueOnce(resp(200));
+        globalThis.fetch = f as unknown as typeof fetch;
+        const r = await fetchRetry(`${DATA}/current/entry/x.json?v=k`, undefined, 3, 1);
+        expect(r.status).toBe(200);
+        expect(cancel404).toHaveBeenCalledTimes(1);
+        expect(cancel503).toHaveBeenCalledTimes(1);
+    });
     it('镜像 5xx：下一次尝试换主源', async () => {
         await on();
         const f = jest.fn<typeof fetch>().mockResolvedValueOnce(resp(522)).mockResolvedValueOnce(resp(200));

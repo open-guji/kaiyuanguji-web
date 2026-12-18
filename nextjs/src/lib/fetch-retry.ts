@@ -32,7 +32,7 @@ export async function fetchRetry(url: string, init?: RequestInit, retries = 3, b
         try {
             res = await fetchHeaders(useMirror ? mirror : url, init, limit);
             // 镜像还没同步到这个文件（发布中途）：立刻问主源，主源的答复算数
-            if (useMirror && (res.status === 404 || res.status === 403)) res = await fetchHeaders(url, init, limit);
+            if (useMirror && (res.status === 404 || res.status === 403)) { discard(res); res = await fetchHeaders(url, init, limit); }
             if (!RETRY_STATUS.has(res.status)) return res;
             if (useMirror) reportMirrorFailure();
         } catch (e) {
@@ -45,11 +45,20 @@ export async function fetchRetry(url: string, init?: RequestInit, retries = 3, b
             if (res) return res;
             throw err;
         }
+        if (res) discard(res); // 要重试的响应：正文不会再读，别让它悬着
         let delay = baseDelayMs * 2 ** attempt * (0.75 + Math.random() * 0.5);
         const ra = Number(res?.headers.get('retry-after'));
         if (Number.isFinite(ra) && ra > 0) delay = Math.max(delay, Math.min(ra * 1000, 3000));
         await new Promise(r => setTimeout(r, delay));
     }
+}
+
+/**
+ * 丢弃不会再读的响应：取消正文流。没读完也没取消的响应，浏览器会一直当它「还在下载」——
+ * 页面的 networkidle 永远等不到（验收 detail-pages 版本页用例就是被镜像 404 的这条响应卡住 60 秒超时），连接也被占着。
+ */
+function discard(res: Response): void {
+    try { void res.body?.cancel().catch(() => {}); } catch { /* 静默 */ }
 }
 
 /** 发一次请求，limitMs 内等不到响应头就中止并抛 TimeoutError；响应头到了就不再计时。调用方自带的 signal 照常生效。 */
