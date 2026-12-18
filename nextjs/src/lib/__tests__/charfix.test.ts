@@ -138,6 +138,14 @@ describe('改字 POST', () => {
     });
 });
 
+describe('叠格格号（char v0.8 的 .n 后缀）', () => {
+    it('改字 POST 认 cell_id 带 .1–.9；不合法的 400', async () => {
+        expect((await fn.onRequestPost(post({ ...fix, cell_id: '27:7:5.1', old_char: '士', new_char: '十' }))).status).toBe(200);
+        expect((await fn.onRequestPost(post({ ...fix, cell_id: '27:7:5a.2', old_char: '丑', new_char: '五' }))).status).toBe(200);
+        for (const cell_id of ['27:7:5.0', '27:7:5.10', '27:7:5.']) expect((await fn.onRequestPost(post({ ...fix, cell_id }))).status).toBe(400);
+    });
+});
+
 describe('专名意见 POST（kind=entity）', () => {
     it('写入 ce:<book>:<volume>:<entity_id>:<voter>，存 anchor／text／entity_version；target 单独一栏', async () => {
         const res = await fn.onRequestPost(post({ ...ent, target: { entity_id: 'hixhd3a1b2c' } }));

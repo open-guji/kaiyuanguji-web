@@ -64,6 +64,10 @@ describe('POST', () => {
             expect((await fn.onRequestPost(post({ ...base, target, stance: 'agree' }))).status).toBe(400);
         }
         expect((await fn.onRequestPost(post({ ...base, target: 'char~100:7:-1~~', stance: 'agree' }))).status).toBe(200);
+        // 叠格格号（char v0.8 的 .n 后缀）
+        expect((await fn.onRequestPost(post({ ...base, target: 'char~27:7:5.1~~', stance: 'agree' }))).status).toBe(200);
+        expect((await fn.onRequestPost(post({ ...base, target: 'span~27:7:5.1~27:7:5.2~', stance: 'agree' }))).status).toBe(200);
+        expect((await fn.onRequestPost(post({ ...base, target: 'char~27:7:5.0~~', stance: 'agree' }))).status).toBe(400);
         expect((await fn.onRequestPost(post({ ...base, stance: 'like' }))).status).toBe(400);
         expect((await fn.onRequestPost(post({ ...base, volume: '', stance: 'agree' }))).status).toBe(400);
         expect((await fn.onRequestPost(post({ ...base, book_id: 'X', stance: 'agree' }))).status).toBe(400);

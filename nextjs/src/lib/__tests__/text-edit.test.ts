@@ -160,3 +160,11 @@ describe('diffChapter', () => {
         expect(items).toEqual([{ kind: 'char', para: 1, cell_id: '1:1:4', u: 104, old_char: '丁', new_char: '戊' }]);
     });
 });
+
+describe('叠格（char v0.8）', () => {
+  it('叠格格号的格序：同格号的叠格按 .1、.2 排，夹注格带 .n 仍算夹注格', async () => {
+    const m = await import('../fixes');
+    expect(['27:7:6', '27:7:5.2', '27:7:5.1', '27:7:5'].sort(m.cellCompare)).toEqual(['27:7:5', '27:7:5.1', '27:7:5.2', '27:7:6']);
+    expect(['27:7:5b.1', '27:7:5a.2', '27:7:5a.1'].sort(m.cellCompare)).toEqual(['27:7:5a.1', '27:7:5a.2', '27:7:5b.1']);
+  });
+});
