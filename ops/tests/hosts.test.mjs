@@ -23,7 +23,8 @@ test('生成物与 config/hosts.json 同步（不同步就跑 node ops/sync-host
 
 /** 本站的注册域名（各子域名都算） */
 const APEXES = [...new Set(Object.entries(HOSTS)
-    .filter(([k]) => !k.startsWith('$'))
+    // dataMirror 在 open-guji.com（Cloudflare R2 镜像）：该注册域名另有别的用途（web inbox、blob 等），不当作「本站域名」查
+    .filter(([k]) => !k.startsWith('$') && k !== 'dataMirror')
     .map(([, v]) => new URL(v).hostname.split('.').slice(-2).join('.')))];
 const HOST_RE = new RegExp(`(^|[^\\w.-])([a-z0-9-]+\\.)*(${APEXES.map((a) => a.replace(/\./g, '\\.')).join('|')})(?![\\w-])`, 'i');
 

@@ -1,0 +1,21 @@
+# 数据镜像 Worker（bookdata.open-guji.com）
+
+海外读数据用的 Cloudflare Worker + R2 读穿缓存。设计与取舍见 `docs/元数据分发架构-1217.md`，代码说明见 `worker.js` 顶部。
+
+- 路径与数据站、COS 桶一致；不可变对象（`h1/entry|manifest|roots|promotions`、带 `?v=` 的 `current/`）第一次被读到时从 COS 取一份存进 R2，之后永远命中；指针与其他路径直通 COS，只在本节点缓存 30 秒。
+- **没有同步流程**：发布只写 COS。镜像永远不会比主源「陈旧」（版本键不同＝R2 键不同）。
+- 客户端：浏览器（大陆以外时区）与海外服务端渲染先问镜像，404／5xx／超时改问数据站（`nextjs/src/lib/fetch-retry.ts`、`nextjs/src/lib/server/item-data.ts`）。大陆读者不变。
+- 关掉：构建变量 `NEXT_PUBLIC_DATA_MIRROR=0`（前端），`KYG_DATA_MIRROR=0`（服务端），或直接删 Worker 路由——客户端会自动回主源。
+
+## 部署（Cloudflare 账号，open-guji.com 区域）
+
+```
+cd ops/data-mirror-worker
+npx wrangler deploy        # 绑定 R2 桶 guji-bookdata、自定义域 bookdata.open-guji.com（见 wrangler.toml）
+```
+
+2026-12-17 首次是用 Cloudflare API 直接传的脚本，等价于上面的命令。
+
+## 成本
+
+R2 存储 $0.0185/GB·月、出口免费；Worker 请求 10M 次/月已含在付费套餐里。镜像的对象数随被读到的条目增长（上限约 150 万个 ×约 2KB）。

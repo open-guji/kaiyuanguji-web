@@ -2,6 +2,7 @@
 
 export const DATA_ORIGIN = 'https://data.openguji.com';
 export const LEGACY_DATA_ORIGIN = 'https://data.kaiyuanguji.com';
+export const DATA_MIRROR_ORIGIN = 'https://bookdata.open-guji.com';
 export const API_ORIGIN = 'https://api.openguji.com';
 export const LEGACY_API_ORIGIN = 'https://api.kaiyuanguji.com';
 export const SITE_ORIGIN = 'https://www.openguji.com';

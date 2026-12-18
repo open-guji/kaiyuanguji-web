@@ -92,3 +92,52 @@ describe('fetchRetry', () => {
         expect(f).toHaveBeenCalledTimes(1);
     });
 });
+
+describe('fetchRetry 海外镜像', () => {
+    const orig = globalThis.fetch;
+    const DATA = 'https://data.openguji.com';
+    const MIRROR = 'https://bookdata.open-guji.com';
+    afterEach(async () => {
+        globalThis.fetch = orig;
+        (await import('../data-mirror')).setMirrorOverride(null);
+    });
+    const on = async () => (await import('../data-mirror')).setMirrorOverride(true);
+
+    it('海外：先问镜像，200 就用', async () => {
+        await on();
+        const f = jest.fn<typeof fetch>().mockResolvedValue(resp(200));
+        globalThis.fetch = f as unknown as typeof fetch;
+        await fetchRetry(`${DATA}/h1/entry/a.b.json`, undefined, 2, 1);
+        expect(f.mock.calls.map(c => c[0])).toEqual([`${MIRROR}/h1/entry/a.b.json`]);
+    });
+    it('镜像 404：立刻问主源，且主源的答复算数', async () => {
+        await on();
+        const f = jest.fn<typeof fetch>().mockResolvedValueOnce(resp(404)).mockResolvedValueOnce(resp(200));
+        globalThis.fetch = f as unknown as typeof fetch;
+        const r = await fetchRetry(`${DATA}/current/entry/x.json?v=k`, undefined, 2, 1);
+        expect(r.status).toBe(200);
+        expect(f.mock.calls.map(c => c[0])).toEqual([`${MIRROR}/current/entry/x.json?v=k`, `${DATA}/current/entry/x.json?v=k`]);
+    });
+    it('镜像 5xx：下一次尝试换主源', async () => {
+        await on();
+        const f = jest.fn<typeof fetch>().mockResolvedValueOnce(resp(522)).mockResolvedValueOnce(resp(200));
+        globalThis.fetch = f as unknown as typeof fetch;
+        await fetchRetry(`${DATA}/latest.json`, undefined, 2, 1);
+        expect(f.mock.calls.map(c => c[0])).toEqual([`${MIRROR}/latest.json`, `${DATA}/latest.json`]);
+    });
+    it('不在镜像范围的地址（iiif、测试站）只问主源', async () => {
+        await on();
+        const f = jest.fn<typeof fetch>().mockResolvedValue(resp(200));
+        globalThis.fetch = f as unknown as typeof fetch;
+        await fetchRetry(`${DATA}/iiif/x/manifest.json`, undefined, 2, 1);
+        await fetchRetry(`${DATA}/staging/current/entry/x.json`, undefined, 2, 1);
+        expect(f.mock.calls.map(c => c[0])).toEqual([`${DATA}/iiif/x/manifest.json`, `${DATA}/staging/current/entry/x.json`]);
+    });
+    it('大陆读者：行为不变，只问主源', async () => {
+        (await import('../data-mirror')).setMirrorOverride(false);
+        const f = jest.fn<typeof fetch>().mockResolvedValue(resp(200));
+        globalThis.fetch = f as unknown as typeof fetch;
+        await fetchRetry(`${DATA}/latest.json`, undefined, 2, 1);
+        expect(f.mock.calls.map(c => c[0])).toEqual([`${DATA}/latest.json`]);
+    });
+});
