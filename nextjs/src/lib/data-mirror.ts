@@ -5,8 +5,8 @@
  * 同时数据站每次请求都占 EdgeOne 套餐的请求次数。镜像里放着与 COS 相同路径的 `latest.json`、`h1/**`、`current/**`
  * （发布时由 ops／sync-to-r2 双写，指针最后写），R2 出口免费、经 Cloudflare 缓存。
  *
- * 谁用镜像：只有**浏览器端、判断为大陆以外**的读者，且只对镜像里有的路径，且失败／404 时回主源（fetch-retry.ts）。
- * 大陆读者（时区是中国大陆）完全不变——国内走数据站＋COS 上海一直正常。服务端渲染（海外函数）见 server/item-data.ts。
+ * 谁用镜像：浏览器端**探测得到能连上**的读者（见 preferMirror 的说明，不看地区），且只对镜像里有的路径，失败／404 时回主源（fetch-retry.ts）。
+ * 服务端渲染（海外函数）见 server/item-data.ts。
  *
  * 开关：构建变量 NEXT_PUBLIC_DATA_MIRROR=0 整体关；读者侧 localStorage['kyg_data_mirror'] = 'on'|'off' 强制。
  */
@@ -15,7 +15,7 @@ import { DATA_ORIGIN, DATA_MIRROR_ORIGIN } from './hosts';
 /** 镜像里有的路径（其余如 iiif/、v/、proof/ 一律只走主源） */
 const MIRRORED = /^\/(latest\.json$|h1\/|current\/)/;
 
-/** 大陆时区：这些读者走主源；港澳台与其他地区走镜像 */
+/** 首次访问、探测还没出结果时的猜测：大陆时区先走主源，港澳台与其他地区先走镜像 */
 const MAINLAND_TZ = new Set(['Asia/Shanghai', 'Asia/Chongqing', 'Asia/Harbin', 'Asia/Urumqi', 'Asia/Kashgar', 'PRC']);
 
 export function isMirrorEnabled(): boolean {
@@ -28,18 +28,72 @@ export function setMirrorOverride(v: boolean | null): void {
     override = v;
 }
 
-/** 这个浏览器要不要先走镜像 */
+/**
+ * 能不能连上镜像，靠「每次打开页面探测一次」判断，不看时区：
+ *   - 探测：GET 镜像的 /__ping（Worker 直接回 204，不碰 COS），限时 PROBE_TIMEOUT_MS；
+ *     成功且往返不超过 PROBE_OK_RTT_MS 就记「可用」，否则记「不可用」。结果存 localStorage，之后的请求一直用这个结论；
+ *   - 探测没出结果前：用上次存的结论；没有存过（首次访问）就按时区猜——大陆以外先走镜像、大陆先走主源，探测一出结果立刻改；
+ *   - 用着用着连不上（fetch-retry 里镜像网络错、5xx、超时）：reportMirrorFailure 立刻改记「不可用」，改走主源，下次打开页面再探测、能连就切回。
+ * 大陆读者若能连上 Cloudflare 也会走镜像；连不上的读者只多一次 2.5 秒内就放弃的探测，不影响取数。
+ */
+const STATE_KEY = 'kyg_data_mirror_state';
+const PROBE_TIMEOUT_MS = 2500;
+const PROBE_OK_RTT_MS = 1500;
+let memState: boolean | null = null;
+let probeStarted = false;
+
+function storage(): Storage | null {
+    try { return typeof window === 'undefined' ? null : window.localStorage ?? null; } catch { return null; }
+}
+
+function saveState(ok: boolean): void {
+    memState = ok;
+    try { storage()?.setItem(STATE_KEY, JSON.stringify({ ok, at: Date.now() })); } catch { /* 存不了就只记内存 */ }
+}
+
+function loadState(): boolean | null {
+    try {
+        const raw = storage()?.getItem(STATE_KEY);
+        if (!raw) return null;
+        const v = JSON.parse(raw) as { ok?: unknown };
+        return typeof v.ok === 'boolean' ? v.ok : null;
+    } catch { return null; }
+}
+
+/** 每个页面加载探测一次（第一次用到 preferMirror 时自动开始），不阻塞任何请求 */
+export function startMirrorProbe(): void {
+    if (probeStarted || typeof window === 'undefined' || typeof fetch === 'undefined') return;
+    probeStarted = true;
+    const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctl ? setTimeout(() => ctl.abort(), PROBE_TIMEOUT_MS) : null;
+    const t0 = Date.now();
+    fetch(`${DATA_MIRROR_ORIGIN}/__ping?t=${t0}`, { cache: 'no-store', signal: ctl?.signal })
+        .then((res) => saveState(res.ok && Date.now() - t0 <= PROBE_OK_RTT_MS))
+        .catch(() => saveState(false))
+        .finally(() => { if (timer) clearTimeout(timer); });
+}
+
+/** 镜像请求失败（网络错、5xx、超时）：改走主源，下次打开页面再探测 */
+export function reportMirrorFailure(): void {
+    if (override !== null) return;
+    saveState(false);
+}
+
+/** 这个浏览器现在要不要先走镜像 */
 export function preferMirror(): boolean {
     if (override !== null) return override;
     if (!isMirrorEnabled() || typeof window === 'undefined') return false;
     try {
-        const forced = window.localStorage?.getItem('kyg_data_mirror');
+        const forced = storage()?.getItem('kyg_data_mirror');
         if (forced === 'on') return true;
         if (forced === 'off') return false;
     } catch { /* 隐私模式取不到 localStorage，按自动判断 */ }
+    if (process.env.NODE_ENV !== 'test') startMirrorProbe();
+    if (memState === null) memState = loadState();
+    if (memState !== null) return memState;
+    // 首次访问、探测还没出结果：按时区猜
     try {
         const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-        // 取不到时区：保守走主源（原行为）
         return !!tz && !MAINLAND_TZ.has(tz);
     } catch {
         return false;
