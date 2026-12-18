@@ -27,7 +27,7 @@
 // （lib/server/item-redirect.ts）；取数失败、非整页请求（RSC 导航、预取）一律放过交给页面。
 import { NextResponse, type NextRequest } from 'next/server';
 import { isValidItemId, parseItemId } from '@/lib/item-id';
-import { createItemFetcher, defaultItemDataBase } from '@/lib/server/item-data';
+import { createItemFetcher, edgeFetcherOptions } from '@/lib/server/item-data';
 import { lookupItemRedirectTraced } from '@/lib/server/item-redirect';
 import { legacyMarkdownName, markdownPagePath } from '@/lib/markdown-pages';
 import { bookIndexFallbackPath, cleanItemSearch, ITEM_QUERY_WHITELIST } from '@/lib/item-query';
@@ -61,7 +61,7 @@ function isInSite(req: NextRequest): boolean {
 // 当时靠测试站诊断响应头证实（rt:poly），根因证实后已删。
 let _fetcher: ReturnType<typeof createItemFetcher> | null = null;
 function fetcher() {
-    if (!_fetcher) _fetcher = createItemFetcher({ base: defaultItemDataBase(), timeoutMs: 3_000, forceCache: false, retries: 0, pointerTtlMs: 300_000, lruSize: 2000 });
+    if (!_fetcher) _fetcher = createItemFetcher(edgeFetcherOptions());
     return _fetcher;
 }
 

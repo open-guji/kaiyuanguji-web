@@ -19,6 +19,7 @@ const mockCreateItemFetcher = jest.fn((_opts: Record<string, unknown>) => ({ get
 jest.mock('../lib/server/item-data', () => ({
     createItemFetcher: (opts: Record<string, unknown>) => mockCreateItemFetcher(opts),
     defaultItemDataBase: () => 'https://data.example.com',
+    edgeFetcherOptions: () => ({ base: 'https://data.example.com', retries: 0 }),
 }));
 
 // jest.mock 与从 @jest/globals 引入的 jest 同用时不会被提升到 import 之前，中间件改为用到时再引

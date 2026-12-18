@@ -5,7 +5,7 @@
  * 临时故障不被当成 404、指针缓存与刷新。
  */
 import { describe, it, expect, jest, beforeEach, afterEach } from '@jest/globals';
-import { createItemFetcher, defaultItemDataFallbackBase, isValidItemId } from '../item-data';
+import { createItemFetcher, defaultItemDataFallbackBase, edgeFetcherOptions, isValidItemId } from '../item-data';
 
 // 回退时的 console.warn 是给线上排查看的，单测里静音
 beforeEach(() => { jest.spyOn(console, 'warn').mockImplementation(() => {}); });
@@ -321,6 +321,39 @@ describe('网络错与 5xx 原地重试一次（overview#322：冷渲染时的�
             const g = createItemFetcher({ base: BASE, mirrorBase: MIRROR, fetch: fn as never, retries: 0 });
             expect((await g.getItem(ID))?.entry.title).toBe('史記');
             expect(calls.every((u) => u.startsWith(BASE))).toBe(true);
+        });
+    });
+
+    describe('镜像 + 桶域名直连（顺序：镜像 → 桶 → 数据站）', () => {
+        const MIRROR = 'https://mirror.example.com/staging';
+        const DIRECT = 'https://bucket.example.com/staging';
+        it('镜像不可用先去桶域名直连，不先碰数据站', async () => {
+            const { fn, calls } = mockFetch({ [`${BASE}/h1/manifest-root.json`]: { version: 2, root: 'r1.json' }, ...Object.fromEntries(Object.entries(h1Routes()).map(([k, v]) => [k.replace(BASE, DIRECT), v])) });
+            const f = createItemFetcher({ base: BASE, mirrorBase: MIRROR, fallbackBase: DIRECT, fetch: fn as never, retryDelayMs: 0, retries: 3 });
+            expect((await f.getItem(ID))?.entry.title).toBe('史記');
+            const entry = calls.filter((u) => u.includes('/h1/entry/'));
+            expect(entry[0].startsWith(MIRROR)).toBe(true);
+            expect(entry[1].startsWith(DIRECT)).toBe(true);
+            expect(calls.some((u) => u.startsWith(BASE) && u.includes('/h1/entry/'))).toBe(false);
+        });
+    });
+
+    describe('edgeFetcherOptions（中间件取数：正式站镜像→桶直连，不走数据站）', () => {
+        it('数据根是正式数据站：base=镜像、fallback=桶、重试 1 次', () => {
+            const o = edgeFetcherOptions(DATA_ORIGIN);
+            expect(o.base).toContain('open-guji.com');
+            expect(o.fallbackBase).toContain('cos.ap-shanghai.myqcloud.com');
+            expect(o.retries).toBe(1);
+        });
+        it('测试站（带 /staging）保持原样：base 不变、不重试', () => {
+            const o = edgeFetcherOptions(`${DATA_ORIGIN}/staging`);
+            expect(o.base).toBe(`${DATA_ORIGIN}/staging`);
+            expect(o.fallbackBase).toBeUndefined();
+            expect(o.retries).toBe(0);
+        });
+        it('KYG_DATA_MIRROR=0 关掉镜像时也保持原样', () => {
+            process.env.KYG_DATA_MIRROR = '0';
+            try { expect(edgeFetcherOptions(DATA_ORIGIN).base).toBe(DATA_ORIGIN); } finally { delete process.env.KYG_DATA_MIRROR; }
         });
     });
 
