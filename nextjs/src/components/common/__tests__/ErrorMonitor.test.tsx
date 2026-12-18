@@ -1,5 +1,5 @@
 import { render } from '@testing-library/react';
-import ErrorMonitor from '../ErrorMonitor';
+import ErrorMonitor, { isStaleBuildModuleError } from '../ErrorMonitor';
 import * as report from '../../../lib/error-report';
 
 jest.mock('../../../lib/error-report', () => ({
@@ -96,5 +96,49 @@ describe('ErrorMonitor chunk reload (15 甲类)', () => {
         } finally {
             g.fetch = orig;
         }
+    });
+});
+
+describe('ErrorMonitor 构建错位（新运行时＋旧 chunk 模块）', () => {
+    const MSG = "Cannot read properties of undefined (reading 'call')";
+    const STACK = `TypeError: ${MSG}\n    at u (https://www.openguji.com/_next/static/chunks/webpack-edb2013ebd1872ba.js:1:146)`;
+    const reloadMock = jest.fn();
+
+    beforeEach(() => {
+        jest.clearAllMocks();
+        sessionStorage.clear();
+        Object.defineProperty(window, 'location', { value: { ...window.location, reload: reloadMock }, writable: true });
+    });
+
+    it('只认栈在 webpack／_next/static 里的 reading call', () => {
+        expect(isStaleBuildModuleError(MSG, STACK)).toBe(true);
+        expect(isStaleBuildModuleError(MSG, 'at foo (https://www.openguji.com/app.js:1:1)')).toBe(false);
+        expect(isStaleBuildModuleError(MSG, undefined)).toBe(false);
+        expect(isStaleBuildModuleError("Cannot read properties of undefined (reading 'map')", STACK)).toBe(false);
+    });
+
+    it('unhandledrejection 命中时刷新一次，60 秒内再来不刷新', () => {
+        render(<ErrorMonitor />);
+        const fire = () => {
+            const ev = new Event('unhandledrejection') as PromiseRejectionEvent;
+            const err = new TypeError(MSG);
+            err.stack = STACK;
+            Object.defineProperty(ev, 'reason', { value: err });
+            window.dispatchEvent(ev);
+        };
+        fire();
+        expect(reloadMock).toHaveBeenCalledTimes(1);
+        fire();
+        expect(reloadMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('普通业务 TypeError 不刷新', () => {
+        render(<ErrorMonitor />);
+        const ev = new Event('unhandledrejection') as PromiseRejectionEvent;
+        const err = new TypeError(MSG);
+        err.stack = `TypeError: ${MSG}\n    at x (https://www.openguji.com/other.js:1:1)`;
+        Object.defineProperty(ev, 'reason', { value: err });
+        window.dispatchEvent(ev);
+        expect(reloadMock).not.toHaveBeenCalled();
     });
 });
