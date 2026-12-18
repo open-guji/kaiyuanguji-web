@@ -344,6 +344,7 @@ describe('网络错与 5xx 原地重试一次（overview#322：冷渲染时的�
             expect(o.base).toContain('open-guji.com');
             expect(o.fallbackBase).toContain('cos.ap-shanghai.myqcloud.com');
             expect(o.retries).toBe(1);
+            expect(o.forceCache).toBe(false); // 边缘运行时不认 force-cache
         });
         it('测试站（带 /staging）保持原样：base 不变、不重试', () => {
             const o = edgeFetcherOptions(`${DATA_ORIGIN}/staging`);
