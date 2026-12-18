@@ -1,0 +1,26 @@
+name: "EdgeOne mirror reach by region"
+
+# 手动，只读：镜像连通性分省份／国家统计（读 /_p/m-*.json 的请求数）。输入 hours 默认 24。
+on:
+  workflow_dispatch:
+    inputs:
+      hours:
+        description: "回看小时数"
+        default: "24"
+
+permissions:
+  contents: read
+
+jobs:
+  geo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m pip install --user tencentcloud-sdk-python-teo -q
+      - name: Geo
+        env:
+          TENCENT_SECRET_ID: ${{ secrets.TENCENT_SECRET_ID }}
+          TENCENT_SECRET_KEY: ${{ secrets.TENCENT_SECRET_KEY }}
+          EDGEONE_DATA_ZONE_ID: ${{ secrets.EDGEONE_DATA_ZONE_ID }}
+        run: python3 ops/edgeone_geo.py "${{ inputs.hours }}"
