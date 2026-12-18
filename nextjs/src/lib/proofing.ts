@@ -801,7 +801,7 @@ const median = (xs: number[]): number => {
  * 同列一个框都没有返回 null（调用方退回整页显示）。夹注半格（4a／4b）用所在序号。
  */
 export function estimateBox(a: string, cord: CordIndex): Box | null {
-    const m = /^(\d+):(\d+):(-?\d+)[a-z]?$/.exec(rawA(a));
+    const m = /^(\d+):(\d+):(-?\d+)[a-z]?(?:\.[1-9])?$/.exec(rawA(a));   // 叠格 .n 与整格同位置：估框时同看作该格号
     if (!m) return null;
     const [, pg, col, nStr] = m;
     const n = Number(nStr);
@@ -940,7 +940,7 @@ export interface ReadSlot { a: string; c: string; /** char 文件里这格的字
 
 /** 格号「页:列:格[a|b]」（格可为 -1：抬头格，框外上方）→ [页, 列]；不合式返回 null */
 export function pageColOf(a: string): [number, number] | null {
-    const m = /^(\d+):(\d+):-?\d+[a-z]?$/.exec(rawA(a));
+    const m = /^(\d+):(\d+):-?\d+[a-z]?(?:\.[1-9])?$/.exec(rawA(a));
     return m ? [Number(m[1]), Number(m[2])] : null;
 }
 

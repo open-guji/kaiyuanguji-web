@@ -314,6 +314,19 @@ describe('GET 只开管理读（旧 rev 票只读）', () => {
 
 describe('按条目记票（待审条目化）', () => {
     const ITEM = 'pi_0123456789ab';
+    it('叠格格号（char v0.8 的 .1–.9 后缀）：照常收，一格一条目一票；后缀不合法的拒', async () => {
+        const r1 = await fn.onRequestPost(post({ ...base, a: '27:7:5.1', choice: 'char', char: '十' }));
+        expect(r1.status).toBe(200);
+        const r2 = await fn.onRequestPost(post({ ...base, a: '27:7:5a.2', choice: 'char', char: '五' }));
+        expect(r2.status).toBe(200);
+        expect(crKeys()).toHaveLength(2);
+        expect(crKeys().map((k) => JSON.parse(store.get(k)!).a).sort()).toEqual(['27:7:5.1', '27:7:5a.2']);
+        for (const a of ['27:7:5.0', '27:7:5.10', '27:7:5.', '27:7:5.1.2']) {
+            const r = await fn.onRequestPost(post({ ...base, a, choice: 'char', char: '十' }));
+            expect(r.status).toBe(400);
+        }
+    });
+
     it('带 item／ver：key 是 cr:i:<book>:<item>:<voter>，记录带 item、ver；格号变了同一人覆盖同一票；旧页面带的 rev 忽略、不存', async () => {
         expect((await fn.onRequestPost(post({ ...base, rev: 'vol01-r1', item: ITEM, ver: 3, choice: 'char', char: '于' }))).status).toBe(200);
         expect((await fn.onRequestPost(post({ ...base, rev: 'vol01-r2', a: '12:3:9', item: ITEM, ver: 4, choice: 'none' }))).status).toBe(200);

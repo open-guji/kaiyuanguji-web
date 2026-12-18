@@ -37,7 +37,7 @@ export interface ProofLayer {
     pages: Map<number, string[]>;
 }
 
-const CELL_KEY = /^\d+:\d+:-?\d+(?:[ab]{1,2})?$/; // 末位可为 -1（抬头格，框外上方）
+const CELL_KEY = /^\d+:\d+:-?\d+(?:[ab]{1,2})?(?:\.[1-9])?$/; // 末位可为 -1（抬头格，框外上方）；.n 是叠格（char v0.8）
 
 const REVIEWS: readonly string[] = ['pending', 'auto', 'human'];
 
