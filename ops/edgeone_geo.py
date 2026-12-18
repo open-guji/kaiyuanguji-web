@@ -14,6 +14,14 @@ start = end - datetime.timedelta(hours=hours)
 fmt = lambda d: d.strftime('%Y-%m-%dT%H:%M:%SZ')
 zid = os.environ['EDGEONE_DATA_ZONE_ID']
 KINDS = ('ok', 'slow', 'fail')
+# EdgeOne 省份 ID → 名称（腾讯云日志服务文档「Chinese mainland provinces」表；0 其他、1 港澳台、-1 大陆以外）
+PROVINCES = {
+    '22': '北京', '1177': '天津', '1069': '河北', '146': '山西', '86': '内蒙古', '1464': '辽宁', '1445': '吉林', '145': '黑龙江',
+    '1050': '上海', '120': '江苏', '1442': '浙江', '121': '安徽', '2': '福建', '1465': '江西', '122': '山东', '182': '河南',
+    '1135': '湖北', '1466': '湖南', '4': '广东', '173': '广西', '1441': '海南', '1051': '重庆', '1068': '四川', '118': '贵州',
+    '153': '云南', '1155': '西藏', '152': '陕西', '1208': '甘肃', '1467': '青海', '119': '宁夏', '1468': '新疆',
+    '0': '其他', '1': '港澳台', '-1': '大陆以外',
+}
 
 
 def top(metric, kind, limit=60):
@@ -37,13 +45,14 @@ print(f'===== 镜像连通性（近 {hours} 小时，每浏览器每 12 小时�
 for metric, title in (('l7Flow_request_country', '按国家／地区'), ('l7Flow_request_province', '按省份（仅大陆）')):
     data = {k: top(metric, k) for k in KINDS}
     keys = sorted({x for k in KINDS for x in data[k]}, key=lambda x: -sum(data[k].get(x, 0) for k in KINDS))
-    print(f'\n-- {title}\n  {"地区":<14}{"ok":>8}{"slow":>8}{"fail":>8}{"合计":>8}{"能用镜像":>10}')
+    print(f'\n-- {title}\n  {"地区":<12}{"ok":>8}{"slow":>8}{"fail":>8}{"合计":>8}{"能用镜像":>10}')
     tot = {k: 0 for k in KINDS}
     for x in keys[:40]:
         v = [data[k].get(x, 0) for k in KINDS]
         for k, n in zip(KINDS, v):
             tot[k] += n
         s = sum(v)
-        print(f'  {str(x):<14}{v[0]:>8}{v[1]:>8}{v[2]:>8}{s:>8}{(v[0] / s * 100 if s else 0):>9.0f}%')
+        name = PROVINCES.get(str(x), str(x)) if metric.endswith('province') else str(x)
+        print(f'  {name:<12}{v[0]:>8}{v[1]:>8}{v[2]:>8}{s:>8}{(v[0] / s * 100 if s else 0):>9.0f}%')
     s = sum(tot.values())
-    print(f'  {"合计":<14}{tot["ok"]:>8}{tot["slow"]:>8}{tot["fail"]:>8}{s:>8}{(tot["ok"] / s * 100 if s else 0):>9.0f}%')
+    print(f'  {"合计":<12}{tot["ok"]:>8}{tot["slow"]:>8}{tot["fail"]:>8}{s:>8}{(tot["ok"] / s * 100 if s else 0):>9.0f}%')
