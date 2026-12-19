@@ -11,8 +11,8 @@ const readName = () => { try { return localStorage.getItem(NAME_KEY) ?? ''; } ca
 const stanceKey = (id: string) => `kyg-stance:item:${id}`;
 const readStance = (id: string): Stance | null => { try { const v = localStorage.getItem(stanceKey(id)); return v === 'agree' || v === 'disagree' ? v : null; } catch { return null; } };
 
-/** 條目下的討論：同意／有不同看法（一人一票可改，數字當場變）與回覆；回覆匿名讀者填稱呼，登錄會員用暱稱。 */
-export function Discussion({ id, vol, target, th, book, rn = 0 }: { id: string; vol: string; target: string; th?: { agree: number; disagree: number; replies: { name: string; text: string }[] }; book: string; rn?: number }) {
+/** 條目下的討論：同意／有不同看法（一人一票可改，數字當場變；`hideStance` 時不顯示，改由 SpanVote 表態）與回覆；回覆匿名讀者填稱呼，登錄會員用暱稱。 */
+export function Discussion({ id, vol, target, th, book, rn = 0, hideStance = false }: { id: string; vol: string; target: string; th?: { agree: number; disagree: number; replies: { name: string; text: string }[] }; book: string; rn?: number; hideStance?: boolean }) {
     const { state } = useMember();
     const memberName = state.status === 'member' ? (state.member.nickname || state.member.code || '') : '';
     const [stance, setStance] = useState<Stance | null>(null);
@@ -78,8 +78,10 @@ export function Discussion({ id, vol, target, th, book, rn = 0 }: { id: string; 
     return (
         <div className="mt-2 border-t pt-2 text-[13px]" style={line} data-testid="discuss-thread">
             <div className="flex flex-wrap items-center gap-2">
-                <button type="button" disabled={busy} onClick={() => vote('agree')} aria-pressed={stance === 'agree'} style={chip(stance === 'agree')}>同意 {counts.a}</button>
-                <button type="button" disabled={busy} onClick={() => vote('disagree')} aria-pressed={stance === 'disagree'} style={chip(stance === 'disagree')}>有不同看法 {counts.d}</button>
+                {!hideStance && <>
+                    <button type="button" disabled={busy} onClick={() => vote('agree')} aria-pressed={stance === 'agree'} style={chip(stance === 'agree')}>同意 {counts.a}</button>
+                    <button type="button" disabled={busy} onClick={() => vote('disagree')} aria-pressed={stance === 'disagree'} style={chip(stance === 'disagree')}>有不同看法 {counts.d}</button>
+                </>}
                 <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} style={chip(false)}>回覆 {count}</button>
             </div>
             {open && (
