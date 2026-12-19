@@ -80,13 +80,15 @@ export function startMirrorProbe(): void {
 }
 
 /**
- * 连通性上报（只为统计「哪些地区的读者连得上镜像」）：探测出结果后，每个浏览器每 12 小时最多一次，
+ * 连通性上报（只为统计「哪些地区的读者连得上镜像」）：探测出结果后，每个浏览器每 7 天最多一次、且只抽 10% 的页面打开（12-19 前是 12 小时一次、不抽样），
  * 向数据站取一个固定的小文件 `/_p/m-<ok|slow|fail>.json`（不带任何参数、不带 cookie）。
  * 请求打到 EdgeOne 数据站——所有读者都连得上（连不上镜像的也连得上），用 EdgeOne 分析按「URL × 省份」统计
  * （ops/edgeone_geo.py），不经云函数、不进 COS（文件在边缘长缓存）。不记 IP 以外的任何东西，遵守 DNT／GPC（analytics.shouldTrack）。
  */
 const REPORT_KEY = 'kyg_mirror_reach_at';
-const REPORT_EVERY_MS = 12 * 3600_000;
+const REPORT_EVERY_MS = 7 * 24 * 3600_000;
+/** 抽样率：12-19 实测这个信标每天约 46 万次请求（占 EdgeOne 数据区请求的 1/9，套餐按请求次数计），统计地区占比不需要全量。 */
+export const REPORT_SAMPLE_RATE = 0.1;
 export function reportReach(kind: 'ok' | 'slow' | 'fail'): void {
     if (process.env.NODE_ENV === 'test' || typeof window === 'undefined' || typeof fetch === 'undefined') return;
     try {
@@ -94,6 +96,7 @@ export function reportReach(kind: 'ok' | 'slow' | 'fail'): void {
         const st = storage();
         const last = Number(st?.getItem(REPORT_KEY) || 0);
         if (last && Date.now() - last < REPORT_EVERY_MS) return;
+        if (Math.random() >= REPORT_SAMPLE_RATE) return;
         st?.setItem(REPORT_KEY, String(Date.now()));
         void fetch(`${DATA_ORIGIN}/_p/m-${kind}.json`, { mode: 'no-cors', credentials: 'omit', keepalive: true }).catch(() => {});
     } catch { /* 统计失败不影响页面 */ }

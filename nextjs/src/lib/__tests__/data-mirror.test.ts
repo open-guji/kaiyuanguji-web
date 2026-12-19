@@ -80,7 +80,8 @@ describe('data-mirror 连通性上报（reportReach）', () => {
         try { fn(await load(), f as unknown as jest.Mock); } finally { env.NODE_ENV = old; globalThis.fetch = oldFetch; }
     };
 
-    it('取固定小文件 /_p/m-<结果>.json，不带参数；12 小时内同一浏览器只报一次', async () => {
+    it('取固定小文件 /_p/m-<结果>.json，不带参数；7 天内同一浏览器只报一次', async () => {
+        const rnd = jest.spyOn(Math, 'random').mockReturnValue(0);
         await withProd((m, f) => {
             m.reportReach('fail');
             m.reportReach('ok');
@@ -89,16 +90,26 @@ describe('data-mirror 连通性上报（reportReach）', () => {
             expect(url).toMatch(/\/_p\/m-fail\.json$/);
             expect(url).not.toContain('?');
         });
+        rnd.mockRestore();
     });
 
-    it('超过 12 小时再报；测试环境（NODE_ENV=test）不报', async () => {
-        window.localStorage.setItem('kyg_mirror_reach_at', String(Date.now() - 13 * 3600_000));
+    it('没抽中（随机数 ≥ 抽样率）不报，也不占 7 天的名额', async () => {
+        const rnd = jest.spyOn(Math, 'random').mockReturnValue(0.99);
+        await withProd((m, f) => { m.reportReach('ok'); expect(f).not.toHaveBeenCalled(); });
+        expect(window.localStorage.getItem('kyg_mirror_reach_at')).toBeNull();
+        rnd.mockRestore();
+    });
+
+    it('超过 7 天再报；测试环境（NODE_ENV=test）不报', async () => {
+        const rnd = jest.spyOn(Math, 'random').mockReturnValue(0);
+        window.localStorage.setItem('kyg_mirror_reach_at', String(Date.now() - 8 * 24 * 3600_000));
         await withProd((m, f) => { m.reportReach('slow'); expect(f).toHaveBeenCalledTimes(1); });
         const m = await load();
         const f = jest.fn();
         const old = globalThis.fetch; globalThis.fetch = f as unknown as typeof fetch;
         m.reportReach('ok');
         globalThis.fetch = old;
+        rnd.mockRestore();
         expect(f).not.toHaveBeenCalled();
     });
 });
