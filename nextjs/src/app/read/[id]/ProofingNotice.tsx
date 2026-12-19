@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { fixesPageHref } from '@/lib/fixes';
+import { discussHref } from '@/lib/discuss-href';
 
 const KEY = (id: string) => `kyg-proofing-notice:${id}`;
 
@@ -45,7 +45,7 @@ export default function ProofingNotice({ id, vol, feedbackVol }: { id: string; v
                     </span>
                 </p>
                 <Link
-                    href={fb ? fixesPageHref(id, target) : `/proofing/${encodeURIComponent(id)}/${encodeURIComponent(target)}`}
+                    href={discussHref(id, target)}
                     className="shrink-0 rounded-md px-3.5 py-1.5 text-[15px] font-medium no-underline transition hover:brightness-110"
                     style={{ backgroundColor: 'var(--color-zhu)', color: '#fff' }}
                 >

@@ -32,7 +32,7 @@
 
 | 接口 | 存在哪 | u 字段 |
 |---|---|---|
-| `POST /api/cellreview`（精校页 `/proofing/<书>/<册>` 每格的选字票） | 中心库 D1 `web_inbox`，`kind=cellreview`，键 `cr:` | `value.u` |
+| `POST /api/cellreview`（讨论区校对面板（旧 `/proofing/<书>/<册>`）每格的选字票） | 中心库 D1 `web_inbox`，`kind=cellreview`，键 `cr:` | `value.u` |
 | `POST /api/charfix`（阅读页改字意见） | `web_inbox`，`kind=charfix` | 单字 `value.u`；一段或专名 `value.u_start`／`value.u_end`（两个须同时给） |
 
 - u 必须是 1–99,999,999 的整数（`U_MAX`），不合法直接拒收。

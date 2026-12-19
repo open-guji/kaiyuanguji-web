@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { submitTextEdit, type CharFixCtx } from '@/lib/charfix';
 import { diffChapter, EDIT_ITEMS_MAX, EDIT_TEXT_MAX, lineOf, paraText, tooLong, type EditItem, type EditPara } from '@/lib/text-edit';
-import { fixesPageHref } from '@/lib/fixes';
+import { discussHref } from '@/lib/discuss-href';
 import type { SiteT } from '@/i18n/translate';
 
 interface Props {
@@ -197,7 +197,7 @@ export function TextEditReview({ t, ctx, items, onBack, onDone, onSubmitted, fet
             ) : (
                 <div className="og-te-body og-fb-done" role="status">
                     <p>{t('charfix.edit.done', { n: items.length })}</p>
-                    <p><a href={fixesPageHref(ctx.book, ctx.volume)}>{t('charfix.list.seeAll')}</a></p>
+                    <p><a href={discussHref(ctx.book, ctx.volume)}>{t('charfix.list.seeAll')}</a></p>
                 </div>
             )}
         </div>

@@ -245,6 +245,20 @@ test.describe('新架构：跳转与 404', () => {
         expect(u.searchParams.get('juan')).toBe('2');
     });
 
+    test('旧校对页 /proofing/<书>/<册> 308 到讨论区，?u= 原样带上；合审册 _all 去掉册号', async ({ request }) => {
+        const id = ANCHORS.work.id;
+        const res = await request.get(`${TARGET}/proofing/${id}/002?u=833`, noFollow);
+        expect(res.status()).toBe(308);
+        const u = new URL(res.headers()['location'] ?? '', TARGET);
+        expect(u.pathname).toBe('/discuss');
+        expect(u.searchParams.get('book')).toBe(id);
+        expect(u.searchParams.get('vol')).toBe('002');
+        expect(u.searchParams.get('u')).toBe('833');
+        const all = await request.get(`${TARGET}/proofing/${id}/_all`, noFollow);
+        expect(all.status()).toBe(308);
+        expect(new URL(all.headers()['location'] ?? '', TARGET).searchParams.has('vol')).toBe(false);
+    });
+
     test('/book-index 带非白名单参数时不改写（详情组件自己的 URL 同步）', async ({ request }) => {
         const res = await request.get(`${TARGET}/book-index?id=${ANCHORS.work.id}&q=史記`, noFollow);
         expect(res.status(), '带非白名单参数被中间件改写了，会丢详情页状态').toBe(200);

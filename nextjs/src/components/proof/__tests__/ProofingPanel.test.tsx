@@ -14,10 +14,13 @@ jest.mock('@/lib/transport', () => ({ getTransport: () => ({}) }));
 jest.mock('@/components/common/SourceContext', () => ({ useSource: () => ({ source: 'cos' }) }));
 jest.mock('@/lib/text-file', () => ({ getJson: async () => null }));
 jest.mock('@/lib/facsimile', () => ({ loadFacsimile: (...a: unknown[]) => loadFacsimile(...a) }));
-jest.mock('@/components/layout/LayoutWrapper', () => ({ children }: { children: React.ReactNode }) => <>{children}</>);
 jest.mock('@/lib/proofing', () => ({ ...jest.requireActual('@/lib/proofing'), loadProofing: (...a: unknown[]) => loadProofing(...a), loadProofIndex: () => loadProofIndex(), loadProofIndexLive: () => loadProofIndex() }));
 
-import ProofingClient from '../ProofingClient';
+import { ProofingPanel } from '../ProofingPanel';
+
+/** 讨论区里的用法：册号规整、目录链接都走 hrefOf */
+const hrefOf = (book: string) => (v: string) => `/discuss?book=${book}&vol=${v}`;
+const ProofingClient = ({ book, vol }: { book: string; vol: string }) => <ProofingPanel book={book} vol={vol} hrefOf={hrefOf(book)} />;
 
 /** 条目 id（没有批号：提交与本机存档都按条目）：由格号造一个稳定的 */
 const iid = (a: string) => `pi_${a.replace(/\D/g, '').padStart(12, '0')}`;
@@ -620,21 +623,20 @@ describe('切坏格一类（GUJI-624）', () => {
     });
 });
 
-describe('精校页页头与说明', () => {
-    it('页头有返回阅读（指回这一章）、书名、作者与章名；说明里有进度', async () => {
+describe('校对面板顶部信息条', () => {
+    it('有册名、回应进度和「返回阅读」（指回这一章）；不再有独立页的页头与说明', async () => {
         loadProofing.mockResolvedValue({ ...ok([{ a: '9:1:1', c: '甲', why: [] }]), chapterTitle: '卷首' });
-        render(<ProofingClient book="b1" vol="001" info={{ title: '某書', author: '（清）某人撰' }} />);
-        await waitFor(() => expect(screen.getByTestId('proofing-progress')).toBeTruthy());
-        const header = screen.getByTestId('proofing-header');
-        expect(screen.getByRole('link', { name: /返回阅读/ })).toHaveAttribute('href', '/read/b1/001');
-        expect(header).toHaveTextContent('某書');
-        expect(header).toHaveTextContent('（清）某人撰 · 卷首');
-        expect(screen.getByTestId('proofing-progress')).toHaveTextContent('0 / 1 个字');
-        expect(document.body.textContent).not.toMatch(/b1 \/ 001/);
+        render(<ProofingClient book="b1" vol="001" />);
+        const bar = await screen.findByTestId('proofing-bar');
+        expect(within(bar).getByRole('link', { name: /返回阅读/ })).toHaveAttribute('href', '/read/b1/001');
+        expect(bar).toHaveTextContent('卷首');
+        expect(bar).toHaveTextContent('您已回应 0 / 1');
+        expect(screen.queryByTestId('proofing-header')).toBeNull();
+        expect(screen.queryByTestId('proofing-intro')).toBeNull();
     });
-    it('取不到待校对的字时仍有页头和返回阅读', async () => {
+    it('取不到待校对的字时仍有信息条和返回阅读', async () => {
         loadProofing.mockResolvedValue({ status: 'none' });
-        render(<ProofingClient book="b1" vol="002" info={null} />);
+        render(<ProofingClient book="b1" vol="002" />);
         await waitFor(() => expect(screen.getByText('这一章暂时没有待校对的字。')).toBeTruthy());
         expect(screen.getByRole('link', { name: /返回阅读/ })).toHaveAttribute('href', '/read/b1/002');
     });
@@ -819,7 +821,7 @@ describe('合审（跨册）与目录', () => {
         const more = await screen.findByTestId('merged-more');
         await waitFor(() => expect(within(screen.getByTestId('proof-toc')).getAllByTestId('toc-item').length).toBeGreaterThan(2));
         const item3 = within(screen.getByTestId('proof-toc')).getAllByTestId('toc-item').find(i => (i.textContent ?? '').includes('003'));
-        expect(item3).toHaveAttribute('href', '/proofing/b9/003');
+        expect(item3).toHaveAttribute('href', '/discuss?book=b9&vol=003');
         fireEvent.click(more);
         await waitFor(() => expect(loadProofing.mock.calls.map(c => c[2]).sort()).toEqual(['001', '002', '003']));
         await waitFor(() => expect(screen.queryByTestId('merged-capped')).toBeNull());
@@ -859,7 +861,7 @@ describe('合审（跨册）与目录', () => {
         expect(items.some(t => t.includes('册 003'))).toBe(false);
         fireEvent.click(within(toc).getByTestId('toc-show-all'));
         expect(within(toc).getAllByTestId('toc-item').some(i => (i.textContent ?? '').includes('册 003'))).toBe(true);
-        expect(within(toc).getAllByTestId('toc-item')[0]).toHaveAttribute('href', '/proofing/b9/_all');
+        expect(within(toc).getAllByTestId('toc-item')[0]).toHaveAttribute('href', '/discuss?book=b9&vol=_all');
     });
 });
 
@@ -880,7 +882,7 @@ describe('册号位数不同（用户 11-27）', () => {
     it('/1 换到总表的 /001 再载，不按 1 去取待审单', async () => {
         loadProofIndex.mockResolvedValue({ b9: { '001': { rev: '001-r1', n: 1 } } });
         render(<ProofingClient book="b9" vol="1" />);
-        await waitFor(() => expect(routerReplace).toHaveBeenCalledWith('/proofing/b9/001'));
+        await waitFor(() => expect(routerReplace).toHaveBeenCalledWith('/discuss?book=b9&vol=001'));
         expect(loadProofing).not.toHaveBeenCalled();
     });
     it('总表里就是这个写法：不跳', async () => {

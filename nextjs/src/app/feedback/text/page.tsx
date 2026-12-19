@@ -1,21 +1,19 @@
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
-import LayoutWrapper from '@/components/layout/LayoutWrapper';
-import TextFixesContent from './TextFixesContent';
+import TextRedirect from './TextRedirect';
 
-// 整册读者意见（GUJI-597）：/feedback/text?book=<书>&vol=<册>。静态页，参数走查询串，清单客户端从 COS 取
+// 整册读者意见 /feedback/text?book=&vol= 已并入讨论区（12-19）：这里只做跳转，旧链接不坏。
+// 静态页（静态导出构建也要能出），所以用客户端跳转，不用服务端 redirect。
 export const metadata: Metadata = {
     title: '讀者意見',
-    description: '閱讀頁讀者提出的改字、段落與專名意見，按冊彙總。',
+    alternates: { canonical: '/discuss' },
     robots: { index: false },
 };
 
 export default function TextFixesPage() {
     return (
-        <LayoutWrapper hideFooter>
-            <Suspense fallback={null}>
-                <TextFixesContent />
-            </Suspense>
-        </LayoutWrapper>
+        <Suspense fallback={null}>
+            <TextRedirect />
+        </Suspense>
     );
 }

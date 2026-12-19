@@ -6,8 +6,6 @@ import { parseStackInput, parseStackKey, stackGroups, stackPosName } from '@/lib
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { createTextApi } from 'book-index-ui';
-import LayoutWrapper from '@/components/layout/LayoutWrapper';
-import ProofHeader, { type ProofBookInfo } from '@/components/proof/ProofHeader';
 import ProofToc from '@/components/proof/ProofToc';
 import { readerPath } from '@/lib/reader-route';
 import { getTransport } from '@/lib/transport';
@@ -830,20 +828,11 @@ function parseDone(done?: string): { char?: string; flag?: ReviewChoice } {
     return { ...(m ? { char: m[1] } : {}), ...(flag ? { flag } : {}) };
 }
 
-/** 页头用的书名与作者（服务端从条目 JSON 取，见 page.ssr.tsx）；取不到为 null */
-export type ProofingBookInfo = ProofBookInfo;
-
-/** 页头：与阅读页一样先是「返回阅读」，再是书名、作者、章名（与 v1.x 的反馈页共用 ProofHeader） */
-function ProofingHeader({ book, vol, info, chapterTitle, versionKey }: { book: string; vol: string; info: ProofingBookInfo | null; chapterTitle?: string; versionKey?: string }) {
-    const back = readerPath(book, { key: versionKey, chapter: /^\d{3}$/.test(vol) ? vol : undefined });
-    return <ProofHeader back={back} info={info} sub={chapterTitle} badge="校对中" />;
-}
-
 /**
- * 嵌进讨论区时的基本信息条（原校对页页头的内容）：册名、文本版本、回应进度，右边「返回阅读」与「条目页」。
+ * 面板顶部的基本信息条：册名、文本版本、回应进度，右边「返回阅读」与「条目页」。
  * 书名与页签由讨论区自己出，这里不重复。
  */
-function ProofEmbeddedBar({ book, vol, chapterTitle, versionKey, total, done }: { book: string; vol: string; chapterTitle?: string; versionKey?: string; total: number; done: number }) {
+function ProofBar({ book, vol, chapterTitle, versionKey, total, done }: { book: string; vol: string; chapterTitle?: string; versionKey?: string; total: number; done: number }) {
     const back = readerPath(book, { key: versionKey, chapter: /^\d{3}$/.test(vol) ? vol : undefined });
     const pct = total > 0 ? Math.round((done / total) * 100) : 0;
     return (
@@ -870,66 +859,15 @@ function ProofEmbeddedBar({ book, vol, chapterTitle, versionKey, total, done }: 
     );
 }
 
-/** 开头说明：一句请求、三步怎么做、进度；末尾一行小字说明意见怎么用 */
-function ProofingIntro({ total, done }: { total: number; done: number }) {
-    const pctDone = total > 0 ? Math.round((done / total) * 100) : 0;
-    const steps = ['点一张卡片，整页图上会用红框标出这个字', '看看前后文和机器的判断', '选出您看到的字，或告诉我们看不清'];
-    return (
-        <section data-testid="proofing-intro" className="mb-6 rounded-lg p-4 sm:p-5" style={{ backgroundColor: 'var(--color-raise)', border: '1px solid var(--color-tint-2)' }}>
-            <div className="sm:flex sm:items-start sm:gap-8">
-                <div className="min-w-0 flex-1">
-                    <h2 className="m-0 text-[19px] font-semibold" style={{ color: 'var(--color-ink)' }}>请帮我们认几个字</h2>
-                    <p className="m-0 mt-1.5 text-[15px] leading-relaxed" style={{ color: 'var(--color-ink-2)' }}>
-                        这一章的文字是机器从书影上识出来的，下面这些字机器拿不准。请对照原图，告诉我们您看到的是什么字。
-                    </p>
-                    <ol className="m-0 mt-3 flex list-none flex-col gap-2 p-0 text-[14px] sm:flex-row sm:flex-wrap sm:gap-x-5">
-                        {steps.map((t, i) => (
-                            <li key={i} className="flex items-center gap-2" style={{ color: 'var(--color-ink)' }}>
-                                <span aria-hidden="true" className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[12px] font-semibold"
-                                    style={{ backgroundColor: 'var(--color-zhu-tint)', color: 'var(--color-zhu)', border: '1px solid var(--color-zhu)' }}>{i + 1}</span>
-                                {t}
-                            </li>
-                        ))}
-                    </ol>
-                </div>
-                {total > 0 && (
-                    <div data-testid="proofing-progress" className="mt-4 shrink-0 sm:mt-0 sm:w-44">
-                        <div className="text-[13px]" style={{ color: 'var(--color-ink-3)' }}>您已回应</div>
-                        <div className="text-[22px] font-semibold" style={{ color: 'var(--color-ink)' }}>
-                            {done} <span className="text-[15px] font-normal" style={{ color: 'var(--color-ink-2)' }}>/ {total} 个字</span>
-                        </div>
-                        <div className="mt-1.5 h-1.5 overflow-hidden rounded-full" style={{ backgroundColor: 'var(--color-tint-2)' }}
-                            role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} aria-label="回应进度">
-                            <div className="h-full rounded-full" style={{ width: `${pctDone}%`, backgroundColor: '#2a7' }} />
-                        </div>
-                    </div>
-                )}
-            </div>
-            <p className="m-0 mt-4 text-[13px]" style={{ color: 'var(--color-ink-3)' }}>不用登录，意见匿名收集，供整理时参考。</p>
-        </section>
-    );
-}
-
-export default function ProofingClient(props: { book: string; vol: string; info?: ProofingBookInfo | null }) {
-    return (
-        <LayoutWrapper hideFooter>
-            <Proofing {...props} />
-        </LayoutWrapper>
-    );
-}
-
-/**
- * 嵌进讨论区（/discuss）的校对页：同一份代码，不再套站点外壳与页头；目录链接与册号规整后的跳转走 `hrefOf`。
- * 讨论区自己有书名页头，这里只出「目录｜整页图｜卡片」。
- */
-export function ProofingEmbedded(props: { book: string; vol: string; hrefOf: (vol: string) => string; renderExtra?: (cell: PendingCell) => React.ReactNode }) {
-    return <Proofing {...props} embedded />;
-}
-
 /** 合审页一次最多载入的待审格数（太多会又慢又卡） */
 const MERGED_CELL_LIMIT = 200;
 
-function Proofing({ book, vol, info = null, embedded = false, hrefOf, renderExtra }: { book: string; vol: string; info?: ProofingBookInfo | null; embedded?: boolean; hrefOf?: (vol: string) => string; renderExtra?: (cell: PendingCell) => React.ReactNode }) {
+/**
+ * 讨论区（/discuss）书内「文本讨论」里的校对面板：目录｜整页图｜卡片。
+ * 讨论区自己有书名页头与页签，这里不再套站点外壳与页头；目录链接与册号规整后的跳转走 `hrefOf`，卡片底部可经 `renderExtra` 挂讨论。
+ * 原独立的 /proofing/<书>/<册> 页已并入讨论区（12-19），旧地址服务端 308 到 /discuss。
+ */
+export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string; vol: string; hrefOf: (vol: string) => string; renderExtra?: (cell: PendingCell) => React.ReactNode }) {
     const { source } = useSource();
     const transport = useMemo(() => getTransport(source), [source]);
     const merged = isAllVol(vol);
@@ -1021,7 +959,7 @@ function Proofing({ book, vol, info = null, embedded = false, hrefOf, renderExtr
             // 地址里的册号位数与总表不同（/1、/01 而总表是 001）：换成总表的写法再载，投票、待审单都按同一个册号（用户 11-27 册号位数统一）
             const canon = merged ? vol : canonicalProofVol(index, book, vol);
             if (canon !== vol) {
-                if (!cancelled) routerRef.current.replace(hrefOf ? hrefOf(canon) : `/proofing/${encodeURIComponent(book)}/${encodeURIComponent(canon)}${window.location.search}${window.location.hash}`);
+                if (!cancelled) routerRef.current.replace(hrefOf(canon));
                 return;
             }
             const allVols = merged ? buildToc(index, book).filter(e => e.n > 0) : [];
@@ -1371,18 +1309,17 @@ function Proofing({ book, vol, info = null, embedded = false, hrefOf, renderExtr
     const unloadedLeft = useMemo(() => toc.reduce((n, e) => n + (loaded[e.vol] ? 0 : Math.max(0, e.n - Object.keys(readDone(book, e.vol)).length)), 0), [book, toc, loaded]);
     // 合审：眼前没回应的格快审完时，自动接着载后面的册
     const openLeft = useMemo(() => cells.filter(c => !done[c.a]).length, [cells, done]);
-    const doneCount0 = cells.length - openLeft;
+    const doneCount = cells.length - openLeft;
     useEffect(() => {
         if (merged && capped && pendingMore === 0 && openLeft < 30) void loadMoreRef.current?.();
     }, [merged, capped, pendingMore, openLeft]);
-    const header = embedded ? <ProofEmbeddedBar book={book} vol={vol} chapterTitle={chapterTitle} versionKey={versionKey} total={merged ? cells.length + unloadedLeft : cells.length} done={doneCount0} /> : <ProofingHeader book={book} vol={vol} info={info} chapterTitle={chapterTitle} versionKey={versionKey} />;
+    const header = <ProofBar book={book} vol={vol} chapterTitle={chapterTitle} versionKey={versionKey} total={merged ? cells.length + unloadedLeft : cells.length} done={doneCount} />;
     const note = (t: string) => <>{header}<div className="mx-auto max-w-[1400px] px-4 py-8" style={{ color: 'var(--color-ink-2)' }}>{t}</div></>;
     if (state === 'loading') return note('加载中…');
     if (state === 'none') return note('这一章暂时没有待校对的字。');
     if (state === 'unpublished') return note('这一章的待校对名单还没有发布，请稍后再来。');
     if (state === 'error') return note('待校对的字暂时取不到，请稍后再试。');
 
-    const doneCount = doneCount0;
     const tocTitle = new Map(toc.map(e => [e.vol, e.title]));
     const panelPage = selCrop ? images.get(imgKey(selVol, selCrop.seq)) ?? null : selPageInfo ? images.get(imgKey(selVol, selPageInfo.seq)) ?? null : null;
     return (
@@ -1392,7 +1329,6 @@ function Proofing({ book, vol, info = null, embedded = false, hrefOf, renderExtr
             <div className="xl:flex xl:items-start xl:gap-5">
             <ProofToc book={book} vol={vol} toc={toc} live={liveLeft} onPickVol={merged ? jumpToVol : undefined} hrefOf={hrefOf} />
             <div className="min-w-0 flex-1">
-            {!embedded && <ProofingIntro total={merged ? cells.length + unloadedLeft : cells.length} done={doneCount} />}
             {toast && (
                 <div role="alert" data-testid="sync-failed" className="fixed bottom-4 right-4 z-50 flex max-w-[min(22rem,calc(100vw-2rem))] items-start gap-2 rounded-md px-3 py-2 text-[13px] shadow-lg"
                     style={{ border: '1px solid #e0b4b4', background: '#fdf3f3', color: '#a33' }}>

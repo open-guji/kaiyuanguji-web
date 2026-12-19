@@ -1,5 +1,5 @@
 /**
- * 討論區 /discuss：書內頁的條目卡（候選點選投票、同意／回覆）與一段類讀者意見。
+ * 討論區 /discuss：書內頁的條目卡（候選點選投票、同意／回覆）與讀者提出的意見。
  */
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -19,9 +19,9 @@ jest.mock('@/lib/transport', () => ({
         getTextIndex: async () => ({ chapters: [{ file: '001.json', title: '經部總敘' }, { file: '002.json', title: '易類' }] }),
     }),
 }));
-// 嵌入的原校對頁本身有自己的測試；這裏只驗證討論區給卡片掛上討論、目錄鏈接指回討論區
-jest.mock('@/app/proofing/[book]/[vol]/ProofingClient', () => ({
-    ProofingEmbedded: (p: { book: string; vol: string; hrefOf: (v: string) => string; renderExtra: (c: { item?: string; vol?: string }) => React.ReactNode }) => (
+// 校對面板本身有自己的測試；這裏只驗證討論區給卡片掛上討論、目錄鏈接指回討論區
+jest.mock('@/components/proof/ProofingPanel', () => ({
+    ProofingPanel: (p: { book: string; vol: string; hrefOf: (v: string) => string; renderExtra: (c: { item?: string; vol?: string }) => React.ReactNode }) => (
         <div data-testid="embedded-proofing" data-vol={p.vol} data-href={p.hrefOf('003')}>{p.renderExtra({ item: 'pi_0123456789ab', vol: '2' })}</div>
     ),
 }));
@@ -57,7 +57,7 @@ beforeEach(() => {
 });
 
 describe('討論區書內頁', () => {
-    it('文本討論＝嵌入原校對頁，目錄鏈接留在討論區', async () => {
+    it('文本討論＝校對面板，目錄鏈接留在討論區', async () => {
         render(<DiscussContent />);
         const emb = await screen.findByTestId('embedded-proofing');
         expect(emb).toHaveAttribute('data-vol', '002');
@@ -100,7 +100,7 @@ describe('討論區書內頁', () => {
         await waitFor(() => expect(screen.queryByTestId('discuss-reply')).toBeNull());
         expect(screen.getByText(/我看是己/)).toBeInTheDocument();      // 舊存儲裏的回覆仍顯示，沒有改刪按鈕
     });
-    it('選了冊時列出讀者的一段類意見，可點同意寫原來的 span 目標', async () => {
+    it('選了冊時列出讀者在閱讀頁提出的意見，可點同意寫原來的 span 目標', async () => {
         render(<DiscussContent />);
         const card = await screen.findByTestId('discuss-span-card');
         expect(card).toHaveTextContent('標點');
