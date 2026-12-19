@@ -5,7 +5,9 @@ import Link from 'next/link';
 import { EMPTY_THREAD, groupFixes, loadFixes, parsePublicFixes, parsePublicThreads, type FixGroup, type FixKind, type FixState, type FixThread } from '@/lib/fixes';
 import { volKey, whereOf } from '@/lib/discuss';
 import { cellHref } from '@/lib/cell-u';
+import { loadSpanVotes, spanVoteKey, EMPTY_TALLY, type SpanTally } from '@/lib/spanVote';
 import { Discussion } from './Discussion';
+import { SpanVote, type Mine } from './SpanVote';
 import { chip, line } from './style';
 
 const SUB_LABEL: Record<string, string> = { wrong: '改字', missing: '缺字', extra: '衍字', order: '次序', punct: '標點', para: '分段', heading: '標題', note: '註文', entity: '專名', other: '其他' };
@@ -25,12 +27,34 @@ function labelOf(g: FixGroup): string {
 export function ReaderOpinions({ book, vol }: { book: string; vol: string }) {
     const [raw, setRaw] = useState<unknown | null | undefined>(undefined);
     const [kind, setKind] = useState<FixKind | ''>('');
+    const [tallies, setTallies] = useState<Record<string, SpanTally>>({});
     useEffect(() => {
         let live = true;
         setRaw(undefined);
         loadFixes(book, vol).then((r) => { if (live) setRaw(r); });
         return () => { live = false; };
     }, [book, vol]);
+    useEffect(() => {
+        let live = true;
+        setTallies({});
+        loadSpanVotes(book, vol).then((t) => { if (live && t) setTallies(t); });
+        return () => { live = false; };
+    }, [book, vol]);
+    /** 自己投完票當場改票數（改票時先扣舊的）；另有寫法的各種寫法也跟著增減 */
+    const onVoted = (key: string, prev: Mine | null, next: Mine) => setTallies((all) => {
+        const t: SpanTally = { ...(all[key] ?? EMPTY_TALLY), texts: [...(all[key]?.texts ?? [])] };
+        const bump = (m: Mine, d: number) => {
+            t[m.choice] = Math.max(0, t[m.choice] + d);
+            if (m.choice === 'other' && m.text) {
+                const e = t.texts.findIndex((x) => x.text === m.text);
+                if (e >= 0) t.texts[e] = { ...t.texts[e], n: t.texts[e].n + d }; else if (d > 0) t.texts.push({ text: m.text, n: d });
+                t.texts = t.texts.filter((x) => x.n > 0);
+            }
+        };
+        if (prev) bump(prev, -1);
+        bump(next, 1);
+        return { ...all, [key]: t };
+    });
     const groups = useMemo(() => (raw ? groupFixes(parsePublicFixes(raw, vol)) : []), [raw, vol]);
     const threads = useMemo(() => parsePublicThreads(raw, vol), [raw, vol]);
     const shown = kind ? groups.filter((g) => g.kind === kind) : groups;
@@ -53,6 +77,7 @@ export function ReaderOpinions({ book, vol }: { book: string; vol: string }) {
                 {shown.map((g: FixGroup) => {
                     const th: FixThread = threads.get(g.target) ?? EMPTY_THREAD;
                     const first = g.items[0];
+                    const voteKey = spanVoteKey(g);
                     const suggestions = [...new Set(g.items.map((x) => (x.fig ? `圖形${x.alt ? `（${x.alt}）` : ''}` : x.new ?? '')).filter(Boolean))];
                     return (
                         <li key={g.key} className="rounded border p-3" style={{ ...line, backgroundColor: 'var(--color-raise)' }} data-testid="discuss-span-card">
@@ -74,7 +99,8 @@ export function ReaderOpinions({ book, vol }: { book: string; vol: string }) {
                                 {suggestions.map((x) => <span key={x}> → 建議「{x}」</span>)}
                             </p>
                             {g.items.filter((x) => x.note).map((x, i) => <p key={i} className="my-1 text-[13px]" data-no-convert style={{ color: 'var(--color-ink-2)' }}>{x.note}</p>)}
-                            <Discussion id={g.target} vol={vol} target={g.target} th={th} book={book} />
+                            {voteKey && <SpanVote book={book} vol={vol} voteKey={voteKey} tally={tallies[voteKey] ?? EMPTY_TALLY} suggestion={suggestions.length === 1 ? suggestions[0] : undefined} onVoted={onVoted} />}
+                            <Discussion id={g.target} vol={vol} target={g.target} th={th} book={book} hideStance={!!voteKey} />
                         </li>
                     );
                 })}

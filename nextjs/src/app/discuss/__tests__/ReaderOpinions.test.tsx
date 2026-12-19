@@ -32,8 +32,9 @@ const LIST = {
 const COS_URL = `${DATA_ORIGIN}/proof/fixes/96mid1ogzk.json`;
 const realFetch = global.fetch;
 /** 实时接口（/api/fixes）与 COS 兜底清单分开答；其余（表态提交）记下来 */
-const route = (live: unknown | null, cos: unknown = LIST, cosStatus = 200) => {
+const route = (live: unknown | null, cos: unknown = LIST, cosStatus = 200, votes: unknown = { spans: {} }) => {
     const f = jest.fn(async (url: string, init?: RequestInit) => {
+        if (String(url).startsWith('/api/span-vote') && init?.method !== 'POST') return { ok: true, status: 200, json: async () => ({ success: true, ...(votes as object) }) };
         if (init?.method === 'POST') return { ok: true, status: 200, json: async () => ({ success: true }) };
         if (String(url).startsWith('/api/fixes')) return live === null ? { ok: false, status: 404, json: async () => null } : { ok: true, status: 200, json: async () => ({ success: true, ...(live as object) }) };
         return { ok: cosStatus < 400, status: cosStatus, json: async () => cos };
@@ -41,7 +42,7 @@ const route = (live: unknown | null, cos: unknown = LIST, cosStatus = 200) => {
     global.fetch = f as unknown as typeof fetch;
     return f;
 };
-afterEach(() => { global.fetch = realFetch; });
+afterEach(() => { global.fetch = realFetch; localStorage.clear(); });
 
 const mount = async () => { await act(async () => { render(<ReaderOpinions book="96mid1ogzk" vol="002" />); }); };
 
@@ -111,7 +112,7 @@ describe('ReaderOpinions', () => {
     it('实时接口取不到时退回 COS 每日清单', async () => {
         const f = route(null);
         await mount();
-        expect(f.mock.calls.map((c) => c[0])).toEqual(['/api/fixes?book=96mid1ogzk&volume=002', COS_URL]);
+        expect(f.mock.calls.map((c) => c[0]).filter((u) => !String(u).startsWith('/api/span-vote'))).toEqual(['/api/fixes?book=96mid1ogzk&volume=002', COS_URL]);
         expect(screen.getAllByTestId('discuss-span-card')).toHaveLength(3);
     });
 
@@ -123,5 +124,74 @@ describe('ReaderOpinions', () => {
         route(null, null, 500);
         await mount();
         expect(screen.getByText('暫時讀不到。')).toBeInTheDocument();
+    });
+    describe('一段类票（有字格永久编号的一段、专名意见）', () => {
+        const WITH_U = { book: '96mid1ogzk', volumes: { '002': [
+            { kind: 'span', at: '3:1:5', end: '3:1:6', sub: 'punct', old: '，', new: '。', who: 'aaaaaa', u: 833, ue: 835 },
+            { kind: 'span', at: '3:2:1', end: '3:2:2', sub: 'other', old: '甲', new: '乙', who: 'bbbbbb', u: 900, ue: 901 },
+            { kind: 'char', at: '10:2:1', old: '日', new: '曰', who: 'aaaaaa', u: 950 },
+            { kind: 'entity', at: '4:4:5', end: '4:4:6', old: '王弼', who: 'cccccc', u: 700, ue: 701 },
+        ] } };
+        const votes = { spans: { '833~835~punct': { adopt: 2, keep: 1, other: 1, texts: [{ text: '、', n: 1 }] } } };
+        const punctCard = () => screen.getAllByTestId('discuss-span-card').find((c) => c.textContent?.includes('建議「。」'))!;
+        const bodyOfPost = (f: jest.Mock) => JSON.parse((f.mock.calls.find((c) => (c[1] as RequestInit | undefined)?.method === 'POST')![1] as RequestInit).body as string);
+
+        it('一段与专名换成采纳／保持原文／另有写法（带票数），改字与「其他」类仍是同意／有不同看法', async () => {
+            const f = route(WITH_U, WITH_U, 200, votes);
+            await mount();
+            expect(f.mock.calls.some((c) => c[0] === '/api/span-vote?book=96mid1ogzk&vol=002')).toBe(true);
+            const cardOf = (t: string) => screen.getAllByTestId('discuss-span-card').find((c) => c.textContent?.includes(t))!;
+            const a = within(cardOf('建議「。」'));
+            expect(a.getByRole('button', { name: '採納建議 2' })).toBeInTheDocument();
+            expect(a.getByRole('button', { name: '保持原文 1' })).toBeInTheDocument();
+            expect(a.getByRole('button', { name: '另有寫法 1' })).toBeInTheDocument();
+            expect(cardOf('建議「。」')).toHaveTextContent('「、」×1');
+            expect(a.queryByRole('button', { name: /^同意/ })).toBeNull();
+            expect(within(cardOf('建議「乙」')).getByRole('button', { name: /^同意/ })).toBeInTheDocument();
+            expect(within(cardOf('建議「曰」')).getByRole('button', { name: /^同意/ })).toBeInTheDocument();
+            const ent = within(cardOf('王弼'));
+            expect(ent.getByRole('button', { name: '保持原文 0' })).toBeInTheDocument();
+            expect(ent.queryByRole('button', { name: /^採納建議/ })).toBeNull(); // 专名没有读者建议
+        });
+
+        it('点「采纳建议」提交整张票，当场 +1，再改投保持原文时先扣掉旧票', async () => {
+            const f = route(WITH_U, WITH_U, 200, votes);
+            await mount();
+            const a = within(punctCard());
+            await act(async () => { fireEvent.click(a.getByRole('button', { name: '採納建議 2' })); });
+            const post = f.mock.calls.find((c) => (c[1] as RequestInit | undefined)?.method === 'POST')!;
+            expect(post[0]).toBe('/api/span-vote');
+            expect(bodyOfPost(f)).toMatchObject({ book: '96mid1ogzk', vol: '002', sub: 'punct', u: 833, u2: 835, choice: 'adopt' });
+            expect(a.getByRole('button', { name: '採納建議 3' })).toHaveAttribute('aria-pressed', 'true');
+            await act(async () => { fireEvent.click(a.getByRole('button', { name: '保持原文 1' })); });
+            expect(a.getByRole('button', { name: '採納建議 2' })).toHaveAttribute('aria-pressed', 'false');
+            expect(a.getByRole('button', { name: '保持原文 2' })).toHaveAttribute('aria-pressed', 'true');
+        });
+
+        it('另有写法：要写出来才能投；写法并进票数下方', async () => {
+            const f = route(WITH_U, WITH_U, 200, votes);
+            await mount();
+            const a = within(punctCard());
+            fireEvent.click(a.getByRole('button', { name: '另有寫法 1' }));
+            const send = a.getByRole('button', { name: '投票' });
+            expect(send).toBeDisabled();
+            fireEvent.change(a.getByLabelText('另有寫法'), { target: { value: '、' } });
+            await act(async () => { fireEvent.click(send); });
+            expect(bodyOfPost(f)).toMatchObject({ choice: 'other', text: '、' });
+            expect(a.getByRole('button', { name: '另有寫法 2' })).toBeInTheDocument();
+            expect(punctCard()).toHaveTextContent('「、」×2');
+        });
+
+        it('提交失败显示原因，票数不变', async () => {
+            const f = route(WITH_U, WITH_U, 200, votes);
+            await mount();
+            const g = global.fetch as jest.Mock;
+            global.fetch = jest.fn(async (url: string, init?: RequestInit) => (init?.method === 'POST' ? { ok: false, status: 429, json: async () => ({}) } : g(url, init))) as unknown as typeof fetch;
+            void f;
+            const a = within(punctCard());
+            await act(async () => { fireEvent.click(a.getByRole('button', { name: '保持原文 1' })); });
+            expect(screen.getByRole('alert')).toHaveTextContent('提交太頻繁');
+            expect(a.getByRole('button', { name: '保持原文 1' })).toBeInTheDocument();
+        });
     });
 });
