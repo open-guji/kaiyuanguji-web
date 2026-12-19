@@ -6,7 +6,7 @@ import {
     type CharFixCtx, type CharFixEntity,
 } from '@/lib/charfix';
 import { useSiteT } from '@/i18n/use-site-t';
-import { fixesPageHref } from '@/lib/fixes';
+import { discussHref } from '@/lib/discuss-href';
 import type { SiteT } from '@/i18n/translate';
 
 interface Props {
@@ -181,7 +181,7 @@ function CharFixDialog({ t, ctx, cell, orig, fetchImpl, onClose }: { t: SiteT; c
     };
 
     return (
-        <DialogFrame t={t} title={t('charfix.dialog.title')} titleId={titleId} onClose={onClose} done={status === 'done' ? t('charfix.dialog.done') : null} doneLink={fixesPageHref(ctx.book, ctx.volume)}>
+        <DialogFrame t={t} title={t('charfix.dialog.title')} titleId={titleId} onClose={onClose} done={status === 'done' ? t('charfix.dialog.done') : null} doneLink={discussHref(ctx.book, ctx.volume)}>
             <form onSubmit={submit} noValidate>
                 <div className="og-fb-context">
                     <div>{t('charfix.dialog.cell', { cell })}{orig && t('charfix.dialog.now', { char: orig })}</div>
@@ -262,7 +262,7 @@ function EntityFixDialog({ t, ctx, entities, fetchImpl, onClose }: { t: SiteT; c
     };
 
     return (
-        <DialogFrame t={t} title={t('charfix.entity.title')} titleId={titleId} onClose={onClose} done={status === 'done' ? t('charfix.entity.done') : null} doneLink={fixesPageHref(ctx.book, ctx.volume)}>
+        <DialogFrame t={t} title={t('charfix.entity.title')} titleId={titleId} onClose={onClose} done={status === 'done' ? t('charfix.entity.done') : null} doneLink={discussHref(ctx.book, ctx.volume)}>
             <form onSubmit={submit} noValidate>
                 <div className="og-fb-context">
                     {entities.length === 1 ? (

@@ -5,7 +5,7 @@ name: proofing-sync
 #   publish ：中心库待审条目（每格一条，没有 rev、没有整张单）→ COS proof/index.json（各章还有几格）；不再传单格图（2026-12-04）。
 #             待审格本身由 Worker /v1/web/pending-doc 现拼，网站精校页读它；各章剩余格数读 /api/pending-index（现算）
 # 另（GUJI-597）：opinions 步顺带把 /api/charfix 的改字、一段有问题、专名意见并进中心库 feedback/lists/web/<书>/fixes.jsonl，
-#   publish 步把它发成公开清单 proof/fixes/<书>.json（整册读者意见页 /feedback/text 读）。收哪几部书见 FIX_BOOKS。
+#   publish 步把它发成公开清单 proof/fixes/<书>.json（讨论区读者意见区读，原整册意见页 /feedback/text）。收哪几部书见 FIX_BOOKS。
 # 另（M11 B2，GUJI-714）：opinions 步读中心库 feedback/lists/web/<书>/status.jsonl（cv `guji opinions publish-status` 写的处理结论），
 #   与 KV 现状比，不同的才 POST /api/fixes（状态＋整理组回复）；publish 步把状态并进公开清单。
 # 两步各自只拿自己要的密钥；COS 密钥只在 publish 步骤的 step 级 env。

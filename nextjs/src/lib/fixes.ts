@@ -206,11 +206,6 @@ export async function loadFixes(book: string, vol: string, fetchImpl: typeof fet
     return (await loadLiveFixes(book, vol, fetchImpl)) ?? (await loadPublicFixes(book, fetchImpl));
 }
 
-/** 整册意见页地址（静态页，参数走查询串） */
-export function fixesPageHref(book: string, vol: string): string {
-    return `/feedback/text?book=${encodeURIComponent(book)}&vol=${encodeURIComponent(vol)}`;
-}
-
 export const THREAD_API = '/api/thread';
 export const REPLY_MAX = 500;
 export const NAME_MAX = 20;

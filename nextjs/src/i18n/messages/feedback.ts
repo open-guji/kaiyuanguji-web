@@ -42,8 +42,8 @@ export const feedback = defineMessages({
     page: {
         title: '用戶反饋',
         intro: '大家提的問題和處理進展',
-        /** 通往整册文字意见页（M11·B1）：/feedback/text 要书号与册号，先给有对读章的《四库全书总目》第一册 */
-        textEntry: '對整理本正文的改字、段落、專名意見，在閱讀頁選中文字提交，按冊列在「讀者意見」頁。',
+        /** 通往讨论区（整册读者意见已并入各书「文本讨论」，12-19） */
+        textEntry: '對整理本正文的改字、段落、專名意見，在閱讀頁選中文字提交，按冊列在討論區各書的「文本討論」裏。',
         textEntryLink: '到討論區看各書待審的字與讀者意見 →',
         write: '寫反饋',
         filterLabel: '按類型篩選',
@@ -159,7 +159,7 @@ export const feedback = defineMessages({
     page: {
         title: '用户反馈',
         intro: '大家提的问题和处理进展',
-        textEntry: '对整理本正文的改字、段落、专名意见，在阅读页选中文字提交，按册列在「读者意见」页。',
+        textEntry: '对整理本正文的改字、段落、专名意见，在阅读页选中文字提交，按册列在讨论区各书的「文本讨论」里。',
         textEntryLink: '到讨论区看各书待审的字与读者意见 →',
         write: '写反馈',
         filterLabel: '按类型筛选',
