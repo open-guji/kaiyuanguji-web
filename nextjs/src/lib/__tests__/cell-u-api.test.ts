@@ -44,7 +44,7 @@ afterEach(() => { delete g.FEEDBACK_ADMIN_TOKEN; });
 afterAll(() => { inbox.restore(); delete g.FEEDBACK_KV; });
 
 describe('cellreview 收 u', () => {
-    const base = { book: 'd59f2870u874', vol: 'vol31', a: '12:3:7', item: 'pi_0123456789ab', aid: 'aid_abcdefgh1234', choice: 'none' };
+    const base = { book: 'd59f2870u874', vol: 'vol31', a: '12:3:7', item: 'pi_0123456789ab', aid: 'aid_abcdefgh1234', choice: 'unsure' };
     it('带 u：键与不带时相同，u 进值', async () => {
         expect((await cr.onRequestPost(post('https://x/api/cellreview', { ...base, u: 1234 }))).status).toBe(200);
         const keys = keysOf('cr:');

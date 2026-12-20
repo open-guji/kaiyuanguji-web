@@ -19,7 +19,7 @@ const itemFor = (a: string) => `pi_${[...a].reduce((h, ch) => (h * 131 + ch.char
 /** 造一条旧的按 rev 记的票（cr:<rev>:<book>:<a>:<voter>），只供 GET ?rev= 的只读测试 */
 function seedLegacy(rev: string, a: string, extra: Record<string, unknown> = {}, voter = 'aaaaaaaaaaaaaaaa') {
     const key = `cr:${rev}:d59f2870u874:${a}:${voter}`;
-    const value = { v: 1, book: 'd59f2870u874', vol: '001', a, rev, choice: 'none', voter, ts: Date.now(), ...extra };
+    const value = { v: 1, book: 'd59f2870u874', vol: '001', a, rev, choice: 'unsure', voter, ts: Date.now(), ...extra };
     inbox.rows.set(`cellreview\u0000${key}`, { kind: 'cellreview', key, value, ts: value.ts as number, seq: inbox.rows.size + 1000 });
     store.set(key, JSON.stringify(value));
 }
@@ -78,7 +78,7 @@ describe('POST 校验', () => {
     it('章号存三位：vol01／1／001 都存 001，别的章名原样（人裁事件规范 §9 O-4）', async () => {
         for (const [vol, want] of [['vol01', '001'], ['1', '001'], ['001', '001'], ['VOL12', '012'], ['juan-a', 'juan-a']]) {
             inbox.reset();
-            const res = await fn.onRequestPost(post({ ...base, vol, choice: 'none' }));
+            const res = await fn.onRequestPost(post({ ...base, vol, choice: 'unsure' }));
             expect(res.status).toBe(200);
             expect(JSON.parse(store.get(crKeys()[0])!).vol).toBe(want);
         }
@@ -97,12 +97,19 @@ describe('POST 校验', () => {
         expect((await fn.onRequestPost(post({ ...base, choice: 'char', char: '於', no_glyph_lib: 'yes' }))).status).toBe(400);
     });
 
+    it('none（非字）已停用：服务端拒收并提示刷新，不落票', async () => {
+        const res = await fn.onRequestPost(post({ ...base, choice: 'none' }));
+        expect(res.status).toBe(400);
+        expect(JSON.stringify(await res.json())).toContain('已停用');
+        expect(crKeys().length).toBe(0);
+    });
+
     it('八档里除 char 外都不必带 char；也都能同时带一个字（用户 10-21：切分错了也先给字），带的字须恰好一个', async () => {
-        for (const choice of ['none', 'unsure', 'cut', 'jiazhu', 'main', 'damaged']) {
+        for (const choice of ['unsure', 'cut', 'jiazhu', 'main', 'damaged']) {
             const ok = await fn.onRequestPost(post({ ...base, a: `1:1:${choice.length}`, choice }));
             expect(ok.status).toBe(200);
         }
-        for (const choice of ['none', 'unsure', 'cut', 'jiazhu', 'main', 'damaged']) {
+        for (const choice of ['unsure', 'cut', 'jiazhu', 'main', 'damaged']) {
             const withChar = await fn.onRequestPost(post({ ...base, a: `2:1:${choice.length}`, choice, char: '于', pick_src: 'cand', pick_rank: 2 }));
             expect(withChar.status).toBe(200);
             const rec = JSON.parse(store.get(crKeys().find((k) => k.includes(itemFor(`2:1:${choice.length}`)))!)!);
@@ -139,7 +146,7 @@ describe('POST 校验', () => {
         }
         // 不是 figure 的档带 alt 忽略
         inbox.reset();
-        expect((await fn.onRequestPost(post({ ...base, choice: 'none', alt: 'x' }))).status).toBe(200);
+        expect((await fn.onRequestPost(post({ ...base, choice: 'unsure', alt: 'x' }))).status).toBe(200);
         expect(JSON.parse(store.get(crKeys()[0])!).alt).toBeUndefined();
         expect((await fn.onRequestPost(post({ ...base, choice: 'figure', alt: 'x'.repeat(61) }))).status).toBe(400);
         expect((await fn.onRequestPost(post({ ...base, choice: 'figure', alt: 5 }))).status).toBe(400);
@@ -157,7 +164,7 @@ describe('POST 校验', () => {
             { choice: 'char', char: '于', a: '12:3:7:x' },
             { choice: 'char', char: '于', book: 'a/b' },
             { choice: 'char', char: '于', aid: 'x' },
-            { choice: 'none', note: 'x'.repeat(501) },
+            { choice: 'unsure', note: 'x'.repeat(501) },
         ];
         for (const c of cases) {
             const res = await fn.onRequestPost(post({ ...base, ...c }));
@@ -176,7 +183,7 @@ describe('POST 校验', () => {
             const res = await fn.onRequestPost(post({ ...base, a: '2:2:2', choice: 'char', char: '于', pick_src: 'cand', ...bad }));
             expect(res.status).toBe(400);
         }
-        await fn.onRequestPost(post({ ...base, a: '3:3:3', choice: 'none', pick_src: 'cand', pick_rank: 1, cands_by: by }));
+        await fn.onRequestPost(post({ ...base, a: '3:3:3', choice: 'unsure', pick_src: 'cand', pick_rank: 1, cands_by: by }));
         expect(JSON.parse(store.get(crKeys().find((k) => k.includes(itemFor('3:3:3')))!)!).cands_by).toBeUndefined();
     });
 
@@ -189,7 +196,7 @@ describe('POST 校验', () => {
             const res = await fn.onRequestPost(post({ ...base, a: '2:2:2', choice: 'char', char: '于', ...bad }));
             expect(res.status).toBe(400);
         }
-        await fn.onRequestPost(post({ ...base, a: '3:3:3', choice: 'none', pick_src: 'cand', pick_rank: 1 }));
+        await fn.onRequestPost(post({ ...base, a: '3:3:3', choice: 'unsure', pick_src: 'cand', pick_rank: 1 }));
         const none = JSON.parse(store.get(crKeys().find((k) => k.includes(itemFor('3:3:3')))!)!);
         expect(none.pick_src).toBeUndefined();
         expect(none.pick_rank).toBeUndefined();
@@ -208,8 +215,8 @@ describe('POST 校验', () => {
     it('配了 CELLREVIEW_IP_KEY：记录带 iph（HMAC，不是明文／裸 sha256）：同 IP 换 aid 可事后去重', async () => {
         g.CELLREVIEW_IP_KEY = 'k1';
         try {
-            await fn.onRequestPost(post({ ...base, choice: 'none' }));
-            await fn.onRequestPost(post({ ...base, aid: 'aid_another_0001', choice: 'none' }));
+            await fn.onRequestPost(post({ ...base, choice: 'unsure' }));
+            await fn.onRequestPost(post({ ...base, aid: 'aid_another_0001', choice: 'unsure' }));
             const recs = crKeys().map((k) => JSON.parse(store.get(k)!));
             expect(recs).toHaveLength(2);
             expect(recs[0].iph).toMatch(/^[0-9a-f]{16}$/);
@@ -221,7 +228,7 @@ describe('POST 校验', () => {
     });
 
     it('没配 CELLREVIEW_IP_KEY：不存 iph，提交照常', async () => {
-        const res = await fn.onRequestPost(post({ ...base, choice: 'none' }));
+        const res = await fn.onRequestPost(post({ ...base, choice: 'unsure' }));
         expect(res.status).toBe(200);
         expect('iph' in JSON.parse(store.get(crKeys()[0])!)).toBe(false);
     });
@@ -240,22 +247,22 @@ describe('POST 校验', () => {
 describe('同格同来源覆盖', () => {
     it('同 aid＋同 IP 重复提交只留一票（最后一次）；换 aid 才是另一票', async () => {
         await fn.onRequestPost(post({ ...base, choice: 'char', char: '于' }));
-        await fn.onRequestPost(post({ ...base, choice: 'none' }));
+        await fn.onRequestPost(post({ ...base, choice: 'unsure' }));
         expect(crKeys()).toHaveLength(1);
-        expect(JSON.parse(store.get(crKeys()[0])!).choice).toBe('none');
+        expect(JSON.parse(store.get(crKeys()[0])!).choice).toBe('unsure');
         await fn.onRequestPost(post({ ...base, aid: 'aid_another_0001', choice: 'unsure' }));
         expect(crKeys()).toHaveLength(2);
     });
 
     it('同一 aid 换 IP 是另一票（voter＝sha256(aid+ip)）', async () => {
-        await fn.onRequestPost(post({ ...base, choice: 'none' }, '1.1.1.1'));
-        await fn.onRequestPost(post({ ...base, choice: 'none' }, '2.2.2.2'));
+        await fn.onRequestPost(post({ ...base, choice: 'unsure' }, '1.1.1.1'));
+        await fn.onRequestPost(post({ ...base, choice: 'unsure' }, '2.2.2.2'));
         expect(crKeys()).toHaveLength(2);
     });
 
     it('不同书同条目 id 互不覆盖', async () => {
-        await fn.onRequestPost(post({ ...base, choice: 'none' }));
-        await fn.onRequestPost(post({ ...base, book: 'd59f2hl0cmio', choice: 'none' }));
+        await fn.onRequestPost(post({ ...base, choice: 'unsure' }));
+        await fn.onRequestPost(post({ ...base, book: 'd59f2hl0cmio', choice: 'unsure' }));
         expect(crKeys()).toHaveLength(2);
     });
 });
@@ -329,24 +336,24 @@ describe('按条目记票（待审条目化）', () => {
 
     it('带 item／ver：key 是 cr:i:<book>:<item>:<voter>，记录带 item、ver；格号变了同一人覆盖同一票；旧页面带的 rev 忽略、不存', async () => {
         expect((await fn.onRequestPost(post({ ...base, rev: 'vol01-r1', item: ITEM, ver: 3, choice: 'char', char: '于' }))).status).toBe(200);
-        expect((await fn.onRequestPost(post({ ...base, rev: 'vol01-r2', a: '12:3:9', item: ITEM, ver: 4, choice: 'none' }))).status).toBe(200);
+        expect((await fn.onRequestPost(post({ ...base, rev: 'vol01-r2', a: '12:3:9', item: ITEM, ver: 4, choice: 'unsure' }))).status).toBe(200);
         const keys = crKeys();
         expect(keys).toHaveLength(1);
         expect(keys[0]).toMatch(new RegExp(`^cr:i:d59f2870u874:${ITEM}:[0-9a-f]{16}$`));
-        expect(JSON.parse(store.get(keys[0])!)).toMatchObject({ item: ITEM, ver: 4, choice: 'none', a: '12:3:9' });
+        expect(JSON.parse(store.get(keys[0])!)).toMatchObject({ item: ITEM, ver: 4, choice: 'unsure', a: '12:3:9' });
         expect(JSON.parse(store.get(keys[0])!).rev).toBeUndefined();
     });
     it('坏 item／ver 400；不带 item 一律拒（不再有按 rev 记的路径）；a 可以不带', async () => {
-        expect((await fn.onRequestPost(post({ ...base, item: 'pi_xyz', choice: 'none' }))).status).toBe(400);
-        expect((await fn.onRequestPost(post({ ...base, item: ITEM, ver: 0, choice: 'none' }))).status).toBe(400);
-        expect((await fn.onRequestPost(post({ ...base, item: undefined, choice: 'none' }))).status).toBe(400);
-        expect((await fn.onRequestPost(post({ book: base.book, vol: base.vol, aid: base.aid, item: ITEM, choice: 'none' }))).status).toBe(200);
+        expect((await fn.onRequestPost(post({ ...base, item: 'pi_xyz', choice: 'unsure' }))).status).toBe(400);
+        expect((await fn.onRequestPost(post({ ...base, item: ITEM, ver: 0, choice: 'unsure' }))).status).toBe(400);
+        expect((await fn.onRequestPost(post({ ...base, item: undefined, choice: 'unsure' }))).status).toBe(400);
+        expect((await fn.onRequestPost(post({ book: base.book, vol: base.vol, aid: base.aid, item: ITEM, choice: 'unsure' }))).status).toBe(200);
         expect(crKeys()[0]).toMatch(/^cr:i:/);
     });
     it('管理读 ?items=1&book= 按 cr:i:<book>: 前缀列；缺 book 400', async () => {
         // 12-13 起新票存 text_decision（不进 web_inbox）；这里只读得到 web_inbox 里还没迁走的旧按条目票
         const key = `cr:i:d59f2870u874:${ITEM}:aaaaaaaaaaaaaaaa`;
-        const value = { v: 1, book: 'd59f2870u874', vol: '001', a: '12:3:7', item: ITEM, choice: 'none', voter: 'aaaaaaaaaaaaaaaa', ts: Date.now() };
+        const value = { v: 1, book: 'd59f2870u874', vol: '001', a: '12:3:7', item: ITEM, choice: 'unsure', voter: 'aaaaaaaaaaaaaaaa', ts: Date.now() };
         inbox.rows.set(`cellreview\u0000${key}`, { kind: 'cellreview', key, value, ts: value.ts, seq: 2000 });
         seedLegacy(REV, '12:3:7');
         const body = await json(await fn.onRequestGet(get('items=1&book=d59f2870u874', ADMIN)));
@@ -376,7 +383,7 @@ describe('普通精校票存 text_decision（12-13）', () => {
         const real = g.fetch as typeof fetch;
         g.fetch = async () => new Response('{}', { status: 503 });
         try {
-            const res = await fn.onRequestPost(post({ ...base, item: ITEM, choice: 'none' }));
+            const res = await fn.onRequestPost(post({ ...base, item: ITEM, choice: 'unsure' }));
             expect(res.status).toBe(500);
         } finally { g.fetch = real; }
     });
@@ -385,20 +392,20 @@ describe('普通精校票存 text_decision（12-13）', () => {
 describe('限速', () => {
     it('同 IP 超过窗口上限回 429＋Retry-After；换 IP 不受影响；取不到 IP 不限速', async () => {
         for (let i = 0; i < 120; i += 1) {
-            const res = await fn.onRequestPost(post({ ...base, a: `1:1:${i + 1}`, choice: 'none' }));
+            const res = await fn.onRequestPost(post({ ...base, a: `1:1:${i + 1}`, choice: 'unsure' }));
             expect(res.status).toBe(200);
         }
-        const over = await fn.onRequestPost(post({ ...base, a: '2:2:2', choice: 'none' }));
+        const over = await fn.onRequestPost(post({ ...base, a: '2:2:2', choice: 'unsure' }));
         expect(over.status).toBe(429);
         expect(Number(over.headers.get('Retry-After'))).toBeGreaterThan(0);
-        const other = await fn.onRequestPost(post({ ...base, a: '2:2:3', choice: 'none' }, '9.9.9.9'));
+        const other = await fn.onRequestPost(post({ ...base, a: '2:2:3', choice: 'unsure' }, '9.9.9.9'));
         expect(other.status).toBe(200);
-        const noIp = await fn.onRequestPost(post({ ...base, a: '2:2:4', choice: 'none' }, null));
+        const noIp = await fn.onRequestPost(post({ ...base, a: '2:2:4', choice: 'unsure' }, null));
         expect(noIp.status).toBe(200);
     });
 
     it('提交只写 D1 一次，限速计数不进 D1', async () => {
-        await fn.onRequestPost(post({ ...base, choice: 'none' }));
+        await fn.onRequestPost(post({ ...base, choice: 'unsure' }));
         expect(inbox.calls.filter((c) => c.method === 'POST')).toHaveLength(1);
         expect(crKeys()).toHaveLength(1);
         expect([...store.keys()].filter((k) => k.startsWith('ratelimit:cr:'))).toHaveLength(0);
@@ -430,7 +437,7 @@ describe('补描述（kind=unk_desc，GM4 PUA 流程）', () => {
     it('damaged（阙文）可收；char／none 不收；缺 u 或 a 不收；带 item 不收', async () => {
         expect((await fn.onRequestPost(post({ ...ud, choice: 'damaged' }))).status).toBe(200);
         expect((await fn.onRequestPost(post({ ...ud, choice: 'char', char: '于' }))).status).toBe(400);
-        expect((await fn.onRequestPost(post({ ...ud, choice: 'none' }))).status).toBe(400);
+        expect((await fn.onRequestPost(post({ ...ud, choice: 'unsure' }))).status).toBe(400);
         expect((await fn.onRequestPost(post({ ...ud, u: undefined, choice: 'unrec' }))).status).toBe(400);
         expect((await fn.onRequestPost(post({ ...ud, a: undefined, choice: 'unrec' }))).status).toBe(400);
         expect((await fn.onRequestPost(post({ ...ud, item: itemFor('12:3:7'), choice: 'unrec' }))).status).toBe(400);
