@@ -716,7 +716,7 @@ export function parsePending(raw: unknown): PendingData {
 }
 
 /**
- * 框几何（cord `cells[].fr`，canvas 坐标、左上原点；cv `frame_detect` 找到的框）：
+ * 框几何（cord 页 `frames[]` 表＋`cells[].fr` 下标，旧版直接写对象；canvas 坐标、左上原点；cv `frame_detect` 找到的框）：
  * `s`＝书名框的八角轮廓（8 个点 x,y 依次排开，共 16 个数）；`c`＝圈 [圆心 x, 圆心 y, 半径]。校对页裁图时据此抹掉框线。
  */
 export interface FrameGeom { k: 's' | 'c'; p: number[] }
@@ -760,10 +760,12 @@ export function parseCord(raw: unknown): CordIndex {
             const pos = (n: number) => (Number.isFinite(n) && n > 0 ? n : 0);
             out.pages.set(page, { seq: String(seq), width: pos(width), height: pos(height) });
         }
+        const table = Array.isArray(po.frames) ? po.frames : [];    // 页内框几何表；格的 fr 写下标（旧写法是整份对象，两种都认）
         for (const c of Array.isArray(po.cells) ? po.cells : []) {
             const co = asObject(c);
             if (co && typeof co.a === 'string' && isBox(co.box)) out.boxes.set(co.a, co.box);
-            const fr = co && typeof co.a === 'string' ? parseFrame(co.fr) : null;
+            const raw = co ? (typeof co.fr === 'number' ? table[co.fr] : co.fr) : null;
+            const fr = co && typeof co.a === 'string' ? parseFrame(raw) : null;
             if (co && fr) out.frames!.set(co.a as string, fr);
         }
     }

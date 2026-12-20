@@ -75,6 +75,15 @@ test('cord 副本：adaptCharCord 与 iiifVolumeOf 结果与原文件相同，�
     assert.equal(slim.$schema, 'x');
 });
 
+test('cord 副本：保留框几何表与格上的 fr 下标（校对页擦框线用）', () => {
+    const cord = { pages: [{ page: 1, canvas: { id: 'c', seq: '0001', width: 10, height: 10 }, frames: [{ k: 's', p: [1, 2] }],
+        cells: [{ a: '1:1:1', box: [1, 2, 3, 4], fr: 0, id: 'x' }, { a: '1:1:2', box: [1, 2, 3, 4] }] }] };
+    const slim = slimCord(cord);
+    assert.deepEqual(slim.pages[0].frames, [{ k: 's', p: [1, 2] }]);
+    assert.equal(slim.pages[0].cells[0].fr, 0);
+    assert.ok(!('fr' in slim.pages[0].cells[1]));
+});
+
 test('punct 副本：adaptPunctJson 结果相同；source／char_offset／metadata／stats 去掉', () => {
     const slim = slimPunct(PUNCT);
     assert.deepEqual(adaptPunctJson(slim), adaptPunctJson(PUNCT));

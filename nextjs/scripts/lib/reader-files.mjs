@@ -47,7 +47,9 @@ export function slimCord(cord) {
         }
         out.cells = (Array.isArray(p?.cells) ? p.cells : [])
             .filter((c) => typeof c?.a === 'string' && Array.isArray(c.box))
-            .map((c) => ({ a: c.a, box: c.box }));
+            .map((c) => ({ a: c.a, box: c.box, ...(c.fr !== undefined && c.fr !== null ? { fr: c.fr } : {}) }));
+        // 框几何表（校对页擦框线用，cord 页 frames＋格 fr 下标）：阅读器用不到，但校对页优先读这份副本，不留就擦不了框
+        if (Array.isArray(p?.frames) && p.frames.length > 0) out.frames = p.frames;
         // 插图块的框（cord v0.2 marks.figure）：adaptCharCord 据此给图列带 figBox，书影栏画虚线框；别的 marks（blank／excluded／seal）不要
         const figs = (Array.isArray(p?.marks) ? p.marks : []).filter((m) => m?.kind === 'figure' && typeof m.fig === 'string' && Array.isArray(m.box));
         if (figs.length > 0) out.marks = figs.map((m) => ({ kind: 'figure', fig: m.fig, box: m.box }));
