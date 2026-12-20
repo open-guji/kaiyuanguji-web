@@ -1,13 +1,17 @@
 name: EdgeOne data origin protocol
 
-# 手动：查看／修改数据站的回源协议（mode=show／http／https）。show 只读。
+# 手动：查看／修改数据站的回源协议或回源地址（mode=show／http／https／set-origin）。show 只读。
 on:
   workflow_dispatch:
     inputs:
       mode:
-        description: show / http / https
+        description: show / http / https / set-origin
         required: true
         default: show
+      origin:
+        description: set-origin 时的新回源域名（COS 域名）
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -25,4 +29,5 @@ jobs:
           TENCENT_SECRET_KEY: ${{ secrets.TENCENT_SECRET_KEY }}
           EDGEONE_DATA_ZONE_ID: ${{ secrets.EDGEONE_DATA_ZONE_ID }}
           MODE: ${{ inputs.mode }}
+          NEW_ORIGIN: ${{ inputs.origin }}
         run: python3 ops/edgeone_origin.py "$MODE"
