@@ -117,6 +117,10 @@ const guard = createStateGuard({ ops, pathPrefix: PREFIX, name: 'current', point
 // 保险丝：整段同步超过 25 分钟说明有请求挂住了（12-09 首次真跑挂了 2 小时、一行日志都没有），直接失败。
 // 此时指针还没翻、只留了 dirty 标记（下一次全量会重建 state），线上数据不受影响。
 const WATCHDOG_MS = Number(process.env.FAST_SYNC_WATCHDOG_MS || 25 * 60 * 1000);
+/** 单个上传／删除的外层时限与最多尝试次数，见 withTimeoutRetry */
+const JOB_TIMEOUT_MS = Number(process.env.FAST_JOB_TIMEOUT_MS) || 300000;
+const JOB_ATTEMPTS = 3;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 setTimeout(() => { console.error(`❌ 同步超过 ${Math.round(WATCHDOG_MS / 60000)} 分钟还没完，强制失败（指针未翻）`); process.exit(1); }, WATCHDOG_MS).unref();
 const t0 = Date.now();
 const lap = () => `${Math.round((Date.now() - t0) / 1000)}s`;
@@ -133,7 +137,7 @@ for (const p of plans) {
 let done = 0;
 const total = jobs.length;
 const tick = setInterval(() => console.log(`  上传／删除进度 ${done}/${total}（${lap()}）`), 15000);
-await runPool(jobs.map((j) => async () => { await withTimeout(j, 120000, '上传／删除'); done++; }), 32);
+await runPool(jobs.map((j) => async () => { await withTimeoutRetry(j, JOB_TIMEOUT_MS, JOB_ATTEMPTS, '上传／删除'); done++; }), 32);
 clearInterval(tick);
 console.log(`  上传／删除完成 ${done}/${total}（${lap()}）`);
 
@@ -166,6 +170,23 @@ writeFileSync(out, JSON.stringify({ oldRoot: null, newRoot: null, added: [], cha
 
 function withTimeout(fn, ms, what) {
     return Promise.race([fn(), new Promise((_, ng) => setTimeout(() => ng(new Error(`${what}一个请求 ${ms / 1000} 秒没返回`)), ms).unref())]);
+}
+
+/**
+ * 单个上传／删除的外层时限＋重试。上传、删除都是幂等的（同样的内容覆盖写同一个键，删不存在的键也成功），所以超时可以直接重来。
+ * 12-20 09:57Z 的 fast path 就是一个请求超过 120 秒，整个 job 失败、179 个文件只传出 9 个：美国 runner 传上海 COS 时慢的请求常有，
+ * 单次 SDK 请求限时 60 秒、内层最多重试 4 次，外层 120 秒根本装不下一轮重试，所以外层放宽到能装下，超时再整件重来，不再一个卡住就作废全部。
+ */
+async function withTimeoutRetry(fn, ms, attempts, what) {
+    for (let i = 1; ; i++) {
+        try {
+            return await withTimeout(fn, ms, what);
+        } catch (e) {
+            if (i >= attempts) throw e;
+            console.warn(`  ⚠ ${what}第 ${i} 次失败（${e.message}），重试`);
+            await sleep(1000 * i);
+        }
+    }
 }
 
 async function runPool(fns, n) {
