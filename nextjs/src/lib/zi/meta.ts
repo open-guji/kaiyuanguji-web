@@ -92,3 +92,26 @@ export function parseQuery(raw: string): ZiQuery {
 export function hex(ch: string): string {
     return ch.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0');
 }
+
+/** 倉頡字母 → 字根（朋友字典 dict-maps.js 的 cangjie 表；X 是「難」），字頁的倉頡碼下面顯示字根 */
+export const CANGJIE_ROOTS: Record<string, string> = {
+    a: '日', b: '月', c: '金', d: '木', e: '水', f: '火', g: '土', h: '竹', i: '戈', j: '十', k: '大', l: '中', m: '一',
+    n: '弓', o: '人', p: '心', q: '手', r: '口', s: '尸', t: '廿', u: '山', v: '女', w: '田', x: '難', y: '卜',
+};
+
+/** 來源編號（G0-4737、WS2021-00012、T13-2A7D）的來源前綴：連字號前面那段 */
+export function srcPrefix(code: string): string {
+    return code.split('-')[0];
+}
+
+/** 加入 Unicode 的說明：「unicode 1.1 加入，1993 年」；沒有版本號返回 '' */
+export function ageText(age: string | undefined, years: Record<string, number> | undefined): string {
+    if (!age) return '';
+    const y = years?.[age];
+    return `unicode ${age} 加入${y ? `，${y} 年` : ''}`;
+}
+
+/** IDS 顯示用：去掉 `#(…)`、`(…)`、`[…]` 這類字形註記和 `{}`（朋友字典的 cleanIds，字表私用字的 IDS 帶這些）；庫裏存的原文不動 */
+export function cleanIds(s: string): string {
+    return s.replace(/#\([^)]*\)|\([^)]*\)|\[[^\]]*\]/g, '').replace(/[{}]/g, '').replace(/\?[0-9]*/g, '').replace(/\s+/g, '').trim();
+}
