@@ -101,17 +101,29 @@ describe('精校页显示（GUJI-557）', () => {
         expect(t).not.toContain('other');
     });
 
-    it('「非字」（none）已停用：任何卡都不提供，快捷键 n 不再认；抬头格（-1）只提供正常字符和认不出的字', async () => {
+    it('「非字」发 ai_confirm_none（不是已停用的 none）、不带字；抬头格（-1）给正常字符、非字、认不出的字；n 键选中非字', async () => {
+        const fetchSpy = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ success: true }) });
+        (global as { fetch?: unknown }).fetch = fetchSpy;
         loadProofing.mockResolvedValue(ok([{ a: '5:9:-1', c: '大', cand: [{ c: '大' }, { c: '太' }] }, { a: '5:9:3', c: '人', cand: [{ c: '人' }] }]));
         render(<ProofingClient book="b1n" vol="vol01" />);
         await screen.findAllByTestId('cell-card');
-        expect(screen.queryByRole('radio', { name: '非字' })).toBeNull();
-        expect(hotkeyTarget('n')).toBeNull();
-        expect(screen.getByTestId('hotkey-hint').textContent).not.toContain('非字');
+        expect(hotkeyTarget('n')).toBe('n');
+        expect(screen.getByTestId('hotkey-hint').textContent).toContain('n 非字');
         const head = within(document.getElementById('cell-5:9:-1')!);
-        expect(head.getAllByRole('radio').map(r => (r as HTMLInputElement).value)).toEqual(['char', 'unrec']);
+        expect(head.getAllByRole('radio').map(r => (r as HTMLInputElement).value)).toEqual(['char', 'ai_confirm_none', 'unrec']);
+        expect(head.getByRole('radio', { name: '非字' })).toBeTruthy();
         const normal = within(document.getElementById('cell-5:9:3')!);
-        expect(normal.getAllByRole('radio').map(r => (r as HTMLInputElement).value)).toEqual(['char', 'cut', 'jiazhu', 'figure', 'unrec', 'damaged', 'unsure']);
+        expect(normal.getAllByRole('radio').map(r => (r as HTMLInputElement).value)).toEqual(['char', 'ai_confirm_none', 'cut', 'jiazhu', 'figure', 'unrec', 'damaged', 'unsure']);
+        // 抬头格选非字、点字（带着已选的字）再确认：只发 ai_confirm_none，不带字
+        fireEvent.click(head.getByRole('radio', { name: '非字' }));
+        fireEvent.click(head.getByRole('button', { name: '太' }));
+        fireEvent.click(head.getByTestId('kind-confirm'));
+        await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+        const sent = JSON.parse(fetchSpy.mock.calls[0][1].body);
+        expect(sent).toMatchObject({ a: '5:9:-1', choice: 'ai_confirm_none' });
+        expect(sent.char).toBeUndefined();
+        expect(sent.pick_src).toBeUndefined();
+        localStorage.clear();
     });
 
     it('stale 预选其字，不自动提交；单选组缺省「正常字符」，occ 不预选「其他」', async () => {

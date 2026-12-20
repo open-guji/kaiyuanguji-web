@@ -97,11 +97,16 @@ describe('POST 校验', () => {
         expect((await fn.onRequestPost(post({ ...base, choice: 'char', char: '於', no_glyph_lib: 'yes' }))).status).toBe(400);
     });
 
-    it('none（非字）已停用：服务端拒收并提示刷新，不落票', async () => {
+    it('none 已停用：服务端拒收并提示刷新，不落票；「非字」发的 ai_confirm_none 照收，且不存字', async () => {
         const res = await fn.onRequestPost(post({ ...base, choice: 'none' }));
         expect(res.status).toBe(400);
-        expect(JSON.stringify(await res.json())).toContain('已停用');
+        expect(JSON.stringify(await res.json())).toContain('刷新');
         expect(crKeys().length).toBe(0);
+        expect((await fn.onRequestPost(post({ ...base, choice: 'ai_confirm_none', char: '于之', pick_src: 'cand' }))).status).toBe(200);
+        const rec = JSON.parse(store.get(crKeys()[0])!);
+        expect(rec.choice).toBe('ai_confirm_none');
+        expect(rec.char).toBeUndefined();
+        expect(rec.pick_src).toBeUndefined();
     });
 
     it('八档里除 char 外都不必带 char；也都能同时带一个字（用户 10-21：切分错了也先给字），带的字须恰好一个', async () => {

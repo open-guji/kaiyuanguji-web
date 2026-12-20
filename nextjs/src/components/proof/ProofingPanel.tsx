@@ -67,6 +67,9 @@ const BOOK_RE = /^[A-Za-z0-9_-]{1,64}$/;
 interface KindOpt { choice: ReviewChoice; label: string; title: string; key: string; sub?: boolean; legacy?: string[] }
 const KIND_OPTS: KindOpt[] = [
     { choice: 'char', label: '正常字符', title: '图上是一个清楚的字：点下面的字直接提交（快捷键 r）', key: 'r' },
+    // 「非字」发的是 ai_confirm_none，不是已停用的 none（2026-12-12 起下游收到 none 就丢，条目永远结算不了）：
+    // 下游落成人的 nochar_ack（level=human）——条目结案，不写 □、不删格；和下面「字框切分错误」（图上有字、切错了）是两回事（Sheldon 12-20）
+    { choice: 'ai_confirm_none', label: '非字', title: '这一格是空白、污渍、框线或印章，不是字（快捷键 n）；图上其实有字、只是切错了，请选「字框切分错误」', key: 'n', legacy: ['图上没有字'] },
     { choice: 'cut', label: '字框切分错误', title: '这一格切得不对：字只切到一半，或混进了别的字；看出是什么字可以同时选上（快捷键 c）', key: 'c', sub: true, legacy: ['切分错了'] },
     { choice: 'jiazhu', label: '小注或其他格式', title: '这里其实是双行小注（却被当成一个大字切了），或别的特殊版式（快捷键 z）', key: 'z', sub: true, legacy: ['小注被当成正文切了'] },
     // 图形（char v0.3 图片格，GUJI-742）：不是字、Unicode 也没有对应字的图形；选中后可写图形说明（可空）。不能和字同交
@@ -76,14 +79,11 @@ const KIND_OPTS: KindOpt[] = [
     { choice: 'damaged', label: '破损、阙字', title: '原刻破损或缺字，看不出是什么字，录成阙字方框 □；能猜出最像的字可以同时选上（快捷键 d）', key: 'd', sub: true },
     { choice: 'unsure', label: '其他', title: '以上都不是，或图太模糊判断不了；请在备注里说明（快捷键 o）', key: 'o', sub: true, legacy: ['看不清'] },
 ];
-// 「非字」（none）2026-12-12 起下游停用：收到就丢，条目永远结算不了，所以卡上不再提供，也不再有快捷键 n。
-// 只留在这里认旧记录（浏览器里存的已提交记法「非字」「图上没有字」）；解出来的 none 不会再被当成当前选中项。
-const RETIRED_OPTS: KindOpt[] = [{ choice: 'none', label: '非字', title: '', key: '', legacy: ['图上没有字'] }];
-const FLAG_OPTS = [...KIND_OPTS, ...RETIRED_OPTS].filter(o => o.choice !== 'char');
+const FLAG_OPTS = KIND_OPTS.filter(o => o.choice !== 'char');
 
-/** 抬头格（格号末段 -1，框外上方）：只提供选字和「认不出的字」；其余几项对它没有意义 */
+/** 抬头格（格号末段 -1，框外上方）：只提供正常字符、非字、认不出的字；切分、小注、符号等对它没有意义 */
 const isHeaderCell = (cell: { a: string }): boolean => /:-1[a-z]?(?:\.[1-9])?$/.test(rawA(cell.a));
-const HEADER_KINDS: ReadonlySet<ReviewChoice> = new Set<ReviewChoice>(['char', 'unrec']);
+const HEADER_KINDS: ReadonlySet<ReviewChoice> = new Set<ReviewChoice>(['char', 'ai_confirm_none', 'unrec']);
 /** 这一格卡上提供的单选项 */
 const kindOptsOf = (cell: { a: string }): KindOpt[] => isHeaderCell(cell) ? KIND_OPTS.filter(o => HEADER_KINDS.has(o.choice)) : KIND_OPTS;
 
@@ -389,9 +389,9 @@ function CellRow({ cell, imageUrl, crop, pageOnly, done, failedErr, onSubmit, co
         setBusy(true);
         setErr(null);
         const n = note.trim();
-        const noChar = choice === 'figure' || choice === 'unrec';              // 图形、认不出的字：不带字
-        const wornOk = !noChar && choice !== 'unsure' && choice !== 'ai_confirm_none' && choice !== 'released_unsure';   // 这些档本来就不进字形库／不定字，勾了也不交
-        const a = noChar ? [...n].slice(0, 60).join('') : '';   // 图形说明／认不出字的部件描述就写在下面的备注框里
+        const noChar = choice === 'figure' || choice === 'unrec' || choice === 'ai_confirm_none';   // 图形、认不出的字、非字：不带字
+        const wornOk = !noChar && choice !== 'unsure' && choice !== 'released_unsure';   // 这些档本来就不进字形库／不定字，勾了也不交
+        const a = choice === 'figure' || choice === 'unrec' ? [...n].slice(0, 60).join('') : '';   // 图形说明／认不出字的部件描述就写在下面的备注框里
         const e = await onSubmit(cell, choice, noChar ? undefined : char, noChar ? undefined : pick, n || undefined, advance, a || undefined, wornOk && worn ? true : undefined);
         setBusy(false);
         if (e) setErr(e);
@@ -1374,7 +1374,7 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
                             <span data-testid="ref-disclaimer">机器与 AI 的判断仅供参考，以图为准</span>
                             <details>
                                 <summary style={{ cursor: 'pointer' }}>快捷键</summary>
-                                <span data-testid="hotkey-hint" style={{ display: 'block', marginTop: 4, lineHeight: 1.7 }}>1–9 选候选 · r 正常字符 · c 切分错误 · z 小注 · g 符号篆字 · d 破损阙字 · o 其他（选中后点「确认」才交）· j／k 下一张／上一张</span>
+                                <span data-testid="hotkey-hint" style={{ display: 'block', marginTop: 4, lineHeight: 1.7 }}>1–9 选候选 · r 正常字符 · n 非字 · c 切分错误 · z 小注 · g 符号篆字 · d 破损阙字 · o 其他（选中后点「确认」才交）· j／k 下一张／上一张</span>
                             </details>
                         </div>
                         {classCounts.length > 1 && (
