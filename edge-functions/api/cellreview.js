@@ -17,8 +17,8 @@
 // 按条目记票（待审条目化，guji-manager doc/00-总览/设计-待审条目化.md，sheldon 11-10；11-27 起不再有 rev）：每格带条目 id（`pi_` + 12 位十六进制）
 // 与 ver。管理读 `?items=1&book=<书>` 按条目列。
 //
-// choice 八档：char（选字／其他字，char 必填且恰好一个字）｜none｜unsure｜cut｜jiazhu｜main｜figure｜damaged，后七档 char 可选（figure 例外，见下）。
-// 页面上是一组单选（用户 2026-10-25）：正常字符＝char；非字＝none；字框切分错误＝cut；小注或其他格式＝jiazhu；符号、篆字等＝figure；破损、阙字＝damaged；其他＝unsure。
+// choice 八档：char（选字／其他字，char 必填且恰好一个字）｜unsure｜cut｜jiazhu｜main｜figure｜damaged，后七档 char 可选（figure 例外，见下）。
+// 页面上是一组单选（用户 2026-10-25）：正常字符＝char；非字＝none（已停用，服务端拒收）；字框切分错误＝cut；小注或其他格式＝jiazhu；符号、篆字等＝figure；破损、阙字＝damaged；其他＝unsure。
 // damaged（破损、阙字）：下游录成阙字方框 □；带的字当「最像的字」（guess），不进字形库。
 // figure（char v0.3，GUJI-742）：「是图形，不是字」——这一格是个没有 Unicode 字的图形（如册 5 第 148 叶「圖作▢形」），导出时记成图片格。
 //   不带字（带了也丢掉：图形没有字）；可带 alt（图形说明，≤ ALT_MAX 字，可空，空时导出写「图形符号」）。只用于不是字的图形，认不出的字选 unsure。
@@ -26,7 +26,7 @@
 //   同 figure 不带字；可带 unk（部件描述，≤ ALT_MAX 字，可空，空时导出写「无法识别」）。
 // u（可选，guji-char v0.6）：这格的字格永久编号，单上有就带；键不变，u 只进值（见 optU）。
 // 后几档也能带一个字（用户 2026-10-21）：切分错了／小注切错了也先把字给上，格子先过、切分另修；
-// 无字、看不清带字下游挂起交人看。只有 char 与 none 会被下游自动落裁决，其余进异常清单。damaged 2026-10-25 起随单选组开放给公众。
+// 看不清带字下游挂起交人看。只有 char 会被下游自动落裁决，其余进异常清单。damaged 2026-10-25 起随单选组开放给公众。
 
 import {
   getCorsHeaders, ALLOWED_ORIGINS, checkAdminAuth, checkMemberCookie, bearerToken, getClientIp, sha256Hex, submitterVoter, writeInboxStrict, readInboxPage,
@@ -110,6 +110,8 @@ export function validateReview(body) {
   const itemF = {};
   const noItem = unkDesc;
   if (choice === 'released_unsure') return { error: 'released_unsure 随放行错判下线' };
+  // none（非字）2026-12-12 起下游停用：收到也丢弃，条目永远结算不了。网页已不再提供；旧缓存的页面提交时在这里明说，别静默收下
+  if (choice === 'none') return { error: '「非字」选项已停用，请刷新页面后重新选择' };
   if (noItem) {
     if (body.item !== undefined && body.item !== null && body.item !== '') return { error: '补描述不带 item' };
   } else if (typeof body.item !== 'string' || !RE_ITEM.test(body.item)) return { error: 'item（待审条目 id）必填，请刷新页面后再提交' };

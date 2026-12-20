@@ -67,7 +67,6 @@ const BOOK_RE = /^[A-Za-z0-9_-]{1,64}$/;
 interface KindOpt { choice: ReviewChoice; label: string; title: string; key: string; sub?: boolean; legacy?: string[] }
 const KIND_OPTS: KindOpt[] = [
     { choice: 'char', label: '正常字符', title: '图上是一个清楚的字：点下面的字直接提交（快捷键 r）', key: 'r' },
-    { choice: 'none', label: '非字', title: '这一格是空白、污渍、框线或印章，不是字（快捷键 n）', key: 'n', legacy: ['图上没有字'] },
     { choice: 'cut', label: '字框切分错误', title: '这一格切得不对：字只切到一半，或混进了别的字；看出是什么字可以同时选上（快捷键 c）', key: 'c', sub: true, legacy: ['切分错了'] },
     { choice: 'jiazhu', label: '小注或其他格式', title: '这里其实是双行小注（却被当成一个大字切了），或别的特殊版式（快捷键 z）', key: 'z', sub: true, legacy: ['小注被当成正文切了'] },
     // 图形（char v0.3 图片格，GUJI-742）：不是字、Unicode 也没有对应字的图形；选中后可写图形说明（可空）。不能和字同交
@@ -77,7 +76,16 @@ const KIND_OPTS: KindOpt[] = [
     { choice: 'damaged', label: '破损、阙字', title: '原刻破损或缺字，看不出是什么字，录成阙字方框 □；能猜出最像的字可以同时选上（快捷键 d）', key: 'd', sub: true },
     { choice: 'unsure', label: '其他', title: '以上都不是，或图太模糊判断不了；请在备注里说明（快捷键 o）', key: 'o', sub: true, legacy: ['看不清'] },
 ];
-const FLAG_OPTS = KIND_OPTS.filter(o => o.choice !== 'char');
+// 「非字」（none）2026-12-12 起下游停用：收到就丢，条目永远结算不了，所以卡上不再提供，也不再有快捷键 n。
+// 只留在这里认旧记录（浏览器里存的已提交记法「非字」「图上没有字」）；解出来的 none 不会再被当成当前选中项。
+const RETIRED_OPTS: KindOpt[] = [{ choice: 'none', label: '非字', title: '', key: '', legacy: ['图上没有字'] }];
+const FLAG_OPTS = [...KIND_OPTS, ...RETIRED_OPTS].filter(o => o.choice !== 'char');
+
+/** 抬头格（格号末段 -1，框外上方）：只提供选字和「认不出的字」；其余几项对它没有意义 */
+const isHeaderCell = (cell: { a: string }): boolean => /:-1[a-z]?(?:\.[1-9])?$/.test(rawA(cell.a));
+const HEADER_KINDS: ReadonlySet<ReviewChoice> = new Set<ReviewChoice>(['char', 'unrec']);
+/** 这一格卡上提供的单选项 */
+const kindOptsOf = (cell: { a: string }): KindOpt[] => isHeaderCell(cell) ? KIND_OPTS.filter(o => HEADER_KINDS.has(o.choice)) : KIND_OPTS;
 
 /**
  * 快捷键（调研 A D1）：1–9 选当前卡的第几个候选，r／n／c／z／g／d／o 选单选组里的一项（只选中，不提交），j／k 下一张／上一张。
@@ -375,7 +383,7 @@ function CellRow({ cell, imageUrl, crop, pageOnly, done, failedErr, onSubmit, co
     // 已提交的回应＝一个字（可无）＋单选组里的一项＋备注；每次提交把它们合起来重交一票（同格同人覆盖旧票）
     const { char: doneChar, flag: doneFlag } = parseDone(done);
     // 单选组当前项（缺省正常字符）与非正常字符时先记下、等「确认」才交的字
-    const [kind, setKind] = useState<ReviewChoice>(doneFlag ?? 'char');
+    const [kind, setKind] = useState<ReviewChoice>(doneFlag && kindOptsOf(cell).some(o => o.choice === doneFlag) ? doneFlag : 'char');
     const [draftChar, setDraftChar] = useState<string | undefined>(doneFlag ? doneChar : undefined);
     const go = async (choice: ReviewChoice, char?: string, pick?: Pick, advance = false) => {
         setBusy(true);
@@ -412,7 +420,7 @@ function CellRow({ cell, imageUrl, crop, pageOnly, done, failedErr, onSubmit, co
     const noteWide = noteOpen || note.length > 0;
     // 已提交且没选中：收成一行（用户 11-27 定稿样稿 F），点「改」或这一行就展开
     if (done && !selected) {
-        const flagLabel = doneFlag ? KIND_OPTS.find(o => o.choice === doneFlag)?.label : undefined;
+        const flagLabel = doneFlag ? FLAG_OPTS.find(o => o.choice === doneFlag)?.label : undefined;
         const what = flagLabel ? `${flagLabel}${doneChar ? `「${zis(doneChar)}」` : ''}` : `「${zis(doneChar ?? done)}」`;
         return (
             <li id={`cell-${cell.a}`} data-testid="cell-card" data-collapsed="1"
@@ -487,7 +495,7 @@ function CellRow({ cell, imageUrl, crop, pageOnly, done, failedErr, onSubmit, co
                                 style={{ ...btnStyle('primary', false, busy || [...custom].length !== 1), height: 40, borderRadius: 8 }}>{kind === 'char' ? '提交这个字' : '选这个字'}</button>
                         </span>
                     </div>
-                    {kind !== 'char' && shownChar && <div data-testid="kind-draft" style={{ fontSize: 13, color: '#44403c' }}>已选：{KIND_OPTS.find(o => o.choice === kind)?.label} ＋ 字「{zis(shownChar)}」，点「确认提交」才交</div>}
+                    {kind !== 'char' && shownChar && <div data-testid="kind-draft" style={{ fontSize: 13, color: '#44403c' }}>已选：{FLAG_OPTS.find(o => o.choice === kind)?.label} ＋ 字「{zis(shownChar)}」，点「确认提交」才交</div>}
                     {preCand && !done && (
                         <div data-testid="preselect" style={{ fontSize: 13 }}>
                             以前有人判为「{zis(preCand)}」，后来切字有变动，请看图再确认
@@ -503,9 +511,9 @@ function CellRow({ cell, imageUrl, crop, pageOnly, done, failedErr, onSubmit, co
             {/* 底部一排：正常字／不是正常字的几种（单选，样子是小圆角按钮）＋备注；备注一输入就另起一行（用户 11-27） */}
             <fieldset data-testid="kind-group" style={{ margin: 0, padding: '8px 0 0', border: 0, borderTop: '1px dashed #e3d8c4', display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                 <legend style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>这一格是</legend>
-                {KIND_OPTS.map(o => (
+                {kindOptsOf(cell).map((o, i) => (
                     <React.Fragment key={o.choice}>
-                        {o.choice === 'none' && <span aria-hidden style={{ fontSize: 12, color: '#8a7a66', margin: '0 2px 0 6px' }}>不是正常字</span>}
+                        {i === 1 && <span aria-hidden style={{ fontSize: 12, color: '#8a7a66', margin: '0 2px 0 6px' }}>不是正常字</span>}
                         <label title={o.title} style={pillStyle(kind === o.choice, busy)}>
                             <input type="radio" name={`kind-${cell.a}`} value={o.choice} checked={kind === o.choice} disabled={busy} data-hotkey={o.key}
                                 onChange={() => setKind(o.choice)} style={{ position: 'absolute', opacity: 0, width: 1, height: 1, margin: 0 }} />
@@ -1366,7 +1374,7 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
                             <span data-testid="ref-disclaimer">机器与 AI 的判断仅供参考，以图为准</span>
                             <details>
                                 <summary style={{ cursor: 'pointer' }}>快捷键</summary>
-                                <span data-testid="hotkey-hint" style={{ display: 'block', marginTop: 4, lineHeight: 1.7 }}>1–9 选候选 · r 正常字符 · n 非字 · c 切分错误 · z 小注 · g 符号篆字 · d 破损阙字 · o 其他（选中后点「确认」才交）· j／k 下一张／上一张</span>
+                                <span data-testid="hotkey-hint" style={{ display: 'block', marginTop: 4, lineHeight: 1.7 }}>1–9 选候选 · r 正常字符 · c 切分错误 · z 小注 · g 符号篆字 · d 破损阙字 · o 其他（选中后点「确认」才交）· j／k 下一张／上一张</span>
                             </details>
                         </div>
                         {classCounts.length > 1 && (

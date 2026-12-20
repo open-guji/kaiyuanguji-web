@@ -16,7 +16,7 @@ jest.mock('@/lib/text-file', () => ({ getJson: async () => null }));
 jest.mock('@/lib/facsimile', () => ({ loadFacsimile: (...a: unknown[]) => loadFacsimile(...a) }));
 jest.mock('@/lib/proofing', () => ({ ...jest.requireActual('@/lib/proofing'), loadProofing: (...a: unknown[]) => loadProofing(...a), loadProofIndex: () => loadProofIndex(), loadProofIndexLive: () => loadProofIndex() }));
 
-import { ProofingPanel } from '../ProofingPanel';
+import { ProofingPanel, hotkeyTarget } from '../ProofingPanel';
 
 /** 讨论区里的用法：册号规整、目录链接都走 hrefOf */
 const hrefOf = (book: string) => (v: string) => `/discuss?book=${book}&vol=${v}`;
@@ -101,7 +101,20 @@ describe('精校页显示（GUJI-557）', () => {
         expect(t).not.toContain('other');
     });
 
-    it('stale 预选其字，不自动提交；单选组缺省「正常字符」，occ 不预选「非字」', async () => {
+    it('「非字」（none）已停用：任何卡都不提供，快捷键 n 不再认；抬头格（-1）只提供正常字符和认不出的字', async () => {
+        loadProofing.mockResolvedValue(ok([{ a: '5:9:-1', c: '大', cand: [{ c: '大' }, { c: '太' }] }, { a: '5:9:3', c: '人', cand: [{ c: '人' }] }]));
+        render(<ProofingClient book="b1n" vol="vol01" />);
+        await screen.findAllByTestId('cell-card');
+        expect(screen.queryByRole('radio', { name: '非字' })).toBeNull();
+        expect(hotkeyTarget('n')).toBeNull();
+        expect(screen.getByTestId('hotkey-hint').textContent).not.toContain('非字');
+        const head = within(document.getElementById('cell-5:9:-1')!);
+        expect(head.getAllByRole('radio').map(r => (r as HTMLInputElement).value)).toEqual(['char', 'unrec']);
+        const normal = within(document.getElementById('cell-5:9:3')!);
+        expect(normal.getAllByRole('radio').map(r => (r as HTMLInputElement).value)).toEqual(['char', 'cut', 'jiazhu', 'figure', 'unrec', 'damaged', 'unsure']);
+    });
+
+    it('stale 预选其字，不自动提交；单选组缺省「正常字符」，occ 不预选「其他」', async () => {
         const fetchSpy = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ success: true }) });
         (global as { fetch?: unknown }).fetch = fetchSpy;
         loadProofing.mockResolvedValue(ok([{ a: '1:1:1', c: '己', stale: { c: '已' } }, { a: '1:1:2', c: '日', occ: { refBlank: true } }]));
@@ -109,7 +122,7 @@ describe('精校页显示（GUJI-557）', () => {
         await screen.findByText(/以前有人判为「已」/);
         expect(screen.queryByText(/先替你选了「图上没有字」/)).toBeNull();
         for (const r of screen.getAllByRole('radio', { name: '正常字符' })) expect(r).toBeChecked();
-        for (const r of screen.getAllByRole('radio', { name: '非字' })) expect(r).not.toBeChecked();
+        for (const r of screen.getAllByRole('radio', { name: '其他' })) expect(r).not.toBeChecked();
         expect(fetchSpy).not.toHaveBeenCalled();
     });
 
@@ -158,7 +171,7 @@ describe('精校页显示（GUJI-557）', () => {
         expect(screen.queryByTestId('alt-grid')).toBeNull();
         expect(screen.getByLabelText('另写一字')).toBeTruthy();
         expect(screen.getByLabelText('备注')).toBeTruthy();
-        expect(screen.getAllByRole('radio', { name: '非字' }).length).toBe(1);
+        expect(screen.getAllByRole('radio', { name: '其他' }).length).toBe(1);
     });
 
     it('紧凑卡（用户 11-27 样稿）：cands 照表出候选带来源小词；底部有「其他」；备注一输入就另起一行', async () => {
@@ -177,7 +190,7 @@ describe('精校页显示（GUJI-557）', () => {
         fireEvent.change(note, { target: { value: '很长的备注' } });
         expect((card.getByLabelText('备注') as HTMLTextAreaElement).style.flex).toContain('100%');
         // 选了非正常字的项后仍能选字，点「确认提交」才交
-        fireEvent.click(card.getByRole('radio', { name: '非字' }));
+        fireEvent.click(card.getByRole('radio', { name: '其他' }));
         fireEvent.click(card.getByRole('button', { name: '太' }));
         expect(card.getByTestId('kind-draft').textContent).toContain('太');
         expect(card.getByTestId('kind-confirm').textContent).toBe('确认提交');
@@ -196,7 +209,7 @@ describe('精校页显示（GUJI-557）', () => {
         await waitFor(() => expect(document.getElementById('cell-2:1:1')!.getAttribute('data-collapsed')).toBe('1'));
         const row = within(document.getElementById('cell-2:1:1')!);
         expect(row.getByTestId('done-badge').textContent).toBe('已提交「曰」');
-        expect(row.queryByRole('radio', { name: '非字' })).toBeNull();
+        expect(row.queryByRole('radio', { name: '其他' })).toBeNull();
         fireEvent.click(row.getByRole('button', { name: '改' }));
         await waitFor(() => expect(document.getElementById('cell-2:1:1')!.getAttribute('data-collapsed')).toBeNull());
         localStorage.clear();
@@ -279,14 +292,14 @@ describe('精校页显示（GUJI-557）', () => {
         fireEvent.click(c0.getByRole('button', { name: '○' }));
         await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(4));
         expect(body(3)).toMatchObject({ a: '1:1:1', choice: 'char', char: '○', note: '是圈不是口' });
-        // 正常字符下点字直接交；选「非字」再点字不交，确认时连字一起交
+        // 正常字符下点字直接交；选「其他」再点字不交，确认时连字一起交
         const c1 = within(screen.getAllByTestId('cell-card')[1]);
-        fireEvent.click(c1.getByRole('radio', { name: '非字' }));
+        fireEvent.click(c1.getByRole('radio', { name: '其他' }));
         fireEvent.click(c1.getByRole('button', { name: '曰' }));
         expect(fetchSpy).toHaveBeenCalledTimes(4);
         fireEvent.click(c1.getByTestId('kind-confirm'));
         await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(5));
-        expect(body(4)).toMatchObject({ a: '1:1:2', choice: 'none', char: '曰', pick_src: 'cand', pick_rank: 1 });
+        expect(body(4)).toMatchObject({ a: '1:1:2', choice: 'unsure', char: '曰', pick_src: 'cand', pick_rank: 1 });
         localStorage.clear();                                   // 别让后面的用例以为这两格回应过
     });
 
@@ -331,7 +344,7 @@ describe('精校页显示（GUJI-557）', () => {
         localStorage.clear();
     });
 
-    it('提交带上选字来源：候选按钮第几个、机器读字、自己写；「非字」带上已选的字和来源', async () => {
+    it('提交带上选字来源：候选按钮第几个、机器读字、自己写；「其他」带上已选的字和来源', async () => {
         const fetchSpy = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ success: true }) });
         (global as { fetch?: unknown }).fetch = fetchSpy;
         loadProofing.mockResolvedValue(ok([{ a: '1:1:1', c: '未', cand: [{ c: '己' }, { c: '已' }] }]));
@@ -351,10 +364,10 @@ describe('精校页显示（GUJI-557）', () => {
         fireEvent.click(screen.getByRole('button', { name: '提交这个字' }));
         await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(3));
         expect(body(2)).toMatchObject({ char: '末', pick_src: 'custom' });
-        fireEvent.click(screen.getByRole('radio', { name: '非字' }));
+        fireEvent.click(screen.getByRole('radio', { name: '其他' }));
         fireEvent.click(screen.getByTestId('kind-confirm'));              // 「另写一字」框里还是「末」
         await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(4));
-        expect(body(3)).toMatchObject({ choice: 'none', char: '末', pick_src: 'custom' });
+        expect(body(3)).toMatchObject({ choice: 'unsure', char: '末', pick_src: 'custom' });
     });
 
     it('叠格（圈十五）：.1/.2 并成一张卡，一个框写「十五」自动拆成两票，各带自己的条目、格号和单字', async () => {
@@ -449,15 +462,15 @@ describe('精校页显示（GUJI-557）', () => {
         expect(sel()).toBe('cell-1:1:3');
         fireEvent.keyDown(document, { key: 'k' });
         expect(sel()).toBe('cell-1:1:2');
-        fireEvent.keyDown(document, { key: 'n' });                    // 非字：只选中单选，不交
+        fireEvent.keyDown(document, { key: 'o' });                    // 其他：只选中单选，不交
         expect(fetchSpy).toHaveBeenCalledTimes(1);
-        expect(within(document.getElementById('cell-1:1:2')!).getByRole('radio', { name: '非字' })).toBeChecked();
+        expect(within(document.getElementById('cell-1:1:2')!).getByRole('radio', { name: '其他' })).toBeChecked();
         fireEvent.click(within(document.getElementById('cell-1:1:2')!).getByTestId('kind-confirm'));
         await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2));
-        expect(body(1)).toMatchObject({ a: '1:1:2', choice: 'none' });
+        expect(body(1)).toMatchObject({ a: '1:1:2', choice: 'unsure' });
         // 输入框里打字不触发快捷键；切分错了带上框里的一个字
         const input = within(document.getElementById('cell-1:1:3')!).getByLabelText('另写一字');
-        fireEvent.keyDown(input, { key: 'n' });
+        fireEvent.keyDown(input, { key: 'o' });
         expect(fetchSpy).toHaveBeenCalledTimes(2);
         fireEvent.change(input, { target: { value: '入' } });
         const c3 = within(document.getElementById('cell-1:1:3')!);
