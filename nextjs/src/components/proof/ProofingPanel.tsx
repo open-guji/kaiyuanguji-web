@@ -390,7 +390,7 @@ function CellRow({ cell, imageUrl, crop, pageOnly, done, failedErr, onSubmit, co
         setErr(null);
         const n = note.trim();
         const noChar = choice === 'figure' || choice === 'unrec' || choice === 'ai_confirm_none';   // 图形、认不出的字、非字：不带字
-        const wornOk = !noChar && choice !== 'unsure' && choice !== 'ai_confirm_none' && choice !== 'released_unsure';   // 这些档本来就不进字形库／不定字，勾了也不交
+        const wornOk = !noChar && choice !== 'unsure' && choice !== 'released_unsure';   // 这些档本来就不进字形库／不定字，勾了也不交
         const a = choice === 'figure' || choice === 'unrec' ? [...n].slice(0, 60).join('') : '';   // 图形说明／认不出字的部件描述就写在下面的备注框里
         const e = await onSubmit(cell, choice, noChar ? undefined : char, noChar ? undefined : pick, n || undefined, advance, a || undefined, wornOk && worn ? true : undefined);
         setBusy(false);
