@@ -17,8 +17,8 @@
 // 按条目记票（待审条目化，guji-manager doc/00-总览/设计-待审条目化.md，sheldon 11-10；11-27 起不再有 rev）：每格带条目 id（`pi_` + 12 位十六进制）
 // 与 ver。管理读 `?items=1&book=<书>` 按条目列。
 //
-// choice 八档：char（选字／其他字，char 必填且恰好一个字）｜unsure｜cut｜jiazhu｜main｜figure｜damaged，后七档 char 可选（figure 例外，见下）。
-// 页面上是一组单选（用户 2026-10-25）：正常字符＝char；非字＝none（已停用，服务端拒收）；字框切分错误＝cut；小注或其他格式＝jiazhu；符号、篆字等＝figure；破损、阙字＝damaged；其他＝unsure。
+// choice 八档：char（选字／其他字，char 必填且恰好一个字）｜ai_confirm_none｜unsure｜cut｜jiazhu｜main｜figure｜damaged，后几档 char 可选（figure 例外，见下）。
+// 页面上是一组单选（用户 2026-10-25）：正常字符＝char；非字＝ai_confirm_none（旧的 none 已停用，服务端拒收）；字框切分错误＝cut；小注或其他格式＝jiazhu；符号、篆字等＝figure；破损、阙字＝damaged；其他＝unsure。
 // damaged（破损、阙字）：下游录成阙字方框 □；带的字当「最像的字」（guess），不进字形库。
 // figure（char v0.3，GUJI-742）：「是图形，不是字」——这一格是个没有 Unicode 字的图形（如册 5 第 148 叶「圖作▢形」），导出时记成图片格。
 //   不带字（带了也丢掉：图形没有字）；可带 alt（图形说明，≤ ALT_MAX 字，可空，空时导出写「图形符号」）。只用于不是字的图形，认不出的字选 unsure。
@@ -37,7 +37,7 @@ import { ratePass } from './ops-store.js';
 export { optU, optUPair, U_MAX };
 
 export const CHOICES = ['char', 'none', 'unsure', 'cut', 'jiazhu', 'main', 'figure', 'unrec', 'damaged', 'ai_confirm_none', 'released_unsure'];
-// ai_confirm_none（AI 判无字、人点确认；collect 落 v=nochar_ack）与 released_unsure（放行错判给不出字；落 v=release_withdraw）：GM2 12-04，定稿前不上线写库
+// ai_confirm_none（网页「非字」：判这格没有字；collect 落 v=nochar_ack，level 随投票人角色，不写 □、不删格）与 released_unsure（放行错判给不出字；落 v=release_withdraw）：GM2 12-04，定稿前不上线写库
 // unk_desc（补描述，GM4 PUA 流程 12-05）：book-text 里已落成 □＋unk 的格（没有待审条目）补部件描述或改判；不带 item，要 a＋u；只收 unrec／figure／damaged（阙文）
 const UNK_DESC_CHOICES = ['unrec', 'figure', 'damaged'];
 // 选的字从哪儿点来（只用来量相似字有没有用，下游不据此落裁决）：候选、相似字、机器读字、自己写、确认预勾、特殊符号
@@ -110,8 +110,9 @@ export function validateReview(body) {
   const itemF = {};
   const noItem = unkDesc;
   if (choice === 'released_unsure') return { error: 'released_unsure 随放行错判下线' };
-  // none（非字）2026-12-12 起下游停用：收到也丢弃，条目永远结算不了。网页已不再提供；旧缓存的页面提交时在这里明说，别静默收下
-  if (choice === 'none') return { error: '「非字」选项已停用，请刷新页面后重新选择' };
+  // none 2026-12-12 起下游停用：收到也丢弃，条目永远结算不了。网页的「非字」现在发 ai_confirm_none（下游落人的 nochar_ack 结案）；
+  // 旧缓存的页面还发 none 的，在这里明说让读者刷新，别静默收下
+  if (choice === 'none') return { error: '页面已更新，请刷新后重新选择「非字」' };
   if (noItem) {
     if (body.item !== undefined && body.item !== null && body.item !== '') return { error: '补描述不带 item' };
   } else if (typeof body.item !== 'string' || !RE_ITEM.test(body.item)) return { error: 'item（待审条目 id）必填，请刷新页面后再提交' };
@@ -125,8 +126,8 @@ export function validateReview(body) {
   if (choice === 'char') {
     if (!isSingleChar(body.char)) return { error: 'choice=char 时 char 必填且恰好一个字' };
     char = body.char;
-  } else if (choice === 'figure' || choice === 'unrec') {
-    // 图形没有字：带了 char 也不收（不校验、不存），免得下游把图当字落裁决
+  } else if (choice === 'figure' || choice === 'unrec' || choice === 'ai_confirm_none') {
+    // 图形、非字没有字：带了 char 也不收（不校验、不存），免得下游把它们当字落裁决
   } else if (body.char !== undefined && body.char !== null && body.char !== '') {
     if (!isSingleChar(body.char)) return { error: 'char 须恰好一个字' };
     char = body.char;
