@@ -715,8 +715,26 @@ export function parsePending(raw: unknown): PendingData {
     return { cells, released };
 }
 
+/**
+ * 框几何（cord `cells[].fr`，canvas 坐标、左上原点；cv `frame_detect` 找到的框）：
+ * `s`＝书名框的八角轮廓（8 个点 x,y 依次排开，共 16 个数）；`c`＝圈 [圆心 x, 圆心 y, 半径]。校对页裁图时据此抹掉框线。
+ */
+export interface FrameGeom { k: 's' | 'c'; p: number[] }
+
+export function parseFrame(raw: unknown): FrameGeom | null {
+    const o = asObject(raw);
+    if (!o || !Array.isArray(o.p)) return null;
+    const p = o.p as unknown[];
+    const nums = p.every(v => typeof v === 'number' && Number.isFinite(v));
+    if (o.k === 's' && p.length === 16 && nums) return { k: 's', p: p as number[] };
+    if (o.k === 'c' && p.length === 3 && nums && (p[2] as number) > 0) return { k: 'c', p: p as number[] };
+    return null;
+}
+
 export interface CordIndex {
     boxes: Map<string, Box>;
+    /** 格位 → 框几何（只有 cv 认出在框里的格才有） */
+    frames?: Map<string, FrameGeom>;
     /** 页序 → IIIF 页序与 canvas 宽高（坐标系的宽高，用来换算原图缩放、在整页上画框） */
     pages: Map<number, { seq: string; width: number; height: number }>;
     /** IIIF 册目录（canvas id `…/iiif/<书>/canvas/<册>/<页序>` 里的册，如 '01'）；URL 上的 vol01 不是它，取不到就是 null */
@@ -725,7 +743,7 @@ export interface CordIndex {
 
 /** cord.json（guji-cord）→ 格位到框、页到 IIIF 页序。坏数据不抛 */
 export function parseCord(raw: unknown): CordIndex {
-    const out: CordIndex = { boxes: new Map(), pages: new Map(), iiifVol: null };
+    const out: CordIndex = { boxes: new Map(), frames: new Map(), pages: new Map(), iiifVol: null };
     const pages = asObject(raw)?.pages;
     for (const p of Array.isArray(pages) ? pages : []) {
         const po = asObject(p);
@@ -745,6 +763,8 @@ export function parseCord(raw: unknown): CordIndex {
         for (const c of Array.isArray(po.cells) ? po.cells : []) {
             const co = asObject(c);
             if (co && typeof co.a === 'string' && isBox(co.box)) out.boxes.set(co.a, co.box);
+            const fr = co && typeof co.a === 'string' ? parseFrame(co.fr) : null;
+            if (co && fr) out.frames!.set(co.a as string, fr);
         }
     }
     return out;
@@ -784,6 +804,8 @@ export interface CellCrop {
     canvasHeight?: number;
     /** true＝box 不是实测的，是按同列相邻字推算的（排除格 crop_defect 没有自己的坐标）；页面上只当位置参考 */
     estimated?: boolean;
+    /** 这一格在 cv 认出的框（书名框、圈）里：裁图时把框线抹掉（用户 12-20 定：显示字图要把八角框切掉） */
+    frame?: FrameGeom;
 }
 
 /** 这一页在 cord 里的 IIIF 页序与 canvas 尺寸；没有框也能整页看图 */
@@ -835,7 +857,10 @@ export function resolveCrop(cell: PendingCell, cord: CordIndex | null): CellCrop
     const page = cord.pages.get(Number(ra.split(':')[0]));
     if (!page) return null;
     const box = cell.box ?? cord.boxes.get(ra);
-    if (box) return { box, seq: page.seq, canvasWidth: page.width, canvasHeight: page.height };
+    if (box) {
+        const frame = cord.frames?.get(ra);
+        return { box, seq: page.seq, canvasWidth: page.width, canvasHeight: page.height, ...(frame ? { frame } : {}) };
+    }
     // 格号不带 a/b 后缀、cord 只有 a／b 两个半格框（并排小字、备选列）：取两框外接，不要退回整列估位
     const pa = cord.boxes.get(`${ra}a`), pb = cord.boxes.get(`${ra}b`);
     if (pa || pb) {
