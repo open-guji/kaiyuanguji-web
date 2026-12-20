@@ -26,6 +26,13 @@ describe('parseFrame', () => {
         expect(resolveCrop({ a: '3:1:2a' }, cord)?.frame).toEqual({ k: 's', p: OCT });
         expect(resolveCrop({ a: '3:1:3a' }, cord)?.frame).toBeUndefined();
     });
+    it('页内 frames 表＋格 fr 下标（现行写法），同一框的格共用', () => {
+        const cord = parseCord({ pages: [{ page: 3, canvas: { id: 'x', seq: '0003', width: 1000, height: 1500 }, frames: [{ k: 's', p: OCT }], cells: [{ a: '3:1:2a', box: [1, 2, 3, 4], fr: 0 }, { a: '3:1:3a', box: [1, 2, 3, 4], fr: 0 }, { a: '3:1:4a', box: [1, 2, 3, 4] }, { a: '3:1:5a', box: [1, 2, 3, 4], fr: 9 }] }] });
+        expect(resolveCrop({ a: '3:1:2a' }, cord)?.frame).toEqual({ k: 's', p: OCT });
+        expect(resolveCrop({ a: '3:1:3a' }, cord)?.frame).toEqual({ k: 's', p: OCT });
+        expect(resolveCrop({ a: '3:1:4a' }, cord)?.frame).toBeUndefined();
+        expect(resolveCrop({ a: '3:1:5a' }, cord)?.frame).toBeUndefined();        // 下标越界不崩
+    });
 });
 
 describe('eraseThinLines', () => {
