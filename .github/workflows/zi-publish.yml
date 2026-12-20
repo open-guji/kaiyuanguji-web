@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       bundle_sha256:
-        description: '分片包的 sha256（hanzi 导出 tar.gz，在 blob.open-guji.com）'
+        description: '分片包的 sha256（hanzi 导出 tar.gz，在 blob.open-guji.com）；字形包分成几个，可空格分隔填多个，解到同一目录一起传'
         required: true
         type: string
       target:
@@ -47,7 +47,7 @@ env:
 jobs:
   publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
         with:
@@ -60,14 +60,20 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Fetch and verify bundle
         env:
-          SHA: ${{ inputs.bundle_sha256 }}
+          SHAS: ${{ inputs.bundle_sha256 }}
         run: |
           set -euo pipefail
-          [[ "$SHA" =~ ^[0-9a-f]{64}$ ]] || { echo "❌ sha256 格式不对"; exit 1; }
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/zi.tar.gz" "https://blob.open-guji.com/sha256/${SHA:0:2}/${SHA}.txt"
-          echo "$SHA  $RUNNER_TEMP/zi.tar.gz" | sha256sum -c -
           mkdir -p "$RUNNER_TEMP/zi"
-          tar -xzf "$RUNNER_TEMP/zi.tar.gz" -C "$RUNNER_TEMP/zi" --no-same-owner --no-same-permissions
+          n=0
+          for SHA in $SHAS; do
+            [[ "$SHA" =~ ^[0-9a-f]{64}$ ]] || { echo "❌ sha256 格式不对：$SHA"; exit 1; }
+            curl -fsSL --retry 3 -o "$RUNNER_TEMP/zi.tar.gz" "https://blob.open-guji.com/sha256/${SHA:0:2}/${SHA}.txt"
+            echo "$SHA  $RUNNER_TEMP/zi.tar.gz" | sha256sum -c -
+            tar -xzf "$RUNNER_TEMP/zi.tar.gz" -C "$RUNNER_TEMP/zi" --no-same-owner --no-same-permissions
+            rm -f "$RUNNER_TEMP/zi.tar.gz"
+            n=$((n+1))
+          done
+          [ "$n" -gt 0 ] || { echo "❌ 没有 sha256"; exit 1; }
           find "$RUNNER_TEMP/zi" -type f | wc -l
       - name: Upload to COS zi/
         id: up
@@ -81,6 +87,7 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
           SRC: ${{ runner.temp }}/zi
           PURGE_URLS_OUT: ${{ runner.temp }}/zi-purge.txt
+          UPLOAD_PARALLEL: '16'
         run: node scripts/zi-publish.mjs
       - name: Purge pointer.json on the CDN
         if: ${{ !cancelled() && steps.up.outcome == 'success' && !inputs.dry_run }}
@@ -90,6 +97,7 @@ jobs:
           EDGEONE_DATA_ZONE_ID: ${{ secrets.EDGEONE_DATA_ZONE_ID }}
           LIST: ${{ runner.temp }}/zi-purge.txt
         run: |
+          [ -s "$LIST" ] || { echo "字形包：没有写指针，不用清缓存"; exit 0; }
           python3 -m pip install --user tencentcloud-sdk-python-teo -q
           python3 ops/purge-urls.py $(cat "$LIST")
       - name: Read back
@@ -98,6 +106,7 @@ jobs:
           PREFIX: ${{ inputs.target == 'staging' && 'staging/' || '' }}
         run: |
           set -euo pipefail
+          [ -f "$RUNNER_TEMP/zi/pointer.json" ] || { echo "字形包：没有写指针，不读回"; exit 0; }
           base="$HOST_DATA/${PREFIX}zi"
           want=$(python3 -c "import json;print(json.load(open('$RUNNER_TEMP/zi/pointer.json'))['index'])")
           got=$(curl -fsS -H 'Cache-Control: no-cache' "$base/pointer.json" | python3 -c "import json,sys;print(json.load(sys.stdin)['index'])")

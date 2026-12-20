@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from '@jest/globals';
 import { GROUPS, partners, roleText, hasConfirmedVariant, hasRelations, sourceLabel } from '../relations';
-import { parseQuery, parseRs, blockOf } from '../meta';
+import { parseQuery, parseRs, blockOf, cleanIds, ageText, srcPrefix } from '../meta';
 import { getShard, getZiIndex, lookupCode, resetZiCache, shardKey, type ZiIndex, type ZiRecord } from '../data';
 
 // 取自 2026.12.3 版的「歷」（節選）
@@ -101,5 +101,22 @@ describe('讀分片', () => {
     it('格式不認就報錯', async () => {
         files['B/pointer.json'] = { format: 2, index: 'index.cc.json', version: 'x', release: '' };
         await expect(getZiIndex('B', fetcher)).rejects.toThrow('格式');
+    });
+});
+
+describe('字頁顯示小工具', () => {
+    it('IDS 去字形註記', () => {
+        expect(cleanIds('⿱一#(丨-一 L)')).toBe('⿱一');
+        expect(cleanIds('⿱{亠}一一')).toBe('⿱亠一一');
+        expect(cleanIds('⿰日月')).toBe('⿰日月');
+    });
+    it('加入 Unicode 的說明', () => {
+        expect(ageText('1.1', { '1.1': 1993 })).toBe('unicode 1.1 加入，1993 年');
+        expect(ageText('99.0', {})).toBe('unicode 99.0 加入');
+        expect(ageText(undefined, {})).toBe('');
+    });
+    it('來源前綴', () => {
+        expect(srcPrefix('T13-2A7D')).toBe('T13');
+        expect(srcPrefix('WS2021-00012')).toBe('WS2021');
     });
 });

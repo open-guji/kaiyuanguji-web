@@ -8,6 +8,9 @@
  *   <ZI_BASE>/x/pua.<sha>.json        外來私用碼 → [[來源, IDS, 正字]]
  *   <ZI_BASE>/f/open-hanzi-basic.<sha>.woff2  basic 字體：zid → U+100000 + zid − 1 的字形
  *   <ZI_BASE>/z/all.<sha>.json        未收字登記冊整冊（zid，見 lib/zi/zid.ts）
+ *   <ZI_BASE>/d/leaf.<sha>.json       拆分樹檢索的葉子表（見 lib/zi/leaf.ts）
+ *   <ZI_BASE>/s/<書>.<sha>.json       某一來源（G0、T13、WS2021…）收的字，一個 JSON 字符串
+ *   <ZI_BASE>/g/…                     來源字形包（見 lib/zi/glyph.ts），與庫版本分開發佈
  *
  * 除 pointer.json 外文件名都帶內容指紋，可以永久緩存；這裏在內存裏再緩存一份，同一會話不重複取。
  * 分片格式代號 FORMAT 與 hanzi `guji_hanzi/site.py` 的 FORMAT 對應，改了字段兩邊一起加一。
@@ -47,6 +50,14 @@ export interface ZiIndex {
     font?: string;
     /** basic 字體碼位基址：zid → base + zid − 1（舊數據沒有，按 LEGACY_BASIC_BASE） */
     basic?: { base: number };
+    /** 來源字形包的清單 g/index.<sha>.json（見 lib/zi/glyph.ts）；舊數據沒有 */
+    glyph?: string;
+    /** 來源前綴 → [名稱, 地區（ch_ma／ch_tw）, 類別（proposal）]；舊數據沒有 */
+    srcnames?: Record<string, [string, string, string]>;
+    /** 來源（書）→ 字數，如 G0、T13、WS2021；對應文件 s:<名> */
+    books?: Record<string, number>;
+    /** Unicode 版本 → 加入年份，如 {'1.1': 1993} */
+    agey?: Record<string, number>;
 }
 
 /** 外來私用碼的一條別名：[來源, IDS 鍵, 正字]；庫裏沒有字形信息的 IDS、正字爲空 */
@@ -78,6 +89,14 @@ export interface ZiRecord {
     n?: [string, string, string, number][];
     /** 以本字爲最近字、現在能用的未收字 zid */
     zn?: number[];
+    /** 加入 Unicode 的版本，如 '1.1'（DerivedAge） */
+    ag?: string;
+    /** 提案編號（T 系：T13-2A7D） */
+    pr?: string[];
+    /** 國標區位碼（G0–G8：G1-3290） */
+    gb?: string[];
+    /** IRG 工作集流水號（WS2015-00147） */
+    ws?: string[];
 }
 
 export type ZiShard = Record<string, ZiRecord>;
@@ -167,6 +186,20 @@ export async function getZidList(index: ZiIndex, base = ZI_BASE, fetcher: Fetche
     const file = index.files['z:all'];
     if (!file) return [];
     return getImmutable<ZidRow[]>(`${base}/${file}`, fetcher);
+}
+
+/** 某個來源（書）收的字，按碼位序；沒有這份數據時返回 [] */
+export async function getBookChars(index: ZiIndex, book: string, base = ZI_BASE, fetcher: Fetcher = fetch): Promise<string[]> {
+    const file = index.files[`s:${book}`];
+    if (!file) return [];
+    return [...(await getImmutable<string>(`${base}/${file}`, fetcher))];
+}
+
+/** 拆分樹葉子表（`字\t原子…[\t…]` 的行）；這一版沒有時給 [] */
+export async function getLeafRows(index: ZiIndex, base = ZI_BASE, fetcher: Fetcher = fetch): Promise<string[]> {
+    const file = index.files['d:leaf'];
+    if (!file) return [];
+    return getImmutable<string[]>(`${base}/${file}`, fetcher);
 }
 
 /** 測試用：清掉內存緩存 */

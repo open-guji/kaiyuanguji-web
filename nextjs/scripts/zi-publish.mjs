@@ -7,6 +7,7 @@
  *       DRY_RUN=1 只核对不传、SRC（解包目录）、PURGE_URLS_OUT（写 pointer.json 的数据域名地址，给 purge-urls.py）。不打印任何密钥。
  */
 import { createHash } from 'node:crypto';
+import { inflateRawSync } from 'node:zlib';
 import { mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve, sep } from 'node:path';
@@ -20,7 +21,9 @@ const TYPE = 'application/json; charset=utf-8';
 const IMAGE_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp' };
 /** basic 字体 f/open-hanzi-basic.<sha12>.woff2：文件名带内容 sha256 前 12 位 */
 const FONT_RE = /^f\/[a-z0-9-]+\.([0-9a-f]{12})\.woff2$/;
-const typeOf = (rel) => (rel.endsWith('.json') ? TYPE : rel.endsWith('.woff2') ? 'font/woff2' : IMAGE_TYPES[rel.split('.').pop()]);
+/** 字形包 g/<碼位高位十六進制>.<sha12>.bin：deflate-raw 壓縮；文件名的 sha12 是解壓後內容 sha256 的前 12 位（跟庫版本無關，字形不變就不重傳）。索引 g/index.<sha12>.json 是普通 JSON */
+const GLYPH_RE = /^g\/[0-9a-f]+\.([0-9a-f]{12})\.bin$/;
+const typeOf = (rel) => (rel.endsWith('.json') ? TYPE : rel.endsWith('.woff2') ? 'font/woff2' : rel.endsWith('.bin') ? 'application/octet-stream' : IMAGE_TYPES[rel.split('.').pop()]);
 
 function walk(dir) {
     return readdirSync(dir).flatMap((n) => {
@@ -29,7 +32,11 @@ function walk(dir) {
     });
 }
 
-/** 核对导出目录：pointer → index → 每个分片都在、都是合法 JSON；刻例图名＝内容 sha256；返回要传的相对路径（pointer.json 不在内） */
+/**
+ * 核对导出目录：pointer → index → 每个分片都在、都是合法 JSON；刻例图名＝内容 sha256；字形包名＝解压后内容的 sha 前 12 位。
+ * 返回要传的相对路径（pointer.json 不在内）。目录里没有 pointer.json 只许是「字形包」（只有 g/ 下的文件）：这时只传文件、不动指针。
+ * 字形包与库版本分开发：索引的 glyph 字段指向 g/index.*.json，不要求它在同一个包里（先发字形包再发库）。
+ */
 export function checkExport(root) {
     const all = walk(root).map((p) => relative(root, p).split(sep).join('/')).sort();
     const rels = all.filter((r) => r.endsWith('.json'));
@@ -45,9 +52,30 @@ export function checkExport(root) {
         if (!m) throw new Error(`${r} 不是 f/<名>.<sha12>.woff2`);
         if (createHash('sha256').update(readFileSync(join(root, r))).digest('hex').slice(0, 12) !== m[1]) throw new Error(`${r} 内容与文件名的 sha 不符`);
     }
-    const other = all.filter((r) => !r.endsWith('.json') && !r.startsWith('e/') && !r.startsWith('f/'));
+    const glyphs = all.filter((r) => r.startsWith('g/') && r.endsWith('.bin'));
+    for (const r of glyphs) {
+        const m = r.match(GLYPH_RE);
+        if (!m) throw new Error(`${r} 不是 g/<码位高位>.<sha12>.bin`);
+        if (createHash('sha256').update(inflateRawSync(readFileSync(join(root, r)))).digest('hex').slice(0, 12) !== m[1]) throw new Error(`${r} 解压后内容与文件名的 sha 不符`);
+    }
+    const other = all.filter((r) => !r.endsWith('.json') && !r.startsWith('e/') && !r.startsWith('f/') && !r.startsWith('g/'));
     if (other.length) throw new Error(`包里有认不得的文件，如 ${other[0]}`);
-    if (!rels.includes('pointer.json')) throw new Error('缺 pointer.json');
+    for (const r of rels) {
+        if (r !== 'pointer.json' && !/\.[0-9a-f]{12}\.json$/.test(r)) throw new Error(`${r} 文件名不带内容指纹`);
+        JSON.parse(readFileSync(join(root, r), 'utf8'));
+    }
+    const upload = [...rels.filter((r) => r !== 'pointer.json'), ...images, ...fonts, ...glyphs];
+    if (!rels.includes('pointer.json')) {
+        if (all.some((r) => !r.startsWith('g/'))) throw new Error('缺 pointer.json');
+        if (!upload.length) throw new Error('包是空的');
+        const gi = rels.filter((r) => r.startsWith('g/index.'));
+        for (const r of gi) {
+            const g = JSON.parse(readFileSync(join(root, r), 'utf8'));
+            const lost = Object.values(g.files).filter((f) => !all.includes(f));
+            if (lost.length) throw new Error(`字形索引 ${r} 里有 ${lost.length} 个分片不在包里，如 ${lost[0]}`);
+        }
+        return { ptr: null, index: null, files: upload };
+    }
     const ptr = JSON.parse(readFileSync(join(root, 'pointer.json'), 'utf8'));
     if (ptr.format !== FORMAT) throw new Error(`分片格式 ${ptr.format}，网站认 ${FORMAT}`);
     if (!rels.includes(ptr.index)) throw new Error(`pointer.json 指向的 ${ptr.index} 不在包里`);
@@ -55,11 +83,7 @@ export function checkExport(root) {
     if (index.version !== ptr.version) throw new Error('pointer.json 与索引的版本号对不上');
     const missing = [...Object.values(index.files), ...Object.values(index.exemplars ?? {}), ...(index.font ? [index.font] : [])].filter((f) => !all.includes(f));
     if (missing.length) throw new Error(`索引里有 ${missing.length} 个分片不在包里，如 ${missing[0]}`);
-    for (const r of rels) {
-        if (r !== 'pointer.json' && !/\.[0-9a-f]{12}\.json$/.test(r)) throw new Error(`${r} 文件名不带内容指纹`);
-        JSON.parse(readFileSync(join(root, r), 'utf8'));
-    }
-    return { ptr, index, files: [...rels.filter((r) => r !== 'pointer.json'), ...images, ...fonts] };
+    return { ptr, index, files: upload };
 }
 
 async function main() {
@@ -68,7 +92,7 @@ async function main() {
     const dry = process.env.DRY_RUN === '1';
     const keyOf = (rel) => `${prefix ? `${prefix}/` : ''}zi/${rel}`;
     const { ptr, files } = checkExport(root);
-    console.log(`字典分片 ${ptr.version}（发布号 ${ptr.release || '—'}）：${files.length} 个文件 + pointer.json → ${keyOf('')}`);
+    console.log(ptr ? `字典分片 ${ptr.version}（发布号 ${ptr.release || '—'}）：${files.length} 个文件 + pointer.json → ${keyOf('')}` : `字形包：${files.length} 个文件（不动 pointer.json）→ ${keyOf('')}`);
     if (dry) { console.log('· [dry] 核对通过，不传'); return; }
 
     const bucket = process.env.COS_BUCKET, region = process.env.COS_REGION || 'ap-shanghai';
@@ -90,7 +114,7 @@ async function main() {
 
     let sent = 0, kept = 0, bytes = 0;
     const queue = [...files];
-    await Promise.all(Array.from({ length: 8 }, async () => {
+    await Promise.all(Array.from({ length: Number(process.env.UPLOAD_PARALLEL) || 8 }, async () => {
         for (let rel; (rel = queue.shift()) !== undefined;) {
             const key = keyOf(rel);
             if (await head(key)) { kept += 1; continue; }
@@ -101,6 +125,7 @@ async function main() {
     }));
     console.log(`✓ 分片：新传 ${sent} 个（${(bytes / 1e6).toFixed(1)} MB），已有 ${kept} 个`);
 
+    if (!ptr) return; // 字形包：只传文件，指针不动
     // 最后改指针
     await put(keyOf('pointer.json'), readFileSync(join(root, 'pointer.json')), POINTER_CACHE);
     const ptrUrl = `${DATA_ORIGIN}/${keyOf('pointer.json')}`;
