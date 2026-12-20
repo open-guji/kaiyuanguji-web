@@ -1,5 +1,5 @@
 // 临时：比较普通域名与全球加速域名的上传速度（写 _speedtest/ 前缀，测完删除）。
-const COS = require(process.cwd() + '/nextjs/node_modules/cos-nodejs-sdk-v5');
+const COS = require('cos-nodejs-sdk-v5');
 const { COS_SECRET_ID, COS_SECRET_KEY, COS_BUCKET } = process.env;
 const REGION = 'ap-shanghai';
 const body = Buffer.alloc(200 * 1024, 'a');
