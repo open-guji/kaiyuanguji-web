@@ -97,6 +97,29 @@ describe('POST 校验', () => {
         expect((await fn.onRequestPost(post({ ...base, choice: 'char', char: '於', no_glyph_lib: 'yes' }))).status).toBe(400);
     });
 
+    it('格式 fmt（12-20）：独立于 choice，随票存下；kind／role／span／note 白名单；非字不收', async () => {
+        const ok = await fn.onRequestPost(post({ ...base, choice: 'char', char: '二', fmt: { kind: 'circle', role: 'stroke_count' } }));
+        expect(ok.status).toBe(200);
+        expect(JSON.parse(store.get(crKeys()[0])!)).toMatchObject({ choice: 'char', char: '二', fmt: { kind: 'circle', role: 'stroke_count' } });
+        inbox.reset();
+        await fn.onRequestPost(post({ ...base, choice: 'char', char: '廣', fmt: { kind: 'shuming', span: 2 } }));
+        expect(JSON.parse(store.get(crKeys()[0])!).fmt).toEqual({ kind: 'shuming', span: 2 });
+        inbox.reset();
+        await fn.onRequestPost(post({ ...base, choice: 'char', char: '二', fmt: { kind: 'none' } }));   // 人认为没有框：撤 cv 误检
+        expect(JSON.parse(store.get(crKeys()[0])!).fmt).toEqual({ kind: 'none' });
+        inbox.reset();
+        await fn.onRequestPost(post({ ...base, choice: 'char', char: '二' }));
+        expect(JSON.parse(store.get(crKeys()[0])!).fmt).toBeUndefined();
+        for (const bad of [
+            { kind: 'triangle' }, { kind: 'shuming', role: 'zeng' }, { kind: 'circle', role: 'x' }, { kind: 'circle', span: 2 },
+            { kind: 'square', span: 0 }, { kind: 'square', span: 99 }, { kind: 'other' }, 'circle',
+        ]) {
+            expect((await fn.onRequestPost(post({ ...base, choice: 'char', char: '二', fmt: bad }))).status).toBe(400);
+        }
+        expect((await fn.onRequestPost(post({ ...base, choice: 'char', char: '二', fmt: { kind: 'other', note: '菱形框' } }))).status).toBe(200);
+        expect((await fn.onRequestPost(post({ ...base, choice: 'ai_confirm_none', fmt: { kind: 'circle' } }))).status).toBe(400);
+    });
+
     it('none 已停用：服务端拒收并提示刷新，不落票；「非字」发的 ai_confirm_none 照收，且不存字', async () => {
         const res = await fn.onRequestPost(post({ ...base, choice: 'none' }));
         expect(res.status).toBe(400);
