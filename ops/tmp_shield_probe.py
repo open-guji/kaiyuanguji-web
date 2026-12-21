@@ -41,7 +41,7 @@ if mode == 'apply':
                  OriginProtocol='HTTPS', HttpsOriginPort=443)
         print('创建加速域名:', json.dumps(r)[:500])
     if not any(x['RuleName'] == RULE for x in rr.get('Rules', [])):
-        rule = {'RuleName': RULE, 'Branches': [{
+        rule = {'RuleName': RULE, 'Status': 'enable', 'Branches': [{
             'Condition': "${http.request.host} in ['%s']" % DOMAIN,
             'Actions': [{'Name': 'Cache', 'CacheParameters': {'CustomTime': {'Switch': 'on', 'IgnoreCacheControl': 'on', 'CacheTime': 3600}}}],
             'SubRules': [
