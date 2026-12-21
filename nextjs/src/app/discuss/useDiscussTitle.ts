@@ -11,5 +11,16 @@ import { SITE_NAME } from '@/lib/constants';
 export function useDiscussTitle(parts: (string | undefined)[]): void {
     const { convert } = useConvert();
     const text = [...parts.filter((p): p is string => !!p), '討論區'].join(' · ');
-    useEffect(() => { document.title = `${convert(text)} - ${SITE_NAME}`; }, [text, convert]);
+    useEffect(() => {
+        const want = `${convert(text)} - ${SITE_NAME}`;
+        document.title = want;
+        // 首屏水合時 Next 會把 <head> 的 <title> 寫回服務端的通用標題（測試站實測：首頁、板塊頁停在「討論區」），
+        // 所以盯一小會兒，被改回去就再寫一次；書內頁因書名異步到達，碰巧晚於水合才沒被蓋
+        const el = document.querySelector('title');
+        if (!el) return;
+        const mo = new MutationObserver(() => { if (document.title !== want) document.title = want; });
+        mo.observe(el, { childList: true, characterData: true, subtree: true });
+        const stop = setTimeout(() => mo.disconnect(), 4000);
+        return () => { clearTimeout(stop); mo.disconnect(); };
+    }, [text, convert]);
 }
