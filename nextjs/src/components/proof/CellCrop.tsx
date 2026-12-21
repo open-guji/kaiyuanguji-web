@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { commonsResolver } from '@/lib/commons-warp';
 import { boxInCrop, cropRect, type FrameGeom } from '@/lib/proofing';
-import { eraseThinLines, frameBand } from '@/lib/frame-erase';
+import { eraseThinLines, frameBand, keepBox } from '@/lib/frame-erase';
 
 const imageCache = new Map<string, Promise<HTMLImageElement | null>>();
 
@@ -43,12 +43,13 @@ export function readingTierOf(url: string): string | null {
  * 抹框线：在刚画好的裁图上就地擦（`lib/frame-erase`）。像素读不回来（跨域图画布被污染）就不擦，照常显示——校对不受影响。
  * `k`＝原图宽÷canvas 宽，`sx/sy`＝裁图左上角（原图像素），`scale`＝裁图到画布的缩放。
  */
-function eraseFrame(g: CanvasRenderingContext2D, w: number, h: number, fr: FrameGeom, k: number, sx: number, sy: number, scale: number) {
+function eraseFrame(g: CanvasRenderingContext2D, w: number, h: number, fr: FrameGeom, k: number, sx: number, sy: number, scale: number, own: [number, number, number, number]) {
     try {
         const id = g.getImageData(0, 0, w, h);
         const toCrop = (x: number, y: number): [number, number] => [(x * k - sx) * scale, (y * k - sy) * scale];
         const hw = Math.max(1.5, 5 * k * scale);
         const mask = frameBand(w, h, fr, toCrop, hw);
+        keepBox(mask, w, h, own[0], own[1], own[0] + own[2], own[1] + own[3]);   // 本格字块不擦：假框会抹掉字的细横画（内→丙形）
         if (eraseThinLines(id, mask, Math.max(1, Math.ceil(3 * k * scale)))) g.putImageData(id, 0, 0);
     } catch { /* 跨域图读不回像素：保留框线 */ }
 }
@@ -73,8 +74,8 @@ export default function CellCrop({ src, crop, estimated, size = 160 }: { src: st
             const g = cv.getContext('2d');
             if (!g) return;
             g.drawImage(img, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
-            if (crop.frame) eraseFrame(g, cv.width, cv.height, crop.frame, (img.naturalWidth / (cw > 0 ? cw : img.naturalWidth)), sx, sy, scale);
             const [ix, iy, iw, ih] = boxInCrop(c, img.naturalWidth, img.naturalHeight).map(n => n * scale);
+            if (crop.frame) eraseFrame(g, cv.width, cv.height, crop.frame, (img.naturalWidth / (cw > 0 ? cw : img.naturalWidth)), sx, sy, scale, [ix, iy, iw, ih]);
             g.strokeStyle = estimated ? 'rgba(230,140,0,0.95)' : 'rgba(221,51,51,0.9)';
             if (estimated) g.setLineDash([5, 4]);   // 推算的位置画虚线，别当成实测框
             g.lineWidth = 2;

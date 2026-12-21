@@ -1,4 +1,4 @@
-import { eraseThinLines, frameBand, type Px } from '../frame-erase';
+import { eraseThinLines, frameBand, keepBox, type Px } from '../frame-erase';
 import { parseCord, parseFrame, resolveCrop } from '../proofing';
 
 /** 白底 w×h，返回像素与设点函数 */
@@ -62,5 +62,34 @@ describe('eraseThinLines', () => {
         const m = frameBand(40, 40, { k: 'c', p: [20, 20, 10] }, (x, y) => [x, y], 2);
         expect(m[20 * 40 + 30]).toBe(1);   // 圆周上
         expect(m[20 * 40 + 20]).toBe(0);   // 圆心
+    });
+});
+
+describe('keepBox', () => {
+    it('字块内的掩膜清零，字块外不动；越界不崩', () => {
+        const W = 30, H = 30;
+        const m = new Uint8Array(W * H).fill(1);
+        keepBox(m, W, H, 5, 8, 12, 14);
+        expect(m[10 * W + 8]).toBe(0);
+        expect(m[8 * W + 5]).toBe(0);
+        expect(m[14 * W + 12]).toBe(0);
+        expect(m[7 * W + 8]).toBe(1);
+        expect(m[10 * W + 13]).toBe(1);
+        keepBox(m, W, H, -5, -5, 100, 100);
+        expect(m.every(v => v === 0)).toBe(true);
+    });
+    it('字块里的细横画不被假框擦掉', () => {
+        const W = 60, H = 60;
+        const { img, set, get } = blank(W, H);
+        for (let x = 20; x <= 40; x++) set(x, 30, 0);        // 字的一横（1px 细）
+        // 假框的上边正好扫过这一横（八角上边在 y=30，平移 +30 对齐）
+        const band = frameBand(W, H, { k: 's', p: OCT }, (x, y) => [x + 15, y + 30], 3);
+        const bare = new Uint8Array(band);
+        expect(eraseThinLines(img, bare, 3)).toBeGreaterThan(0);          // 不保字块：这一横被抹
+        expect(get(30, 30)).toBe(255);
+        for (let x = 20; x <= 40; x++) set(x, 30, 0);
+        keepBox(band, W, H, 18, 26, 42, 34);
+        eraseThinLines(img, band, 3);
+        expect(get(30, 30)).toBe(0);                                      // 保了字块：这一横还在
     });
 });
