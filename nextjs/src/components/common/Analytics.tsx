@@ -3,7 +3,8 @@
 import { useEffect, useRef } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { BAIDU_TONGJI_ID, GA_ID, shouldTrack } from '@/lib/analytics';
-import { flush as flushEv, recordPageView } from '@/lib/ev-beacon';
+import { installFlushOnHide, recordPageView, uninstallFlushOnHide } from '@/lib/ev-beacon';
+import { startVitals } from '@/lib/vitals';
 
 type Queue = unknown[][];
 type W = Window & { _hmt?: Queue; dataLayer?: unknown[]; gtag?: (...args: unknown[]) => void };
@@ -35,13 +36,9 @@ export default function Analytics() {
     recordPageView(pathname, navigator);
   }, [pathname]);
   useEffect(() => {
-    const onHide = () => { if (document.visibilityState === 'hidden') flushEv(navigator); };
-    document.addEventListener('visibilitychange', onHide);
-    window.addEventListener('pagehide', onHide);
-    return () => {
-      document.removeEventListener('visibilitychange', onHide);
-      window.removeEventListener('pagehide', onHide);
-    };
+    installFlushOnHide(navigator);
+    startVitals(window.location.pathname, navigator);
+    return uninstallFlushOnHide;
   }, []);
 
   useEffect(() => {

@@ -58,3 +58,20 @@ describe('record + flush', () => {
     expect(() => m.flush(n)).not.toThrow();
   });
 });
+
+describe('体验指标 vital', () => {
+  it('随 PV 一起一次发出；坏值与没配地址不记', async () => {
+    const m = await load('https://w/ev');
+    const n = nav();
+    m.recordPageView('/read/abc', n);
+    m.recordVital({ k: 'vital', m: 'lcp', v: 2400, p: 'read', d: 'm' });
+    m.recordVital({ k: 'vital', m: 'cls', v: NaN, p: 'read', d: 'm' });
+    m.recordVital({ k: 'vital', m: 'inp', v: -1, p: 'read', d: 'm' });
+    expect(m._bufferForTest()).toHaveLength(2);
+    m.flush(n);
+    expect(n.sendBeacon).toHaveBeenCalledTimes(1);
+    const off = await load('');
+    off.recordVital({ k: 'vital', m: 'lcp', v: 1, p: 'home', d: 'd' });
+    expect(off._bufferForTest()).toHaveLength(0);
+  });
+});
