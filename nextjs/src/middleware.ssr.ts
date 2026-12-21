@@ -20,18 +20,15 @@
 // N5b：旧阅读入口 ?tab=fulltext／collated → 308 新路径式地址（readerRedirect；阅读页在一级目录 /read/<id>，overview#267；
 // overview#307 E 块起地址是 /read/<id>[/<key>][/<章>]，版本与章号按该条目的 manifest 换算，见 lib/legacy-reader.ts）。
 //
-// FX1：/item/<id> 的整页导航也在这里跳——被并条目 308 到目标、已升格的草稿 id 308 到正式 id、
-// 升格对照表查不了 307 回 /book-index。页面里本来就会跳，但 Next 的 ISR 页面在缓存未命中时
-// 抛 redirect 会把 Location 写两遍（vercel/next.js#82117），EdgeOne 拼成「/item/x, /item/x」
-// 并缓存到 CDN，浏览器跟随后 404。中间件出的 308 只有一个 Location。判断与页面同一套
-// （lib/server/item-redirect.ts）；取数失败、非整页请求（RSC 导航、预取）一律放过交给页面。
+// 12-21：被并条目、已升格草稿的跳转不再在这里做（原 FX1／GUJI-540）。中间件跑在 CDN 缓存之前，现查条目（latest.json → entry，
+// 草稿还要查升格表）让每个 /item、/read 请求连缓存命中的都多约 0.9 秒首字节（Server-Timing 实测 0.88–1.05 秒，占总首字节六七成）。
+// 改由页面出 200 的提示页自己跳（components/common/RedirectNotice）；这里只剩不查数据的字符串换算与旧查询串换算。
 import { NextResponse, type NextRequest } from 'next/server';
 import { isValidItemId, parseItemId } from '@/lib/item-id';
 import { createItemFetcher, edgeFetcherOptions } from '@/lib/server/item-data';
-import { lookupItemRedirectTraced } from '@/lib/server/item-redirect';
 import { legacyMarkdownName, markdownPagePath } from '@/lib/markdown-pages';
-import { bookIndexFallbackPath, cleanItemSearch, ITEM_QUERY_WHITELIST } from '@/lib/item-query';
-import { parseReaderSegments, readerPath, splitReaderPathname, type ReaderSel } from '@/lib/reader-route';
+import { cleanItemSearch, ITEM_QUERY_WHITELIST } from '@/lib/item-query';
+import { parseReaderSegments, readerPath, splitReaderPathname } from '@/lib/reader-route';
 import { legacyReaderTarget, parseLegacyReaderParams, parseLegacyTab, type LegacyReaderRef } from '@/lib/legacy-reader';
 import { getManifest } from '@/lib/server/reader-check';
 import { sitemapNameFromPath } from '@/lib/server/sitemap-proxy';
@@ -65,62 +62,13 @@ function fetcher() {
     return _fetcher;
 }
 
-/**
- * 被并／升格跳转的判断（overview#322「首次打开报错、刷新就好」，overview#491）：
- * - 取条目只走 current/（latest.json → current/entry，2 跳）；草稿 id 的升格对照表与它并行查。
- *   10-02 正式站实测：冷 id 的整页请求 2% 被边缘直接断开（无响应头），中间件不取数的同批请求 0 断，
- *   冷边缘实例上串着发的子请求越少越好。
- * - 整段判断限时 REDIRECT_BUDGET_MS，到时放行交给页面（页面里同一套跳转兜底），不让整页请求挂在边缘上等子请求。
- *   2s 时测试站抽样仍有 6/10、正式站 3/10 的旧 id 整页请求在预算内没出结果（诊断头 pass:budget(2000ms,entry=miss,promo=pending)，
- *   对照表 3 跳串行没返回）；升格查表改走 current/promotions 分片（深度 2）之后放宽到 3s；11-27 测试站 contract 连红两次（旧草稿 id 冷边缘 3s 内没出结果、回落 307），再放宽到 5s（正式 id 的追加等待相应缩到 2s，总等待不变仍短于页面的 8s）。
- * - 每个 /item 响应都带 x-kyg-item-redirect 头说明跳或不跳的原因（见 lookupItemRedirectTraced）。
- * - 草稿 id 在预算内没有定论（pass:budget／pass:error）时不再放给页面：页面在 ISR 缓存未命中时抛 permanentRedirect 会把 Location
- *   写两遍，并被 CDN 缓存（s-maxage 3600、durable）；这里改出一个不缓存的 307 到 /book-index?id=<id>，由客户端查升格表
- *   （与对照表查不了时的 307 是同一条路）。正式 id（被并条目）没有这条退路（/book-index?id=<正式 id> 会 308 回来），仍交给页面。
- */
-const REDIRECT_BUDGET_MS = 5_000;
-// 正式 id 预算超时后的追加等待（GUJI-146）：被并条目没有 307 退路，放给页面就是双 Location 并被 CDN 缓存；
-// 页面自己的取数限时 8 秒，这里总共最多等 5+2=7 秒，比页面短。
-const REDIRECT_GRACE_MS = 2_000;
-const REASON_HEADER = 'x-kyg-item-redirect';
-
-const lookupItemRedirect = (id: string) => lookupItemRedirectTraced(id, fetcher(), REDIRECT_BUDGET_MS, REDIRECT_GRACE_MS);
-
 async function itemRedirect(req: NextRequest): Promise<NextResponse> {
-    const dest = req.headers.get('sec-fetch-dest');
     const id = req.nextUrl.pathname.slice('/item/'.length);
     if (!isValidItemId(id)) return NextResponse.next();
-    const { redirect: r, reason } = await lookupItemRedirect(id);
-    if (dest && dest !== 'document') {
-        // GUJI-540：RSC 导航与预取（站内点击旧 id 链接）不能放给页面——页面在 ISR 未命中时抛 redirect，
-        // 正式站实测 Location 被写两遍并拼成「/item/新id, /item/新id」→ 浏览器 404。
-        // 有定论的永久跳转由这里出单个 Location；其余（不跳、没定论）仍放行，不做 307 兜底以免打断导航。
-        if (!r?.permanent) return NextResponse.next();
-        const res = NextResponse.redirect(new URL(r.to, req.url), 308);
-        res.headers.set(REASON_HEADER, `${reason};rsc`);
-        return res;
-    }
-    const undecided = !r && (reason.startsWith('pass:budget') || reason.startsWith('pass:error'));
-    const tempFallback = undecided && parseItemId(id)?.status === 'draft';
-    if (undecided) {
-        console.warn(`[middleware] /item/${id} 跳转判断没出结果，${tempFallback ? '临时 307 交给客户端查表' : '交给页面'}：${reason}`);
-    }
-    // 被并／升格的跳转目标本身就是干净地址，一步到位，不会再多跳一次去查询串
-    let res: NextResponse;
-    // 回 /book-index 的 307（对照表查不了、预算内没定论）带上白名单里的详情状态参数，外部链接带的视图不丢
-    const fallback = () => NextResponse.redirect(new URL(bookIndexFallbackPath(id, req.nextUrl.searchParams), req.url), 307);
-    if (r) res = r.permanent ? NextResponse.redirect(new URL(r.to, req.url), 308) : fallback();
-    else if (tempFallback) res = fallback();
-    else res = itemQueryRedirect(req);
-    // 307 是「现在还不知道」的临时答案，不能进 CDN
-    if (res.status === 307) noStore(res);
-    res.headers.set(REASON_HEADER, tempFallback ? `${reason};fallback:307` : reason);
-    return res;
-}
-
-function noStore(res: NextResponse): void {
-    res.headers.set('Cache-Control', 'no-store');
-    res.headers.set('Eo-Cdn-Cache-Control', 'no-store');
+    // RSC 导航与预取不处理查询串（Next 在中间件里剥掉 _rsc 与请求头，这里只会看到站内链接本身的参数）
+    const dest = req.headers.get('sec-fetch-dest');
+    if (dest && dest !== 'document') return NextResponse.next();
+    return itemQueryRedirect(req);
 }
 
 /**
@@ -215,7 +163,6 @@ async function readerRedirect(req: NextRequest): Promise<NextResponse | null> {
  *   - /read/<id>?kind=…&key=…&juan=…（上一版的查询串形式）→ 同上换算；
  *   - /read/<id>/default[/<章>] → 不带 default 的形式（只做字符串换算，不查数据）；
  *   - /read/<说明页名>（旧的 public/content 说明页，与阅读页同一层）→ 308 /read/md/<名>；
- *   - /read/<被并条目／已升格草稿>[/…] → 目标条目的阅读页（readerItemRedirect）。
  * 页面里也有同样的跳转，这里先出一个只有单个 Location 的 308
  * （EdgeOne 上页面抛 redirect 会把 Location 写两遍，见上面 FX1）。
  */
@@ -239,28 +186,7 @@ async function readerPathRedirect(req: NextRequest): Promise<NextResponse | null
     const parsed = parseReaderSegments(p.id, p.segs);
     if (!parsed) return null;
     if ('redirect' in parsed) return NextResponse.redirect(new URL(parsed.redirect, req.url), 308);
-    return readerItemRedirect(req, p.id, parsed.sel);
-}
-
-/**
- * 阅读页的被并条目／草稿升格跳转（overview#322）：阅读页改成 ISR 后，页面在缓存未命中时抛 redirect
- * 会把 Location 写两遍（同 FX1），所以整页导航与 /item 一样由这里先跳，落到目标的阅读页。
- * RSC 导航、预取与取数出错一律放过交给页面。
- */
-async function readerItemRedirect(req: NextRequest, id: string, sel: ReaderSel): Promise<NextResponse | null> {
-    const dest = req.headers.get('sec-fetch-dest');
-    if (dest && dest !== 'document') return null;
-    const { redirect: r, reason } = await lookupItemRedirect(id);
-    if (!r) {
-        if (reason.startsWith('pass:budget') || reason.startsWith('pass:error')) {
-            console.warn(`[middleware] /read/${id} 跳转判断没出结果，交给页面：${reason}`);
-        }
-        return null;
-    }
-    const target = r.to.match(/^\/item\/([0-9a-z]+)$/)?.[1];
-    const res = NextResponse.redirect(new URL(target ? readerPath(target, sel) : r.to, req.url), r.permanent ? 308 : 307);
-    if (!r.permanent) noStore(res);
-    return res;
+    return null;
 }
 
 const isReaderPath = (pathname: string) => /^\/item\/[^/]+\/read\/?$/.test(pathname) || /^\/read\/[^/]+(\/[^/]+)*\/?$/.test(pathname);

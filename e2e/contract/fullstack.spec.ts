@@ -13,7 +13,7 @@
  *
  * 2026-09-28 实测两站相同的两个站点问题，已由 FX1 修掉，这里改成断言守住：
  *   · 被并条目 308 的 Location 曾是「/item/<目标>, /item/<目标>」（Next 的 ISR 页面抛 redirect
- *     会把 Location 写两遍，vercel/next.js#82117；EdgeOne 拼成一行）——现由中间件出 308，只一个值。
+ *     会把 Location 写两遍，vercel/next.js#82117；EdgeOne 拼成一行）——12-21 起页面出 200 提示页（meta refresh），不再有 Location。
  *   · /sitemap.xml（索引里的「静态页」那一片）曾带 11 万余条旧的 /book-index?id= 地址，
  *     与条目分片重复——全栈构建的 sitemap.ts 现只列静态页。
  */
@@ -106,6 +106,16 @@ function jsonLdBlocks(html: string): Json[] {
         try { out.push(JSON.parse(m[1]) as Json); } catch { /* 坏块由断言报出 */ out.push({ __invalid: m[1].slice(0, 80) }); }
     }
     return out;
+}
+
+/** 被并／升格条目的提示页（12-21 起页面自己跳，不再 308）：200，<meta http-equiv="refresh"> 指向目标，且没有 Location 头 */
+function refreshTarget(html: string): string | null {
+    for (const tag of html.match(/<meta\b[^>]*>/gi) ?? []) {
+        if (!/\bhttp-equiv=["']refresh["']/i.test(tag)) continue;
+        const m = tag.match(/\bcontent=["']\s*\d+\s*;\s*url=([^"']*)["']/i);
+        if (m) return decode(m[1]);
+    }
+    return null;
 }
 
 /** Location 头按规范应是单个 URL；按逗号拆开，重复（见文件头）会拆成多个值、断言失败 */
@@ -264,7 +274,7 @@ test.describe('新架构：跳转与 404', () => {
         expect(res.status(), '带非白名单参数被中间件改写了，会丢详情页状态').toBe(200);
     });
 
-    test('被合并的条目 308 到合并目标', async ({ request }) => {
+    test('被合并的条目：200 的提示页，meta refresh 指向合并目标（页面自己跳，不再 308）', async ({ request }) => {
         const v = await fetchLatest(request);
         let picked: { id: string; to: string } | null = null;
         for (const id of MERGED_POOL) {
@@ -276,15 +286,17 @@ test.describe('新架构：跳转与 404', () => {
         test.skip(picked === null, '候选池里已没有 merged_into 条目，补一条再来');
 
         const res = await request.get(`${TARGET}/item/${picked!.id}`, noFollow);
-        expect(res.status()).toBe(308);
-        expect(locationTargets(res), `Location 应是单个合并目标，实际「${res.headers()['location'] ?? ''}」`)
-            .toEqual([`/item/${picked!.to}`]);
+        expect(res.status(), '被并条目应出 200 提示页（页面抛 redirect 会在 ISR 未命中时写双 Location）').toBe(200);
+        expect(res.headers()['location'], '提示页不该带 Location').toBeUndefined();
+        const html = await res.text();
+        expect(refreshTarget(html), 'meta refresh 应指向合并目标').toBe(`/item/${picked!.to}`);
+        expect(metaContent(html, 'robots') ?? '', '提示页必须 noindex').toMatch(/noindex/);
 
         const dest = await request.get(`${TARGET}/item/${picked!.to}`, noFollow);
         expect(dest.status(), `合并目标 /item/${picked!.to} 本身应能打开`).toBe(200);
     });
 
-    test('旧草稿 id：对照表里没有就 404，有就 308 到正式 id', async ({ request }) => {
+    test('旧草稿 id：对照表里没有就 404，有就出提示页指向正式 id', async ({ request }) => {
         const v = await fetchLatest(request);
         let checked = 0;
         for (const id of DRAFT_POOL) {
@@ -296,19 +308,17 @@ test.describe('新架构：跳转与 404', () => {
             if (p.status === 'absent') {
                 expect(res.status(), `${id} 不在升格对照表里，应 404`).toBe(404);
             } else {
-                expect(res.status(), `${id} 已升格为 ${p.to}，应 308`).toBe(308);
-                expect(locationTargets(res), `Location 应是单个正式 id，实际「${res.headers()['location'] ?? ''}」`)
-                    .toEqual([`/item/${p.to}`]);
+                expect(res.status(), `${id} 已升格为 ${p.to}，应出 200 提示页`).toBe(200);
+                expect(refreshTarget(await res.text()), `meta refresh 应指向正式 id`).toBe(`/item/${p.to}`);
             }
             checked++;
         }
         test.skip(checked === 0, '草稿候选都还活着，或读不到 h1 升格对照表（站点会 307 兜底）');
     });
 
-    // overview#491：已升格旧 id 在 CDN 缓存未命中时，中间件超时被静默放过，页面抛 permanentRedirect 把 Location 写两遍（逗号拼成一个头），
-    // 跟随后 404。上面那条只看状态码和 Location，命中缓存的副本是对的就会放过；这里再要求跳转是中间件出的
-    // （响应头 x-kyg-item-redirect: redirect:promoted），并像浏览器地址栏输入那样带 sec-fetch-dest: document。
-    test('旧草稿 id 整页请求：Location 只有一个值，且由中间件出（x-kyg-item-redirect）', async ({ request }) => {
+    // overview#491：已升格旧 id 以前在 CDN 缓存未命中时，页面抛 permanentRedirect 把 Location 写两遍（逗号拼成一个头），跟随后 404。
+    // 12-21 起页面不抛 redirect，中间件也不再现查（每个请求首字节多 0.9 秒）：出 200 提示页，浏览器自己跳。
+    test('旧草稿 id 整页请求：200 提示页，没有 Location，meta refresh 指向正式 id', async ({ request }) => {
         // 上一版用 DRAFT_POOL：那两个 id 根本不在升格表里（页面 404、pass:promo-absent），用例每次都落到 checked===0 被跳过，
         // 什么也没测到（web#319 部署 run 37867007041 的日志里是 `-` 而不是 ✓）。改为从数据包的 current/promotions/<后缀>.json 分片里
         // 现取已升格的旧 id，这样池子不会过期；旧数据包没有这些分片才跳过（分片是 web#318 起才有的）。
@@ -338,23 +348,11 @@ test.describe('新架构：跳转与 404', () => {
         expect(picked.length, '读到了升格分片，却没挑出任何"已升格且草稿条目已撤"的旧 id，没法测跳转').toBeGreaterThan(0);
         for (const { id, to } of picked) {
             const res = await request.get(`${TARGET}/item/${id}`, { ...noFollow, headers: { 'sec-fetch-dest': 'document' } });
-            const why = res.headers()['x-kyg-item-redirect'] ?? '(无此头：中间件没出结果或不是本构建)';
-            expect(res.status(), `${id} 应 308；中间件原因：${why}`).toBe(308);
-            expect(locationTargets(res), `Location 应是单个正式 id，实际「${res.headers()['location'] ?? ''}」；中间件原因：${why}`)
-                .toEqual([`/item/${to}`]);
-            expect(res.headers()['x-kyg-item-redirect'], `跳转应由中间件出，实际原因：${why}`).toBe('redirect:promoted');
-
-            // GUJI-540：站内点击旧 id 链接是 RSC 导航（rsc: 1、sec-fetch-dest: empty、带 _rsc）。以前中间件放过它，
-            // 页面在 ISR 未命中时把 Location 写两遍（「/item/新id, /item/新id」）→ 浏览器 404。同样要求单个 Location、由中间件出。
-            const rsc = await request.get(`${TARGET}/item/${id}?_rsc=g540`, {
-                ...noFollow,
-                headers: { rsc: '1', 'sec-fetch-dest': 'empty', 'next-url': '/read' },
-            });
-            const rscWhy = rsc.headers()['x-kyg-item-redirect'] ?? '(无此头：中间件没出结果)';
-            expect(rsc.status(), `RSC 请求 ${id} 应 308；中间件原因：${rscWhy}`).toBe(308);
-            expect(locationTargets(rsc), `RSC 请求 Location 应是单个正式 id，实际「${rsc.headers()['location'] ?? ''}」`)
-                .toEqual([`/item/${to}`]);
-            expect(rsc.headers()['x-kyg-item-redirect'], `RSC 跳转应由中间件出，实际：${rscWhy}`).toMatch(/^redirect:promoted/);
+            expect(res.status(), `${id} 应出 200 提示页`).toBe(200);
+            expect(res.headers()['location'], `${id} 的提示页不该带 Location`).toBeUndefined();
+            const html = await res.text();
+            expect(refreshTarget(html), `${id} 的 meta refresh 应指向 /item/${to}`).toBe(`/item/${to}`);
+            expect(metaContent(html, 'robots') ?? '').toMatch(/noindex/);
         }
     });
 

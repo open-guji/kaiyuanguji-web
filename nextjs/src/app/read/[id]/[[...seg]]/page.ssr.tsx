@@ -20,14 +20,16 @@
 // - 本页走 ISR，CDN 按 s-maxage 缓存（overview#322：原先 force-dynamic、每次访问都冷渲染，
 //   首访 1.5–4.5 秒、约 5% 超过 EdgeOne 回源时限回 503）。页面因此不能读查询串：
 //   旧查询串地址（?kind=&key=&juan=）的换算只在 middleware.ssr.ts 里做（取数出错时 307 条目页）。
-//   被并条目、草稿升格的跳转也由中间件先出（ISR 未命中时页面抛 redirect 会把 Location 写两遍，vercel/next.js#82117），
-//   页面里的跳转留作 RSC 导航的兜底。数据发版后由 /internal/revalidate 的 read 开关整体失效。
+//   被并条目、草稿升格不再由中间件现查（12-21：每个请求连 CDN 命中的都多 0.9 秒首字节），页面抛 redirect 在 ISR 未命中时又会把 Location 写两遍
+//   （vercel/next.js#82117），所以页面出 200 的提示页（noindex、canonical 指向目标、meta refresh 与客户端 replace），浏览器自己跳。数据发版后由 /internal/revalidate 的 read 开关整体失效。
 // - 首屏数据（WEB2，overview#249）：服务端把 manifest、版本目录与首章正文一起交给 ReaderClient，
 //   浏览器不再走 manifest → 目录 → 正文 这条串行链（preload.ts）。
 import '@/lib/server/local-public-data'; // 本地联调读 public/data/（KYG_LOCAL_PUBLIC_DATA=1）；正式构建不生效
 import { cache } from 'react';
 import type { Metadata } from 'next';
-import { notFound, permanentRedirect, redirect } from 'next/navigation';
+import { notFound, permanentRedirect } from 'next/navigation';
+import RedirectNotice from '@/components/common/RedirectNotice';
+import { PROOF_BASE } from '@/lib/proofing';
 import { getBookVersionServer, getCurrentJsonServer, getCurrentTextHeadServer, getCurrentTextServer, getCurrentUrlServer, getItemServer, getLatestServer, getPromotionServer } from '@/lib/server/item-data';
 import { checkReader, isDuiduChapterMeta, type ReaderCheckResult } from '@/lib/server/reader-check';
 import { dataVersionKey, type LatestPointer } from '@/lib/data-version';
@@ -69,6 +71,8 @@ type Loaded = {
     dataVersion?: string;
     /** GUJI-358：条目存在、站内没有文本（只有外链文本资源）：页面不出阅读器，指向详情页 */
     noSiteText?: true;
+    /** 被并条目／已升格草稿：不抛 redirect，页面出提示页自己跳到目标的阅读页（见 RedirectNotice） */
+    redirectTo?: string;
 };
 
 /** 首屏数据最多等这么久：manifest 与目录多半已在进程内缓存，慢的只会是正文；等不到就交给浏览器取。
@@ -119,7 +123,8 @@ async function loadUncached(id: string, seg: string[] | undefined): Promise<Load
     const r = await timed(timing, 'redirect', resolveItemRedirect(id, hit, getPromotionServer));
     if (r) {
         const target = r.to.match(/^\/item\/([0-9a-z]+)$/)?.[1];
-        (r.permanent ? permanentRedirect : redirect)(target ? readerPath(target, sel) : r.to);
+        const to = target ? readerPath(target, sel) : r.to;
+        return { sel, title: '', canonical: to, checked, timing, fetchers, redirectTo: to };
     }
     if (!hit) return null;
     // GUJI-358：检索的「有文本」也算外链文本资源（识典／维基文库链接），站内 book-text 却可能没收。条目存在、只是站内没有文本时不给 404，
@@ -173,6 +178,7 @@ async function buildMetadata({ params }: Props): Promise<Metadata> {
     redirectLegacyMarkdown(id, seg);
     const s = await load(id, seg);
     if (!s) return { title: getSiteT('zh-Hans')('seo.notFound'), robots: { index: false, follow: false } };
+    if (s.redirectTo) return { title: '頁面已遷移', robots: { index: false, follow: true }, alternates: { canonical: s.redirectTo } };
     if (s.noSiteText) return { title: s.title, robots: { index: false, follow: true }, alternates: { canonical: s.canonical } };
     const chapter = s.checked.chapter;
     const versionLabel = readerVersionName(s.checked.version);
@@ -320,6 +326,7 @@ export default async function ReaderPage({ params }: Props) {
     redirectLegacyMarkdown(id, seg);
     const s = await load(id, seg);
     if (!s) notFound();
+    if (s.redirectTo) return <RedirectNotice to={s.redirectTo} />;
     if (s.noSiteText) return <NoSiteText id={id} title={s.title} />;
     const headP = startLeadHead(id, s);
     // React 19 把 <link rel="preload"> 提到 <head>
@@ -341,6 +348,8 @@ export default async function ReaderPage({ params }: Props) {
         <>
             <ReaderClient id={id} initial={initial} bookTitle={s.title} edition={s.edition} sources={s.sources} seed={seed} lead={buildLead(id, s, seed, head)} />
             {preloads.map(({ href, media }) => <link key={href} rel="preload" as="fetch" crossOrigin="anonymous" href={href} media={media} />)}
+            {/* 「正在校对」提示条要等待审单总表：它晚到会把阅读器下推 60px（CLS 0.47，12-21 实测），所以和阅读数据一起预载，浏览器在页面一到就开始取 */}
+            <link rel="preload" as="fetch" crossOrigin="anonymous" href={`${PROOF_BASE}/index.json`} />
             {font && <link rel="preload" as="font" type="font/woff2" crossOrigin="anonymous" href={font[0].href} />}
             {/* 不带 precedence 的 <style> 留在 body 里，排在 globals.css 之后＝后定义（GUJI-701） */}
             {font && <style id="kyg-chapter-font" dangerouslySetInnerHTML={{ __html: chapterFontCss(font) }} />}
