@@ -79,6 +79,8 @@ jobs:
       # 数据流程刷新阶段清 CDN 缓存的脚本：只允许数据域名下的地址（overview#470 P1）
       - name: Purge URLs tests (ops/tests/test_purge_urls.py)
         run: python3 -m unittest ops/tests/test_purge_urls.py -v
+      - name: Pages usage tests (ops/tests/test_edgeone_pages_usage.py)
+        run: python3 -m unittest ops/tests/test_edgeone_pages_usage.py -v
 
       - name: Schedule watchdog tests (ops/tests/test_schedule_watchdog.py)
         run: python3 -m unittest ops/tests/test_schedule_watchdog.py -v

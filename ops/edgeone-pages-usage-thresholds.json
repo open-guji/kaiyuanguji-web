@@ -1,0 +1,15 @@
+{
+  "_说明": "Pages 站点（default-pages-zone）用量门槛。spike：最近 24 小时超过此前 6 个 24 小时窗口中位数的 factor 倍且超过绝对下限就告警（抓爬虫）；plan：当前套餐的月内含额度，本月已用或按当前速率月底预计超过 额度×warnRatio 就告警。换套餐（例如退回免费）要同步改 plan。",
+  "spike": {
+    "factor": 3,
+    "minRequests": 300000,
+    "minFluxGB": 10
+  },
+  "plan": {
+    "name": "Makers Pro",
+    "fluxGB": 200,
+    "edgefnRequests": 10000000,
+    "edgefnCpuMs": 10000000,
+    "warnRatio": 0.7
+  }
+}
