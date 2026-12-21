@@ -135,3 +135,19 @@ export function mirrorUrlFor(url: string): string | null {
     const rest = url.slice(DATA_ORIGIN.length);
     return MIRRORED.test(rest) ? DATA_MIRROR_ORIGIN + rest : null;
 }
+
+/**
+ * 页面 <head> 里是否有这个地址的 `<link rel="preload">`（服务端渲染时按主源地址写的，阅读页的对读数据与目录就是）。
+ * 有的话浏览器已经在下、或已下完，这一个请求应当照原地址发给主源去接那份 preload，而不是改道镜像再下一遍
+ * （12-21 实测：preload 指向主源、取数改走镜像，约 700KB 白下一份，还要多等一轮）。
+ */
+export function isPreloaded(url: string): boolean {
+    if (typeof document === 'undefined') return false;
+    try {
+        const links = document.head?.querySelectorAll('link[rel="preload"]') ?? [];
+        for (let i = 0; i < links.length; i++) {
+            if ((links[i] as HTMLLinkElement).href === url) return true;
+        }
+    } catch { /* 取不到当没有 */ }
+    return false;
+}

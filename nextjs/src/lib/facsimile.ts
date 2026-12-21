@@ -22,7 +22,7 @@ interface PageExtent {
 }
 import { DATA_ORIGIN } from './hosts';
 import { fetchRetry } from './fetch-retry';
-import { commonsImageUrl, invert3, preferCommons, registerCommonsWarp, validCommons, validCos } from './commons-warp';
+import { commonsImageUrl, invert3, preferCommons, registerCommonsWarp, validCommons, validCos, type CanvasCommons } from './commons-warp';
 
 export const FACSIMILE_BASE = process.env.NEXT_PUBLIC_FACSIMILE_BASE || `${DATA_ORIGIN}/iiif`;
 
@@ -125,8 +125,25 @@ function commonsAlt(cm: unknown): string {
     return typeof a === 'string' && a ? a : 'Wikimedia Commons';
 }
 
+/**
+ * 3840 档 Commons 缩略图 → 同一页的 1920 档（Commons 标准缩略图宽度，同样是页面缩略图 URL 里的 `-<宽>px-`）：
+ * 缩略图缩小一半，矩阵（缩略图像素 → 页图像素）的前两列各乘 2（H' ＝ H·diag(2,2,1)）。
+ * 不是 3840 档（地址里没有 `-3840px-`）或宽高对不上就不换，返回 null（照读原档）。
+ */
+export function halfCommons(c: CanvasCommons): CanvasCommons | null {
+    if (c.width !== 3840 || !c.url.includes('-3840px-')) return null;
+    const m = c.matrix;
+    return {
+        ...c,
+        url: c.url.replace('-3840px-', '-1920px-'),
+        width: 1920,
+        height: Math.round(c.height / 2),
+        matrix: [m[0] * 2, m[1] * 2, m[2], m[3] * 2, m[4] * 2, m[5], m[6] * 2, m[7] * 2, m[8]],
+    };
+}
+
 /** manifest 的 canvas 列表 → 阅读器的书影页。取不到页序的 canvas 跳过 */
-export function canvasesToImages(canvases: IiifCanvas[], opts: { commons?: boolean } = {}): ReaderPageImage[] {
+export function canvasesToImages(canvases: IiifCanvas[], opts: { commons?: boolean; reading?: boolean } = {}): ReaderPageImage[] {
     const out: ReaderPageImage[] = [];
     let ext: ReturnType<typeof pageExtentOf>;
     for (const c of canvases) {
@@ -143,13 +160,17 @@ export function canvasesToImages(canvases: IiifCanvas[], opts: { commons?: boole
         const cosUrl = cosRaw ? commonsImageUrl(cosRaw, c.width, c.height, fallback) : null;
         // Commons 这一页取不到（冷门页 429、超时）先退 COS 整页（同样摆正），没有 COS 整页再退本站图
         const commonsUrl = cm ? commonsImageUrl(cm, c.width, c.height, cosUrl ?? fallback) : null;
+        // 阅读（opts.reading）：显示约 440×580 CSS 像素，开页还要预取下一页，用 3840 档（约 2.3–3MB 一张）是浪费：
+        // 阅读与预取读 1920 档（约 0.9–1.1MB），放大（hiresUrl）才读 3840。校对页要裁字，不传 reading，仍全用 3840
+        const readingCm = cm && opts.reading ? halfCommons(cm) : null;
+        const readingUrl = readingCm ? commonsImageUrl(readingCm, c.width, c.height, cosUrl ?? fallback) : null;
         const cos = !cm ? cosRaw : null;
         const whole = cm ?? cos;
         const warpedUrl = commonsUrl ?? (cos ? cosUrl : null);
         const rawExt = pageExtentOf(c['bim:page']);
         ext = whole ? extentWithWholePage(rawExt, whole, c.width, c.height) : rawExt;
         out.push({
-            url: warpedUrl ?? firstUrl,
+            url: readingUrl ?? warpedUrl ?? firstUrl,
             hiresUrl: warpedUrl ?? fallback,
             ...(commonsUrl ? { alt: commonsAlt(cm) } : {}),
             width: c.width,
@@ -174,17 +195,18 @@ export function facsimileVolVariants(vol: string): string[] {
     return [...new Set([vol, bare.padStart(2, '0'), bare])];
 }
 
-function loadFacsimileExact(bookId: string, vol: string): Promise<ReaderPageImage[] | null> {
+function loadFacsimileExact(bookId: string, vol: string, reading: boolean): Promise<ReaderPageImage[] | null> {
     const url = `${FACSIMILE_BASE}/${bookId}/${vol}/manifest.json`;
-    let p = cache.get(url);
+    const cacheKey = reading ? `${url}#reading` : url;
+    let p = cache.get(cacheKey);
     if (!p) {
         registerCommonsWarp();   // COS 单版整页也走同一条摆正路径
         // manifest 没在边缘缓存里时回源 COS 偶发 522（10 秒才回）：单次 4 秒超时＋重试，不然取不到整页图和裁图全没有（12-17 清缓存后第 3 册校对页）
         p = Promise.all([fetchRetry(url).then(r => (r.ok ? r.json() : null)), preferCommons()])
-            .then(([m, commons]) => (m && Array.isArray(m.items) ? canvasesToImages(m.items, { commons }) : null))
+            .then(([m, commons]) => (m && Array.isArray(m.items) ? canvasesToImages(m.items, { commons, reading }) : null))
             .catch(() => null);
-        cache.set(url, p);
-        p.then(v => { if (!v) cache.delete(url); });
+        cache.set(cacheKey, p);
+        p.then(v => { if (!v) cache.delete(cacheKey); });
     }
     return p;
 }
@@ -192,7 +214,16 @@ function loadFacsimileExact(bookId: string, vol: string): Promise<ReaderPageImag
 /** 取一册的书影页；失败返回 null（不缓存失败）。册号按几种写法依次试（见 facsimileVolVariants） */
 export async function loadFacsimile(bookId: string, vol: string): Promise<ReaderPageImage[] | null> {
     for (const v of facsimileVolVariants(vol)) {
-        const got = await loadFacsimileExact(bookId, v);
+        const got = await loadFacsimileExact(bookId, v, false);
+        if (got) return got;
+    }
+    return null;
+}
+
+/** 阅读页用：同 loadFacsimile，但阅读与预取读 1920 档 Commons 缩略图，放大才读 3840（见 canvasesToImages 的 reading） */
+export async function loadReadingFacsimile(bookId: string, vol: string): Promise<ReaderPageImage[] | null> {
+    for (const v of facsimileVolVariants(vol)) {
+        const got = await loadFacsimileExact(bookId, v, true);
         if (got) return got;
     }
     return null;

@@ -279,7 +279,22 @@ const isHandledPath = (pathname: string) =>
     pathname === '/book-index' || isMetaHomePath(pathname) || pathname === '/sitemap-index.xml' ||
     pathname.startsWith('/item/') || pathname.startsWith('/read/') || pathname.startsWith('/sitemaps/');
 
+/**
+ * 条目页／阅读页每个请求都先过这里再到 CDN 缓存，命中缓存的页面首字节也包含这里的耗时（现查 latest.json＋条目，冷边缘实例要好几跳）。
+ * 12-21 正式站实测：/item、/read 缓存命中首字节 1.1–1.7 秒，同样命中的首页只要 0.15–0.35 秒。
+ * 给这两类路径的响应带上 `Server-Timing: mw;dur=<毫秒>`（页面自己的缓存不含此头，每次请求现算），夜间性能任务和排查时可以直接读出中间件占了多少。
+ */
 export async function middleware(req: NextRequest): Promise<NextResponse> {
+    const timed = req.nextUrl.pathname.startsWith('/item/') || req.nextUrl.pathname.startsWith('/read/');
+    const t0 = timed ? Date.now() : 0;
+    const res = await handle(req);
+    if (timed) {
+        try { res.headers.append('Server-Timing', `mw;dur=${Date.now() - t0}`); } catch { /* 只读响应头：不影响请求 */ }
+    }
+    return res;
+}
+
+async function handle(req: NextRequest): Promise<NextResponse> {
     // 主域名迁移（overview#275）：旧域名与新域名裸域的页面请求 301 到 www.openguji.com 的同一路径，必须最先判断
     const canonical = canonicalRedirectTarget({
         host: req.headers.get('x-forwarded-host') || req.headers.get('host') || req.nextUrl.host,

@@ -36,7 +36,7 @@ import { resolveItemRedirect } from '@/lib/server/item-redirect';
 import { legacyMarkdownName, markdownPagePath } from '@/lib/markdown-pages';
 import { chapterFallbackLabel, dedupeChapterLabel, parseReaderSegments, readerPath, readerTitle, readerVersionName, type ReaderSel } from '@/lib/reader-route';
 import ReaderClient from '../ReaderClient';
-import { preloadReader, SEED_TEXT_MAX } from '../preload';
+import { preloadReader, SEED_INDEX_MAX, SEED_TEXT_MAX } from '../preload';
 import { seedCallKey, type ReaderSeed } from '../reader-seed';
 import { leadParagraphs, leadText } from '@/lib/reader-lead';
 import type { ReaderInitialChapter } from 'book-index-ui';
@@ -270,7 +270,10 @@ async function duiduPreloadUrls(id: string, s: Loaded): Promise<{ href: string; 
     const files = ['char_file', 'punct_file', 'cord_file', 'entity_file', 'norm_file']
         .map((k) => ({ k, f: pick(k) }))
         .filter((x): x is { k: string; f: string } => ok(x.f));
-    const urls = await Promise.all(files.map(async ({ k, f }) => {
+    // 版本目录（index.json）太大没随页面带（SEED_INDEX_MAX）时，浏览器要自己取，而且它是取对读数据前的必经一步：一并 preload，
+    // 与 JS 下载并行（12-21 实测大书这一步在水合后串行占约 0.9 秒）。地址与 cos-storage 的 getTextIndex 一致。
+    const indexFile = s.checked.index && JSON.stringify(s.checked.index).length > SEED_INDEX_MAX ? [{ k: 'index_file', f: 'index.json' }] : [];
+    const urls = await Promise.all([...indexFile, ...files].map(async ({ k, f }) => {
         const href = await getCurrentUrlServer(`items/${id}/${d.key}/${f}`).catch(() => null);
         return href ? { href, ...(k === 'cord_file' ? { media: WIDE_MEDIA } : {}) } : null;
     }));

@@ -3,7 +3,7 @@
  */
 jest.mock('book-index-ui', () => ({ setImageSourceResolver: jest.fn() }));
 import { pickGrid, affineOf, applyH, commonsImageUrl, invert3, parseWarpUrl, validCommons, warpTriangles } from '../commons-warp';
-import { canvasesToImages } from '../facsimile';
+import { canvasesToImages, halfCommons } from '../facsimile';
 
 // 页表 96mid1ogzk/05/r004 第 0001 页（右半叶）算出的矩阵，见 ops/tests/test_commons_warp.py
 const M = [0.8, 0.01, -2800, -0.005, 0.8, -2580, 0, 0, 1];
@@ -66,6 +66,44 @@ describe('commons-warp', () => {
         expect(cm[0].alt).toContain('Wikimedia Commons');
         const none = canvasesToImages([{ ...canvas, 'bim:commons': undefined } as any], { commons: true });
         expect(none[0].url).toContain('data.openguji.com');
+    });
+
+    it('halfCommons：3840 档 → 1920 档，矩阵前两列乘 2，缩略图上同一点映射到同一个页图点', () => {
+        const h = halfCommons(COMMONS)!;
+        expect(h.url).toContain('-1920px-');
+        expect(h.url).not.toContain('3840');
+        expect([h.width, h.height]).toEqual([1920, 2710]);
+        // 3840 档的点 (x,y) 对应 1920 档的 (x/2,y/2)：两个矩阵映射到同一个页图点
+        for (const [x, y] of [[3000, 3500], [100, 200], [3800, 5400]]) {
+            const a = applyH(M, x, y);
+            const b = applyH(h.matrix, x / 2, y / 2);
+            expect(b[0]).toBeCloseTo(a[0], 6);
+            expect(b[1]).toBeCloseTo(a[1], 6);
+        }
+        // 不是 3840 档：不换
+        expect(halfCommons({ ...COMMONS, width: 1920 })).toBeNull();
+        expect(halfCommons({ ...COMMONS, url: COMMONS.url.replace('3840px', '2400px') })).toBeNull();
+    });
+
+    it('canvasesToImages reading：阅读与预取读 1920 档，放大（hiresUrl）与完整书页仍是 3840 档；不传 reading 时不变（校对页）', () => {
+        const canvas = {
+            id: 'https://data.openguji.com/iiif/96mid1ogzk/canvas/05/0001', width: 1824, height: 2575, 'bim:commons': COMMONS,
+            items: [{ items: [{ body: { items: [{ id: 'https://data.openguji.com/iiif/96mid1ogzk/05/0001/full/1200,/0/default.webp' }] } }] }],
+        };
+        const [full] = canvasesToImages([canvas as any], { commons: true });
+        expect(full.url).toBe(full.hiresUrl);
+        expect(full.url).toContain('-3840px-');
+        const [rd] = canvasesToImages([canvas as any], { commons: true, reading: true });
+        const half = parseWarpUrl(rd.url)!;
+        expect(half.src).toContain('-1920px-');
+        expect(half.w).toBe(1824);
+        expect(half.h).toBe(2575);
+        expect(half.matrix).toEqual(halfCommons(COMMONS)!.matrix);
+        expect(rd.hiresUrl).toBe(full.url);
+        expect((rd as any).seq).toBe('0001');
+        // 国内（不走 Commons）时 reading 不起作用
+        const [cn] = canvasesToImages([canvas as any], { reading: true });
+        expect(cn.url).toContain('data.openguji.com');
     });
 
     it('canvasesToImages：seq 取 canvas id 尾段（页序编号），尾段不是四位数字时退回图片 URL', () => {

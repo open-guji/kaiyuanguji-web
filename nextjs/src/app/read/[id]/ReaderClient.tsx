@@ -13,7 +13,7 @@ import { loadProofIndex, parsePending, proofInvite } from '@/lib/proofing';
 import ProofingNotice from './ProofingNotice';
 import type { ReadTextRow } from '@/lib/read-texts';
 import { textVersionsOf, type TextVersions } from './TextVersionChip';
-import { loadFacsimile } from '@/lib/facsimile';
+import { loadReadingFacsimile } from '@/lib/facsimile';
 import { getJson, TEXT_FILE_BASE } from '@/lib/text-file';
 import { SITE_NAME } from '@/lib/constants';
 import { findChapter, parseReaderSegments, readerPath, readerTitle, readerVersionName, splitReaderPathname, type ReaderSel } from '@/lib/reader-route';
@@ -355,7 +355,7 @@ function Reader({ id, initial, bookTitle, edition, sources, seed, lead }: Reader
                 initialChapter={lead}
                 hideSupersededVersions
                 versionSelect={false}
-                resolveFacsimile={loadFacsimile}
+                resolveFacsimile={loadReadingFacsimile}
                 onEntityNavigate={(target, e) => { e.preventDefault(); onNavigate(target); }}
             />
         </div>

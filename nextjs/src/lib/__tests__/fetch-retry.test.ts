@@ -154,3 +154,49 @@ describe('fetchRetry 海外镜像', () => {
         expect(f.mock.calls.map(c => c[0])).toEqual([`${DATA}/latest.json`]);
     });
 });
+
+describe('fetchRetry 页面已 preload 的地址', () => {
+    const orig = globalThis.fetch;
+    const DATA = 'https://data.openguji.com';
+    const MIRROR = 'https://bookdata.open-guji.com';
+    const URL_ = `${DATA}/current/items/a/default/002.char.reader.json?v=k`;
+    afterEach(async () => {
+        globalThis.fetch = orig;
+        document.head.innerHTML = '';
+        (await import('../data-mirror')).setMirrorOverride(null);
+    });
+    const addPreload = () => {
+        const l = document.createElement('link');
+        l.rel = 'preload';
+        l.href = URL_;
+        document.head.appendChild(l);
+    };
+
+    it('海外读者：第一次照原地址问主源接 preload，不改道镜像；no-cache 改成默认缓存', async () => {
+        (await import('../data-mirror')).setMirrorOverride(true);
+        addPreload();
+        const f = jest.fn<typeof fetch>().mockResolvedValue(resp(200));
+        globalThis.fetch = f as unknown as typeof fetch;
+        await fetchRetry(URL_, { cache: 'no-cache' }, 2, 1);
+        expect(f.mock.calls.map(c => c[0])).toEqual([URL_]);
+        expect((f.mock.calls[0][1] as RequestInit).cache).toBe('default');
+    });
+    it('preload 的那份失败（522）：重试改问镜像，不再带默认缓存改写', async () => {
+        (await import('../data-mirror')).setMirrorOverride(true);
+        addPreload();
+        const f = jest.fn<typeof fetch>().mockResolvedValueOnce(resp(522)).mockResolvedValueOnce(resp(200));
+        globalThis.fetch = f as unknown as typeof fetch;
+        await fetchRetry(URL_, { cache: 'no-cache' }, 2, 1);
+        expect(f.mock.calls.map(c => c[0])).toEqual([URL_, URL_.replace(DATA, MIRROR)]);
+        expect((f.mock.calls[1][1] as RequestInit).cache).toBe('no-cache');
+    });
+    it('没有 preload 的地址：行为不变（先问镜像、保持 no-cache）', async () => {
+        (await import('../data-mirror')).setMirrorOverride(true);
+        const f = jest.fn<typeof fetch>().mockResolvedValue(resp(200));
+        globalThis.fetch = f as unknown as typeof fetch;
+        await fetchRetry(URL_, { cache: 'no-cache' }, 2, 1);
+        expect(f.mock.calls.map(c => c[0])).toEqual([URL_.replace(DATA, MIRROR)]);
+        expect((f.mock.calls[0][1] as RequestInit).cache).toBe('no-cache');
+    });
+});
+

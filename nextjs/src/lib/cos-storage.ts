@@ -104,9 +104,10 @@ async function lookupBookVersion(id: string): Promise<string | null> {
         let e = _bookVerShards.get(shardKey);
         if (e?.failedAt !== undefined && Date.now() - e.failedAt > BOOK_VER_SHARD_RETRY_MS) e = undefined;
         if (!e) {
-            const globalKey = seededTextVersion() ?? await resolveCosVersion();
+            // 同步放进表里再等全局键：原先先 await 全局键、再登记，同一瞬间进来的两个调用都看到「没有」，各发一次清单请求（12-21 实测同址发了两份）
             const entry: { p: Promise<BookVersionShard | null>; failedAt?: number } = {
-                p: fetchRetry(bookVersionShardUrl(`${COS_BASE}/current`, shardKey, globalKey))
+                p: Promise.resolve(seededTextVersion() ?? resolveCosVersion())
+                    .then(globalKey => fetchRetry(bookVersionShardUrl(`${COS_BASE}/current`, shardKey, globalKey)))
                     .then(r => (r.ok ? r.json() : null))
                     .then(j => parseBookVersionShard(j))
                     .catch(() => null),
@@ -712,13 +713,22 @@ export function createCosStorage(): IndexStorage {
     }
 
     // 现行布局下取 current/ 里一份阅读文本（地址带这本书的 bookVer）；不存在／出错返回 null
-    async function getTextRawLegacy(relPath: string): Promise<string | null> {
-        try {
-            const res = await fetchRetry(`${COS_BASE}/current/${relPath}?v=${await versionKeyForPath(relPath)}`, { cache: 'no-cache' });
-            return res.ok ? await res.text() : null;
-        } catch {
-            return null;
-        }
+    // 同一地址同时在途的请求合并成一个（阅读器的几处都会取版本目录，12-21 实测 171KB 的 index.json 同时发了两份）；结束就清掉，不当缓存用
+    const rawInflight = new Map<string, Promise<string | null>>();
+    function getTextRawLegacy(relPath: string): Promise<string | null> {
+        const hit = rawInflight.get(relPath);
+        if (hit) return hit;
+        const p = (async () => {
+            try {
+                const res = await fetchRetry(`${COS_BASE}/current/${relPath}?v=${await versionKeyForPath(relPath)}`, { cache: 'no-cache' });
+                return res.ok ? await res.text() : null;
+            } catch {
+                return null;
+            }
+        })();
+        rawInflight.set(relPath, p);
+        void p.finally(() => { if (rawInflight.get(relPath) === p) rawInflight.delete(relPath); });
+        return p;
     }
     async function getTextJsonLegacy(relPath: string): Promise<Record<string, unknown> | null> {
         const raw = await getTextRawLegacy(relPath);
