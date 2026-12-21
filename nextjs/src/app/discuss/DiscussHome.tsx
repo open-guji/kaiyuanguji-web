@@ -12,6 +12,7 @@ import { useSource } from '@/components/common/SourceContext';
 import { getTransport } from '@/lib/transport';
 import PostCard from '@/components/discuss/PostCard';
 import FeedbackImages from '@/components/feedback/FeedbackImages';
+import { useDiscussTitle } from './useDiscussTitle';
 
 const line = { borderColor: 'var(--color-tint-2)' };
 
@@ -31,6 +32,7 @@ export function buildTimeline(fbs: FbRow[], books: { book: string; open: number;
 const day = (at: number) => new Date(at).toISOString().slice(0, 10);
 
 export default function DiscussHome() {
+    useDiscussTitle(['最近討論']);
     const { open } = useFeedback();
     const { rows, titles } = useActiveBooks();
     const { convert } = useConvert();
