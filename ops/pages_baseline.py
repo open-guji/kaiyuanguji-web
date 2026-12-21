@@ -20,38 +20,41 @@ def call(name, **params):
         return {'error': str(e)[:300]}
 
 
-print('== 按天（UTC）请求与流量，近 31 天 ==')
-r = call('DescribeTimingL7AnalysisData', StartTime=fmt(now - datetime.timedelta(days=31)), EndTime=fmt(now),
-         MetricNames=['l7Flow_request', 'l7Flow_outFlux'], ZoneIds=[ZONE], Interval='day')
-if 'error' in r:
-    print('取不到', r['error'])
-else:
-    series = {}
+def series_of(r):
+    out = {}
     for d in r.get('Data', []):
         for t in d.get('TypeValue', []):
             for p in t.get('Detail', []):
-                series.setdefault(p['Timestamp'], {})[t['Key']] = p['Value']
-    for ts in sorted(series):
-        s = series[ts]
-        print(datetime.datetime.fromtimestamp(ts, datetime.timezone.utc).strftime('%m-%d'),
-              f"请求 {s.get('l7Flow_request',0):>10}  流量GB {s.get('l7Flow_outFlux',0)/1e9:8.2f}")
+                out.setdefault(t['Key'], {})[p['Timestamp']] = p['Value']
+    return out
 
-print('\n== 缓存状态（按天） ==')
-r = call('DescribeTimingL7CacheData', StartTime=fmt(now - datetime.timedelta(days=31)), EndTime=fmt(now),
-         MetricNames=['l7Cache_request'], ZoneIds=[ZONE], Interval='day')
-if 'error' in r:
-    print('取不到', r['error'])
-else:
-    for d in r.get('Data', []):
-        for t in d.get('TypeValue', []):
-            print(t.get('Key'), [(datetime.datetime.fromtimestamp(p['Timestamp'], datetime.timezone.utc).strftime('%m-%d'), p['Value']) for p in t.get('Detail', [])])
+def by_day(metrics_fn, name, metric_names, extra=None):
+    print(f'== {name}（UTC 按天，hour 粒度汇总）==')
+    tot = {}
+    for a in range(31, 0, -7):
+        st = now - datetime.timedelta(days=a); en = min(now, now - datetime.timedelta(days=a - 7))
+        r = call(metrics_fn, StartTime=fmt(st), EndTime=fmt(en), MetricNames=metric_names, ZoneIds=[ZONE], Interval='hour', **(extra or {}))
+        if 'error' in r:
+            print('取不到', r['error']); continue
+        if not r.get('Data'):
+            print('空', json.dumps(r)[:300]); continue
+        for k, v in series_of(r).items():
+            for ts, val in v.items():
+                dk = datetime.datetime.fromtimestamp(ts, datetime.timezone.utc).strftime('%m-%d')
+                tot.setdefault(dk, {}).setdefault(k, 0)
+                tot[dk][k] += val
+    for dk in sorted(tot):
+        print(dk, '  '.join(f"{k}={v/1e9:.2f}G" if 'lux' in k.lower() else f"{k}={v:.0f}" for k, v in tot[dk].items()))
+
+by_day('DescribeTimingL7AnalysisData', '请求与流量', ['l7Flow_request', 'l7Flow_outFlux'])
+by_day('DescribeTimingL7CacheData', '缓存请求', ['l7Cache_request'])
 
 # 基线日：12-15 / 12-16（爬虫前），及 12-21 对照
-for day in ('2026-12-15', '2026-12-16'):
+for day in ('2026-12-10', '2026-12-13'):
     st = datetime.datetime.fromisoformat(day + 'T00:00:00+00:00')
     en = st + datetime.timedelta(days=1)
     print(f'\n===== {day} UTC 前几名 =====')
-    for metric in ('l7Flow_request_url', 'l7Flow_request_host', 'l7Flow_request_ua_browser', 'l7Flow_request_country', 'l7Flow_request_statusCode', 'l7Flow_request_ua', 'l7Flow_request_sip', 'l7Flow_request_cacheStatus'):
+    for metric in ('l7Flow_request_url', 'l7Flow_request_country', 'l7Flow_request_ua_browser', 'l7Flow_request_sip'):
         r = call('DescribeTopL7AnalysisData', StartTime=fmt(st), EndTime=fmt(en), MetricName=metric, Limit=20, ZoneIds=[ZONE])
         print(f'\n-- {metric}')
         if 'error' in r:
