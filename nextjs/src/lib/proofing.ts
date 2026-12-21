@@ -142,6 +142,14 @@ export interface PendingExtras {
     u?: number;
 }
 
+/** 字外面的线框（guji-annotation v0.1 frame）；role 只配圈；span＝从本格起框几格（圈恒 1，缺省 1） */
+export interface CellFmt {
+    kind: 'none' | 'circle' | 'shuming' | 'square' | 'other';
+    role?: 'stroke_count' | 'zeng';
+    span?: number;
+    note?: string;
+}
+
 export interface PendingCell extends PendingExtras {
     /** 格号；合审（跨册）时是「册|格号」组合键（册内格号不唯一），原格号用 `rawA` 取 */
     a: string;
@@ -1220,6 +1228,8 @@ export interface ReviewDraft {
     note?: string;
     /** 「磨损、污渍」勾选：字认得出、照常定字，但这张图不入字形库、不当训练样本（沿用 manager／cv 的 no_glyph_lib 标记）；没勾不带 */
     no_glyph_lib?: boolean;
+    /** 格式（判字的第二部分，独立于 choice）：字外面的线框。none＝人认为没有框（撤 cv 误检）；没标不带 */
+    fmt?: CellFmt;
     /** 提交时页面显示的机器读字 */
     shown?: string;
     /** 字从哪儿点来（见 Pick）；带了字（char）才带 */

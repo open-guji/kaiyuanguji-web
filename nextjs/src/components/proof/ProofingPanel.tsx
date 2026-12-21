@@ -22,6 +22,7 @@ import {
     loadProofIndexLive, canonicalProofVol, volTitle, proofState, versionKeys, chapterTitles, buildToc, isAllVol, mergedKey, rawA, type ProofingLoad, type TocEntry,
     ALT_SHOW, releasedGroup, type AltCand, pickFields, type Pick,
     QUICK_GROUPS, quickPick, readDefer, writeDefer, type AiAnalysis,
+  type FrameGeom, type CellFmt,
 } from '@/lib/proofing';
 
 /** 书影一页：阅读档、原图档地址与像素宽高 */
@@ -123,14 +124,14 @@ const BTN_CLASS = 'hover:brightness-95 active:brightness-90 disabled:hover:brigh
 interface CellRowProps {
     cell: PendingCell;
     imageUrl: string | null;
-    crop: { box: [number, number, number, number]; canvasWidth: number; estimated?: boolean } | null;
+    crop: { box: [number, number, number, number]; canvasWidth: number; estimated?: boolean; frame?: FrameGeom } | null;
     /** 没有框，但这一页在书影里（整页可看） */
     pageOnly?: boolean;
     done?: string;
     /** 后台提交最终失败的错误（该格已恢复为待审） */
     failedErr?: string;
     /** advance：提交后自动跳下一张（正常字符选字、或非正常字符点「确认」才跳） */
-    onSubmit: (cell: PendingCell, choice: ReviewChoice, char?: string, pick?: Pick, note?: string, advance?: boolean, alt?: string, worn?: boolean) => Promise<string | null>;
+    onSubmit: (cell: PendingCell, choice: ReviewChoice, char?: string, pick?: Pick, note?: string, advance?: boolean, alt?: string, worn?: boolean, fmt?: CellFmt) => Promise<string | null>;
     context: CellContext | null;
     pendingSet: Set<string>;
     selected: boolean;
@@ -368,6 +369,20 @@ function AltGrid({ alt, busy, picked: pickedChar, onPick }: {
     );
 }
 
+type FmtKind = 'none' | 'circle' | 'shuming' | 'square' | 'other';
+const FMT_OPTS: { kind: FmtKind; label: string }[] = [
+    { kind: 'none', label: '无' }, { kind: 'circle', label: '圈' }, { kind: 'shuming', label: '八角书名框' }, { kind: 'square', label: '方框' }, { kind: 'other', label: '其他' },
+];
+/** cord 框几何种类 → 格式（cv frame_detect：k=c 圈、k=s 八角书名框）；没有框几何＝无 */
+function fmtKindOfFrame(f?: FrameGeom): FmtKind { return f?.k === 'c' ? 'circle' : f?.k === 's' ? 'shuming' : 'none'; }
+/** 要随票交的格式：选了框就交；选「无」只在 cv 找到了框时才交（撤误检）；其余不交 */
+function buildFmt(kind: FmtKind, machine: FmtKind, role: '' | 'stroke_count' | 'zeng', span: number, note: string): CellFmt | undefined | 'need_note' {
+    if (kind === 'none') return machine !== 'none' ? { kind: 'none' } : undefined;
+    const n = note.trim();
+    if (kind === 'other' && !n) return 'need_note';
+    return { kind, ...(kind === 'circle' && role ? { role } : {}), ...(kind !== 'circle' && span > 1 ? { span } : {}), ...(kind === 'other' ? { note: n } : {}) };
+}
+
 function CellRow({ cell, imageUrl, crop, pageOnly, done, failedErr, onSubmit, context, pendingSet, selected, onSelect, extra }: CellRowProps) {
     const [custom, setCustom] = useState('');
     const [note, setNote] = useState('');
@@ -377,6 +392,13 @@ function CellRow({ cell, imageUrl, crop, pageOnly, done, failedErr, onSubmit, co
     const [noteOpen, setNoteOpen] = useState(false);
     // 「磨损、污渍」（可选勾选，Sheldon 12-15）：字认得出、可以定，但图被磨损或污渍弄脏，不适合入字形库；随票交 no_glyph_lib
     const [worn, setWorn] = useState(false);
+    // 格式（Sheldon 12-20：判字分「识字＋识格式」，两件事各自独立，字和格式可同时有值）：字外面有没有线框（圈、八角书名框、方框）。
+    // 缺省按 cv 找到的框预选（cord 框几何 k=c 圈、k=s 八角框），读者认可或改；选「无」＝认为没有框（撤 cv 的误检）
+    const machineFmt = fmtKindOfFrame(crop?.frame);
+    const [fmtKind, setFmtKind] = useState<FmtKind>(machineFmt);
+    const [fmtRole, setFmtRole] = useState<'' | 'stroke_count' | 'zeng'>('');
+    const [fmtSpan, setFmtSpan] = useState(1);
+    const [fmtNote, setFmtNote] = useState('');
     const [sentNote, setSentNote] = useState<string | null>(null);
     const lastPick = useRef<Pick | undefined>(undefined);
     const pre = useMemo(() => preselect(cell), [cell]);
@@ -392,7 +414,9 @@ function CellRow({ cell, imageUrl, crop, pageOnly, done, failedErr, onSubmit, co
         const noChar = choice === 'figure' || choice === 'unrec' || choice === 'ai_confirm_none';   // 图形、认不出的字、非字：不带字
         const wornOk = !noChar && choice !== 'unsure' && choice !== 'released_unsure';   // 这些档本来就不进字形库／不定字，勾了也不交
         const a = choice === 'figure' || choice === 'unrec' ? [...n].slice(0, 60).join('') : '';   // 图形说明／认不出字的部件描述就写在下面的备注框里
-        const e = await onSubmit(cell, choice, noChar ? undefined : char, noChar ? undefined : pick, n || undefined, advance, a || undefined, wornOk && worn ? true : undefined);
+        const fmt = choice === 'ai_confirm_none' ? undefined : buildFmt(fmtKind, machineFmt, fmtRole, fmtSpan, fmtNote);
+        if (fmt === 'need_note') { setBusy(false); setErr('格式选了「其他」，请写一句是什么框'); return; }
+        const e = await onSubmit(cell, choice, noChar ? undefined : char, noChar ? undefined : pick, n || undefined, advance, a || undefined, wornOk && worn ? true : undefined, fmt);
         setBusy(false);
         if (e) setErr(e);
         else setSentNote(n);
@@ -461,6 +485,28 @@ function CellRow({ cell, imageUrl, crop, pageOnly, done, failedErr, onSubmit, co
                         style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 6, fontSize: 12, color: worn ? '#8a3d06' : '#6b5a48', cursor: busy ? 'default' : 'pointer' }}>
                         <input type="checkbox" checked={worn} disabled={busy} onChange={e => setWorn(e.target.checked)} />磨损、污渍
                     </label>
+                    <div data-testid="fmt-box" title="格式和认字是两件事：字外面刻着线框（圈、八角书名框、方框）就在这里标出；字照常按上面定，不用因为带框改选别的项（可选）"
+                        style={{ marginTop: 8, fontSize: 12, color: '#6b5a48', display: 'flex', flexDirection: 'column', gap: 4, maxWidth: 170 }}>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>字外的框
+                            <select data-testid="fmt-kind" value={fmtKind} disabled={busy} onChange={e => { setFmtKind(e.target.value as FmtKind); setFmtSpan(1); }} style={{ fontSize: 12, padding: '1px 2px' }}>
+                                {FMT_OPTS.map(o => <option key={o.kind} value={o.kind}>{o.label}</option>)}
+                            </select>
+                        </label>
+                        {fmtKind !== 'none' && fmtKind === machineFmt && <span data-testid="fmt-machine" style={{ ...CHIP, background: '#e8eefc', color: '#1e3a8a', alignSelf: 'flex-start' }}>机器识别，请核对</span>}
+                        {fmtKind === 'circle' && (
+                            <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>圈里是
+                                <select data-testid="fmt-role" value={fmtRole} disabled={busy} onChange={e => setFmtRole(e.target.value as '' | 'stroke_count' | 'zeng')} style={{ fontSize: 12, padding: '1px 2px' }}>
+                                    <option value="">字（自动判）</option><option value="stroke_count">笔画数</option><option value="zeng">「增」</option>
+                                </select>
+                            </label>
+                        )}
+                        {(fmtKind === 'shuming' || fmtKind === 'square' || fmtKind === 'other') && (
+                            <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>从本格起框
+                                <input data-testid="fmt-span" type="number" min={1} max={8} value={fmtSpan} disabled={busy} onChange={e => setFmtSpan(Math.max(1, Math.min(8, Number(e.target.value) || 1)))} style={{ width: 40, fontSize: 12 }} />格
+                            </label>
+                        )}
+                        {fmtKind === 'other' && <input data-testid="fmt-note" value={fmtNote} disabled={busy} placeholder="是什么框（必填）" onChange={e => setFmtNote(e.target.value)} style={{ fontSize: 12 }} />}
+                    </div>
                 </div>
                 <div style={{ flex: '1 1 260px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
                     {cell.sent && <SentLine sent={cell.sent} at={rawA(cell.a)} />}
@@ -1057,14 +1103,14 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
         if (nextDefer) writeDefer(book, v, nextDefer.filter(k => mine(k) && itemOf.has(k)).map(k => itemOf.get(k)!));
     }, [merged, book]);
 
-    const submitCell = useCallback((cell: PendingCell, fields: { choice: ReviewChoice; char?: string; alt?: string; note?: string; pick?: Pick; worn?: boolean }) => {
+    const submitCell = useCallback((cell: PendingCell, fields: { choice: ReviewChoice; char?: string; alt?: string; note?: string; pick?: Pick; worn?: boolean; fmt?: CellFmt }) => {
         if (!cell.item) return Promise.resolve('这一格缺少条目编号，请刷新页面后再提交');
         const info = loaded[volOf(cell)];
         const cut = info ? cutConflict(cell, info.order, info.pos) : { conflict: false };
         if (cut.conflict) return Promise.resolve('这一格的字格编号与框不是同一次切分的，已标为冲突、没有提交，请告知整理组');
-        const { choice, char, alt, note, pick, worn } = fields;
+        const { choice, char, alt, note, pick, worn, fmt } = fields;
         return submitReview({ book, vol: volOf(cell), a: rawA(cell.a), ...itemFields(cell), ...(cut.uBox ? { u_box: cut.uBox } : {}), choice, ...(char ? { char } : {}), ...(choice === 'figure' && alt ? { alt } : {}), ...(choice === 'unrec' && alt ? { unk: alt } : {}), ...(cell.c ? { shown: cell.c } : {}),
-            ...(note ? { note } : {}), ...(worn ? { no_glyph_lib: true } : {}), ...(char ? pickFields(pick, cell.cands?.by) : {}) }, getAid(), undefined, undefined, 3000);
+            ...(note ? { note } : {}), ...(worn ? { no_glyph_lib: true } : {}), ...(fmt ? { fmt } : {}), ...(char ? pickFields(pick, cell.cands?.by) : {}) }, getAid(), undefined, undefined, 3000);
     }, [book, volOf, loaded]);
 
     // 乐观提交：点完先在本地记下、马上收起这一格跳下一张，接口在后台排队慢慢发；最终失败再把这一格恢复为待审并报错。
@@ -1083,7 +1129,7 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
     const doneRef = useRef(done);
     doneRef.current = done;
 
-    const submitOptimistic = useCallback((cell: PendingCell, fields: { choice: ReviewChoice; char?: string; alt?: string; note?: string; pick?: Pick; worn?: boolean }): string | null => {
+    const submitOptimistic = useCallback((cell: PendingCell, fields: { choice: ReviewChoice; char?: string; alt?: string; note?: string; pick?: Pick; worn?: boolean; fmt?: CellFmt }): string | null => {
         const v = volOf(cell);
         if (!cell.item) return '这一格缺少条目编号，请刷新页面后再提交';
         const itemId = cell.item;
@@ -1117,8 +1163,8 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
         return () => window.removeEventListener('beforeunload', h);
     }, [inflight]);
 
-    const onSubmit = useCallback(async (cell: PendingCell, choice: ReviewChoice, char?: string, pick?: Pick, note?: string, advance?: boolean, alt?: string, worn?: boolean) => {
-        const e = submitOptimistic(cell, { choice, char, alt, note, pick, worn });
+    const onSubmit = useCallback(async (cell: PendingCell, choice: ReviewChoice, char?: string, pick?: Pick, note?: string, advance?: boolean, alt?: string, worn?: boolean, fmt?: CellFmt) => {
+        const e = submitOptimistic(cell, { choice, char, alt, note, pick, worn, fmt });
         if (e) return e;
         // 「只看还没回应的」勾着时，刚交上的这一张马上收起（用户 10-26）；在跳走之前先收，下一张照算
         if (advance) { setHiddenDone(prev => (prev.has(cell.a) ? prev : new Set(prev).add(cell.a))); setAdvanceFrom(cell.a); }   // 选了字或点「确认」自动跳到下一张没回应的（调研 A D1）

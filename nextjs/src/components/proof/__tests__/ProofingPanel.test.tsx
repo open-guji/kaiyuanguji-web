@@ -382,6 +382,37 @@ describe('精校页显示（GUJI-557）', () => {
         expect(body(3)).toMatchObject({ choice: 'unsure', char: '末', pick_src: 'custom' });
     });
 
+    it('格式（12-20）：cv 找到圈的格预选「圈」并标机器识别；字照常定，票里带 fmt；选「无」撤误检带 {kind:none}；没框的格不带 fmt', async () => {
+        const fetchSpy = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ success: true }) });
+        (global as { fetch?: unknown }).fetch = fetchSpy;
+        const fcord = {
+            boxes: new Map([['9:1:2', [100, 200, 50, 60]], ['9:1:3', [100, 300, 50, 60]]]),
+            frames: new Map([['9:1:2', { k: 'c', p: [125, 230, 28] }]]),
+            pages: new Map([[9, { seq: '0009', width: 1000, height: 1500 }]]),
+            iiifVol: '01',
+        };
+        loadProofing.mockResolvedValue({
+            status: 'ok', cord: fcord, order: [{ a: '9:1:2', c: '二' }, { a: '9:1:3', c: '三' }], versionKey: 'default', pendingFile: '001.pending.json',
+            pending: { cells: withItems([{ a: '9:1:2', c: '二', cand: [{ c: '二' }] }, { a: '9:1:3', c: '三', cand: [{ c: '三' }] }]) },
+        });
+        loadFacsimile.mockResolvedValue([{ seq: '0009', url: 'https://x/0009/full/1200,/0/default.webp', hiresUrl: 'https://x/0009/full/1000,/0/default.webp', width: 1000, height: 1500 }]);
+        render(<ProofingClient book="b14" vol="vol01" />);
+        const cards = await screen.findAllByTestId('cell-card');
+        const c1 = within(cards[0]);
+        expect((c1.getByTestId('fmt-kind') as HTMLSelectElement).value).toBe('circle');
+        expect(c1.getByTestId('fmt-machine')).toBeTruthy();
+        fireEvent.click(c1.getByRole('button', { name: /二/ }));
+        await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+        const body = (i: number) => JSON.parse(fetchSpy.mock.calls[i][1].body);
+        expect(body(0)).toMatchObject({ choice: 'char', char: '二', fmt: { kind: 'circle' } });
+        // 没框的格：缺省无，不带 fmt
+        const c2 = within((await screen.findAllByTestId('cell-card')).find(el => el.id === 'cell-9:1:3')!);
+        expect((c2.getByTestId('fmt-kind') as HTMLSelectElement).value).toBe('none');
+        fireEvent.click(c2.getByRole('button', { name: /三/ }));
+        await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2));
+        expect(body(1).fmt).toBeUndefined();
+    });
+
     it('叠格（圈十五）：.1/.2 并成一张卡，一个框写「十五」自动拆成两票，各带自己的条目、格号和单字', async () => {
         const fetchSpy = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ success: true }) });
         (global as { fetch?: unknown }).fetch = fetchSpy;

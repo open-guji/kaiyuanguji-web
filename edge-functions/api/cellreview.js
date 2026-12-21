@@ -39,6 +39,12 @@ export { optU, optUPair, U_MAX };
 export const CHOICES = ['char', 'none', 'unsure', 'cut', 'jiazhu', 'main', 'figure', 'unrec', 'damaged', 'ai_confirm_none', 'released_unsure'];
 // ai_confirm_none（网页「非字」：判这格没有字；collect 落 v=nochar_ack，level 随投票人角色，不写 □、不删格）与 released_unsure（放行错判给不出字；落 v=release_withdraw）：GM2 12-04，定稿前不上线写库
 // unk_desc（补描述，GM4 PUA 流程 12-05）：book-text 里已落成 □＋unk 的格（没有待审条目）补部件描述或改判；不带 item，要 a＋u；只收 unrec／figure／damaged（阙文）
+// fmt（格式，Sheldon 12-20：判字分「识字＋识格式」，格式独立于 choice）：这一格的字外面有没有线框。kind＝none（人认为没有框，用来撤 cv 的误检）｜circle 圈｜
+// shuming 八角书名框｜square 方框｜other（必带 note）；role 只配 circle（stroke_count 圈内是笔画数｜zeng 圈内是「增」）；span＝从本格起框住几格（读序，含本格；circle 恒 1）。
+// 与 guji-annotation v0.1（guji-format spec 11）同一套词；下游 land_web 写进人裁事件 payload.fmt，再合进标注层（人＞cv）。
+export const FMT_KINDS = ['none', 'circle', 'shuming', 'square', 'other'];
+export const FMT_ROLES = ['stroke_count', 'zeng'];
+export const FMT_SPAN_MAX = 8;
 const UNK_DESC_CHOICES = ['unrec', 'figure', 'damaged'];
 // 选的字从哪儿点来（只用来量相似字有没有用，下游不据此落裁决）：候选、相似字、机器读字、自己写、确认预勾、特殊符号
 export const PICK_SRCS = ['cand', 'alt', 'machine', 'custom', 'preselect', 'symbol'];
@@ -78,6 +84,33 @@ const json = (headers, status, body) => new Response(JSON.stringify(body), { sta
 export function isSingleChar(v) {
   // 排除控制符（Cc）、格式符（Cf，含零宽）、各类空白分隔符（Z）；不限定汉字——古籍里有私用区造字
   return typeof v === 'string' && [...v].length === 1 && !/[\p{Cc}\p{Cf}\p{Z}]/u.test(v);
+}
+
+/** 校验 fmt（格式）；缺省不存。ai_confirm_none（判无字）不收格式 */
+export function validateFmt(raw, choice) {
+  if (raw === undefined || raw === null) return {};
+  if (typeof raw !== 'object' || Array.isArray(raw)) return { error: 'fmt 须为对象' };
+  if (choice === 'ai_confirm_none') return { error: '非字不带格式（fmt）' };
+  const { kind, role, span, note } = raw;
+  if (typeof kind !== 'string' || !FMT_KINDS.includes(kind)) return { error: 'fmt.kind 无效' };
+  const out = { kind };
+  if (role !== undefined && role !== null && role !== '') {
+    if (kind !== 'circle') return { error: 'fmt.role 只配圈（circle）' };
+    if (!FMT_ROLES.includes(role)) return { error: 'fmt.role 无效' };
+    out.role = role;
+  }
+  if (span !== undefined && span !== null) {
+    if (!Number.isInteger(span) || span < 1 || span > FMT_SPAN_MAX) return { error: 'fmt.span 无效' };
+    if (kind === 'circle' || kind === 'none') { if (span !== 1) return { error: '圈只框一格（span=1）' }; }
+    else if (span > 1) out.span = span;
+  }
+  if (note !== undefined && note !== null && note !== '') {
+    if (typeof note !== 'string') return { error: 'fmt.note 须为字符串' };
+    if ([...note].length > NOTE_MAX) return { error: `fmt.note 不能超过 ${NOTE_MAX} 字` };
+    out.note = note.trim();
+  }
+  if (kind === 'other' && !out.note) return { error: 'fmt.kind=other 必须写说明（fmt.note）' };
+  return { value: out };
 }
 
 /** 校验并规整一条意见；失败返回 { error } */
@@ -158,6 +191,8 @@ export function validateReview(body) {
     if (typeof body.no_glyph_lib !== 'boolean') return { error: 'no_glyph_lib 须为布尔' };
     noGlyphLib = body.no_glyph_lib;
   }
+  const fmtv = validateFmt(body.fmt, choice);
+  if (fmtv.error) return { error: fmtv.error };
   let shown = '';
   if (body.shown !== undefined && body.shown !== null) {
     if (typeof body.shown !== 'string' || [...body.shown].length > SHOWN_MAX) return { error: 'shown 无效' };
@@ -182,7 +217,7 @@ export function validateReview(body) {
       pick.cands_by = body.cands_by;
     }
   }
-  return { value: { book, vol: normalizeVol(vol), ...(a ? { a } : {}), ...(uv.value ? { u: uv.value } : {}), ...(unkDesc ? { kind: 'unk_desc' } : {}), ...itemF, choice, ...(char ? { char } : {}), ...(alt ? { alt } : {}), ...(unk ? { unk } : {}), ...(noGlyphLib ? { no_glyph_lib: true } : {}), note, shown, ...pick, aid: body.aid } };
+  return { value: { book, vol: normalizeVol(vol), ...(a ? { a } : {}), ...(uv.value ? { u: uv.value } : {}), ...(unkDesc ? { kind: 'unk_desc' } : {}), ...itemF, choice, ...(char ? { char } : {}), ...(alt ? { alt } : {}), ...(unk ? { unk } : {}), ...(noGlyphLib ? { no_glyph_lib: true } : {}), ...(fmtv.value ? { fmt: fmtv.value } : {}), note, shown, ...pick, aid: body.aid } };
 }
 
 /** 按 IP 的固定窗口限速；max／prefix 缺省是精校的口径，charfix 传自己的（互不占名额） */
