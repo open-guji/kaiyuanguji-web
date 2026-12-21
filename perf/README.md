@@ -80,3 +80,12 @@ npm run perf -- --profiles=fast,slow-4g
 - 初始值是按 2026-09-02 夜间基线放宽约 1.5 倍定的；10-01 按近 14 晚实测收过一次（首页 LCP 6000→4500、命中首字节 3000→1000，依据与余量见 `thresholds.json` 开头）。条目页 LCP 门槛（`I1-item-page`，现 10000）数据只有一晚，攒够 7 晚再收。再收紧时：取最近夜间 `perf-report-*` 工件里 fast 档 `runs[].timing.lcp` 的最大值 ×1.3。
 
 本地：`npm run perf -- --profiles=fast --scenarios=A1-home,I1-item-page` 之后 `npx tsx gate.ts [--target=…]`；判定逻辑的测试 `npx tsx --test gate.test.ts`。
+
+## 历史留存与趋势（12-21，性能监控方案 层 2）
+
+夜间 `perf-prod` 跑完门槛后，`history.ts` 把一晚压成一行 JSON（各场景 fast 档的 LCP／FCP／CLS／字节／请求数、条目页命中首字节的中位数与 p90、阅读页两档、门槛是否通过），CI 推到孤儿分支 **`perf-data`** 的 `history/<UTC 日期>.json`（同一天重跑覆盖）。工件只留 30 天，趋势要看这个分支。
+
+- 报告里新增：CLS（取最大会话窗口，同 web-vitals 口径）、按域名的下行字节（第三方一眼可见）。
+- 门槛里 CLS 先只警告（> 0.25，Google 的「差」线），不判红；等 `/index` 与阅读页修好再收紧成门槛。
+- 本地：`npx tsx history.ts --out=out`；测试 `npx tsx --test history.test.ts gate.test.ts`。
+- 方案全文见项目共享目录 `web/性能监控与基准-方案.md`；真实读者的指标（RUM）见 `docs/日志方案.md` 末节。

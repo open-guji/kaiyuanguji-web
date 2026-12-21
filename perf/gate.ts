@@ -43,7 +43,7 @@ export interface ReaderProbeLite {
 export interface RunLite {
     scenarioId: string;
     profileName: string;
-    timing: { lcp: number | null };
+    timing: { lcp: number | null; cls?: number | null };
     errors: string[];
 }
 
@@ -93,6 +93,17 @@ export function judgeLcp(runs: RunLite[], t: Thresholds): Pick<GateResult, 'brea
         }
     }
     return { breaches, warnings, lcp };
+}
+
+/** 布局抖动（CLS）：先只警告不判红。Google 的「差」线是 0.25；只看 fast 档、门槛表里列出的场景 */
+export const CLS_POOR = 0.25;
+export function clsWarnings(runs: RunLite[], t: Thresholds): string[] {
+    const out: string[] = [];
+    for (const id of Object.keys(t.lcpMs)) {
+        const cls = runs.find((r) => r.scenarioId === id && r.profileName === 'fast')?.timing.cls;
+        if (cls != null && cls > CLS_POOR) out.push(`${id}：CLS ${cls} 超过 ${CLS_POOR}（Google 的「差」线；暂只警告）`);
+    }
+    return out;
 }
 
 /** 阅读页判定：每档一个探针结果（null＝没跑出来） */
@@ -184,7 +195,7 @@ async function main() {
 
     const lcp = judgeLcp(report.runs, thresholds);
     const breaches = [...lcp.breaches];
-    const warnings = [...lcp.warnings];
+    const warnings = [...lcp.warnings, ...clsWarnings(report.runs, thresholds)];
     let ttfbInfo: GateResult['ttfb'] = null;
     try {
         const j = judgeTtfb(await probeTtfb(target, thresholds.itemTtfb), thresholds.itemTtfb);
