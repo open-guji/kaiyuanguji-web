@@ -8,6 +8,8 @@ const AI_TRAINING_BOTS = [
     'GPTBot', 'ClaudeBot', 'anthropic-ai', 'CCBot', 'Google-Extended', 'Applebot-Extended',
     'Amazonbot', 'meta-externalagent', 'FacebookBot', 'cohere-ai', 'cohere-training-data-crawler',
     'Diffbot', 'Omgilibot', 'omgili', 'ImagesiftBot', 'Timpibot', 'AI2Bot', 'Ai2Bot-Dolma', 'Reflectionbot',
+    // 12-21：Exa 的搜索爬虫（渲染页面并反复拉全部 _next/static，12-19 起占 Pages 请求过半、日流量最高约 110GB，是 Makers 套餐费用暴涨主因）
+    'ExaBot', 'ExaSearchBot',
 ];
 
 export default function robots(): MetadataRoute.Robots {

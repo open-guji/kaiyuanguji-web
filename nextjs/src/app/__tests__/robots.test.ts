@@ -30,7 +30,7 @@ describe('app/robots.ts（T1 测试站全禁）', () => {
         expect(result.rules).toEqual([
             { userAgent: '*', allow: '/', disallow: '/private/' },
             expect.objectContaining({ disallow: '/', userAgent: expect.arrayContaining(['SemrushBot']) }),
-            expect.objectContaining({ disallow: '/', userAgent: expect.arrayContaining(['GPTBot', 'ClaudeBot', 'CCBot', 'Reflectionbot']) }),
+            expect.objectContaining({ disallow: '/', userAgent: expect.arrayContaining(['GPTBot', 'ClaudeBot', 'CCBot', 'Reflectionbot', 'ExaSearchBot']) }),
         ]);
         expect(result.sitemap).toContain('/sitemap.xml');
     });
@@ -45,7 +45,7 @@ describe('app/robots.ts（T1 测试站全禁）', () => {
         expect(result.rules).toEqual([
             { userAgent: '*', allow: '/', disallow: '/private/' },
             expect.objectContaining({ disallow: '/', userAgent: expect.arrayContaining(['SemrushBot']) }),
-            expect.objectContaining({ disallow: '/', userAgent: expect.arrayContaining(['GPTBot', 'ClaudeBot', 'CCBot', 'Reflectionbot']) }),
+            expect.objectContaining({ disallow: '/', userAgent: expect.arrayContaining(['GPTBot', 'ClaudeBot', 'CCBot', 'Reflectionbot', 'ExaSearchBot']) }),
         ]);
         expect(result.sitemap).toBe(`${SITE_URL}/sitemap-index.xml`);
     });
