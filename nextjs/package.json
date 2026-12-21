@@ -36,6 +36,7 @@
     "rehype-sanitize": "^6.0.0",
     "remark-frontmatter": "^5.0.0",
     "remark-gfm": "^4.0.1",
+    "web-vitals": "^6.2.3",
     "webtex-cn": "^0.1.4"
   },
   "devDependencies": {
