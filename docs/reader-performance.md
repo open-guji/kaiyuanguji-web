@@ -290,4 +290,5 @@ PR：book-index-manager#229（ui 0.61.0）、#230（ui 0.61.1 首帧）；kaiyua
 - 同址请求重复：清单片（`lookupBookVersion` 先 await 全局键再登记，并发时各发一次）、`index.json`（多处同时取）。已改：先登记再等；`getTextRawLegacy` 合并同址在途请求。
 - 大目录（> `SEED_INDEX_MAX`）现在也 preload `index.json`（`page.ssr.tsx` 的 `duiduPreloadUrls`）。
 - 条目页、阅读页的中间件在 CDN 缓存之前对每个请求都执行（现查条目判断被并／升格），缓存命中首字节也含这段；已给这两类路径加 `Server-Timing: mw;dur=<ms>`，复测时直接读。
-- 未做（要决定或要发 UI 包）：对读章书影栏一开始占位（阅读页 CLS 0.54）、/index 分区未到前不画「数据与授权」（CLS 0.80）、阅读用 1920 宽 Commons 缩略图（现为 3840、开页取两张约 5.3MB）、早发 latest.json／清单片（不等水合）。
+- 阅读改用 1920 宽 Commons 缩略图（`facsimile.ts` 的 `loadReadingFacsimile`／`halfCommons`）：manifest 里写的是 3840 档（一张 2.3–3.0MB），开页取当前页＋预取下一页共约 5.3MB；1920 档同两页约 2MB。矩阵前两列乘 2；放大（`hiresUrl`）与「显示完整书页」仍读 3840。校对页用 `loadFacsimile`，不变。离线核对：把同一页 3840 与 1920＋缩放矩阵各摆正到页图，偏移 0 像素处相关最高（PSNR 24dB，字形无错位，只是略软）。
+- 未做（要发 UI 包）：对读章书影栏一开始占位（阅读页 CLS 0.54，book-index-manager PR 437）、/index 分区未到前不画「数据与授权」（CLS 0.80，同 PR，网站再传 `loading`）。另可做：早发 latest.json／清单片（不等水合）。
