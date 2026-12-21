@@ -9,6 +9,7 @@
 import { writeFile, mkdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DATA_ORIGIN, SITE_ORIGIN, hostOf } from '../config/hosts.mjs';
 
 const API = 'https://api.globalping.io/v1/measurements';
 const LOCATIONS = [
@@ -20,14 +21,14 @@ const LOCATIONS = [
   { country: 'DE', limit: 1 },
 ];
 
-export function targets(base = 'https://www.openguji.com') {
+export function targets(base = SITE_ORIGIN) {
   const site = new URL(base);
   return [
     { id: 'home', host: site.host, path: '/' },
     { id: 'item', host: site.host, path: '/item/d59f1iopaku8' },
     { id: 'read', host: site.host, path: '/read/96mid1ogzk/002' },
-    { id: 'data-char', host: 'data.openguji.com', path: '/current/items/96mid1ogzk/default/02.char.reader.json' },
-    { id: 'data-latest', host: 'data.openguji.com', path: '/latest.json' },
+    { id: 'data-char', host: hostOf(DATA_ORIGIN), path: '/current/items/96mid1ogzk/default/02.char.reader.json' },
+    { id: 'data-latest', host: hostOf(DATA_ORIGIN), path: '/latest.json' },
   ];
 }
 
@@ -97,7 +98,7 @@ async function main() {
   const here = dirname(fileURLToPath(import.meta.url));
   const arg = (n, d) => process.argv.find((a) => a.startsWith(`--${n}=`))?.slice(n.length + 3) ?? d;
   const out = resolve(arg('out', resolve(here, 'out', 'probe-row.json')));
-  const base = arg('base', 'https://www.openguji.com');
+  const base = arg('base', SITE_ORIGIN);
   const rows = [];
   const errors = [];
   for (const target of targets(base)) {
