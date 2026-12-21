@@ -77,6 +77,16 @@ if mode == 'apply-oj':
         print('创建规则:', json.dumps(call('CreateL7AccRules', ZoneId=zone, Rules=[rule_body(dom, rname)]), ensure_ascii=False)[:400])
     show(OJ)
 
+if mode == 'cert-oj':
+    zone, dom, rname = OJ
+    show(OJ)
+    print('申请免费证书:', json.dumps(call('ModifyHostsCertificate', ZoneId=zone, Hosts=[dom], Mode='eofreecert'))[:400])
+    r = call('DescribeAccelerationDomains', ZoneId=zone, Limit=100, Offset=0)
+    for x in r.get('AccelerationDomains', []):
+        if x['DomainName'] == dom:
+            print('证书读回:', json.dumps(strip(x.get('Certificate')), ensure_ascii=False)[:500], 'OwnershipVerification=', x.get('OwnershipVerification'))
+    show(OJ)
+
 if mode == 'delete-oj':
     zone, dom, rname = OJ
     d, rr = show(OJ)

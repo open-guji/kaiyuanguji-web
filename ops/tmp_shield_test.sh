@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-sleep 75
+sleep 90
 test_host() {
   H=$1
-  IP=$(dig +short $H.eo.dnse5.com | head -1)
+  IP=$(dig +short $H.eo.dnse5.com | head -1); [ -z "$IP" ] && IP=43.174.246.36
   echo "######## $H ip=$IP 公共DNS=$(dig +short $H @8.8.8.8 | tr '\n' ' ')"
   echo "-- TLS(443)"; echo | timeout 15 openssl s_client -connect $IP:443 -servername $H 2>&1 | grep -i "subject=\|issuer=\|alert\|Verif" | head -3
   CH=$(curl -s -m 20 https://www.openguji.com/about | grep -o '/_next/static/chunks/main-app-[a-z0-9]*\.js' | head -1)
@@ -17,5 +17,4 @@ test_host() {
   echo "-- /api/version 内容(经缓存层)"; curl -sS -m 30 --resolve $H:80:$IP "http://$H/api/version" | head -c 300; echo
   echo "-- 对照 www"; curl -sS -m 30 https://www.openguji.com/api/version | head -c 300; echo
 }
-test_host shield-test.kaiyuanguji.com
 test_host shield-test.openguji.com
