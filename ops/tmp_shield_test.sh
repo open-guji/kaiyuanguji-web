@@ -17,3 +17,4 @@ curl -sSk -m 30 $R -D - -o /dev/null https://$H/about | tr -d '\r'
 echo "== 原站 /about 响应头"
 curl -sS -m 30 -D - -o /dev/null https://kyg-staging.edgeone.dev/about | tr -d '\r'
 # 1797891335
+# 1797891523
