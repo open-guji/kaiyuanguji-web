@@ -1,0 +1,14 @@
+name: tmp shield test
+on:
+  push:
+    branches: [claude/project-thread-keu2uo]
+    paths: ['.github/workflows/tmp-shield-test.yml', 'ops/tmp_shield_test.sh']
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash ops/tmp_shield_test.sh
