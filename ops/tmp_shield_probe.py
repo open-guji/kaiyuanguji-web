@@ -48,10 +48,11 @@ def rule_body(dom, name):
     return {'RuleName': name, 'Status': 'enable', 'Branches': [{
         'Condition': "${http.request.host} in ['%s']" % dom,
         'Actions': [{'Name': 'Cache', 'CacheParameters': {'CustomTime': {'Switch': 'on', 'IgnoreCacheControl': 'on', 'CacheTime': 3600}}},
-                    {'Name': 'MaxAge', 'MaxAgeParameters': {'FollowOrigin': 'on', 'CacheTime': 0}}],
+                    {'Name': 'MaxAge', 'MaxAgeParameters': {'FollowOrigin': 'off', 'CacheTime': 0}}],
         'SubRules': [
             {'Branches': [{'Condition': "${http.request.uri.path} matches '/_next/static/*'",
-                           'Actions': [{'Name': 'Cache', 'CacheParameters': {'CustomTime': {'Switch': 'on', 'IgnoreCacheControl': 'on', 'CacheTime': 31536000}}}]}]},
+                           'Actions': [{'Name': 'Cache', 'CacheParameters': {'CustomTime': {'Switch': 'on', 'IgnoreCacheControl': 'on', 'CacheTime': 31536000}}},
+                                       {'Name': 'MaxAge', 'MaxAgeParameters': {'FollowOrigin': 'off', 'CacheTime': 31536000}}]}]},
             {'Branches': [{'Condition': "${http.request.uri.path} matches '/api/*'",
                            'Actions': [{'Name': 'Cache', 'CacheParameters': {'NoCache': {'Switch': 'on'}}}]}]},
         ]}]}
@@ -86,6 +87,16 @@ if mode == 'cert-oj':
         if x['DomainName'] == dom:
             print('证书读回:', json.dumps(strip(x.get('Certificate')), ensure_ascii=False)[:500], 'OwnershipVerification=', x.get('OwnershipVerification'))
     show(OJ)
+
+if mode == 'tune-oj':
+    for z in (OJ, KY):
+        zone, dom, rname = z
+        rr = call('DescribeL7AccRules', ZoneId=zone, Limit=100, Offset=0)
+        rule = [x for x in rr.get('Rules', []) if x['RuleName'] == rname]
+        if not rule:
+            print(dom, '没有规则'); continue
+        body = rule_body(dom, rname); body['RuleId'] = rule[0]['RuleId']
+        print(dom, '改规则:', json.dumps(call('ModifyL7AccRule', ZoneId=zone, RuleId=rule[0]['RuleId'], Rule=body))[:200])
 
 if mode == 'delete-oj':
     zone, dom, rname = OJ
