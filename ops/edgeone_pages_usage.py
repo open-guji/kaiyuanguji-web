@@ -2,7 +2,7 @@
 """Pages 站点（default-pages-zone）用量日检：只读。突增与套餐额度判定在 edgeone_pages_usage_lib.py（纯函数，有单测）。
 
 读 TEO API（凭据同 edgeone-usage.yml）：按小时 L7 请求与出流量（近 8 天）、本月计费用量（出流量、边缘函数次数与 CPU）、
-本月请求数、最近 24 小时请求与出流量前几名的 UA／客户端 IP／国家（突增时一眼看出是谁）。
+最近 24 小时请求与出流量前几名的 UA／客户端 IP／国家（突增时一眼看出是谁）。
 输出 Markdown 到 stdout 与 $OUT_MD；超阈值项另写到 $OUT_BREACH（每行一条，空文件＝没有超标）。
 站点 ID 取 $EDGEONE_PAGES_ZONE_ID，缺省为 default-pages-zone（不是机密）。阈值在 ops/edgeone-pages-usage-thresholds.json。"""
 import datetime as dt
@@ -35,14 +35,14 @@ def main():
             return None
 
     def hourly(metric, start):
-        """按小时取数；接口对 Pages 站点的 Interval=day 返回空，hour 可用。跨度分 7 天一段。"""
+        """按小时取数；接口对 Pages 站点的 Interval=day 返回空，hour 可用，且单次跨度超过约 5 天、或早于几天前的范围返回空（12-21 实测）。
+        所以按 3 天一段取，取不到的段跳过，由 lib 按「点数不足」忽略。"""
         acc, ok = {}, False
         s = start
         while s < now:
-            e = min(s + dt.timedelta(days=7), now)
+            e = min(s + dt.timedelta(days=3), now)
             r = call("DescribeTimingL7AnalysisData", f"L7 {metric}", StartTime=fmt(s), EndTime=fmt(e), MetricNames=[metric], ZoneIds=[ZONE], Interval="hour")
             got = series_from_timing(r, metric) if r else None
-            print(f"[debug] {metric} {s:%m-%d %H}~{e:%m-%d %H} 点数 {len(got) if got else got} 范围 {(min(got), max(got)) if got else None} 原始 {json.dumps(r)[:200] if r else r}", file=sys.stderr)
             if got is not None:
                 ok = True
                 acc.update(got)
@@ -53,8 +53,6 @@ def main():
     data = {"hourly": {}, "billing": {}, "top": {}}
     data["hourly"]["req"] = hourly("l7Flow_request", now - dt.timedelta(days=8))
     data["hourly"]["flux"] = hourly("l7Flow_outFlux", now - dt.timedelta(days=8))
-    month_req = hourly("l7Flow_request", bj_month_start)
-    data["month_req"] = sum(month_req.values()) if month_req else None
     for metric in ("acc_flux", "edgefunction_request", "edgefunction_cpu_time"):
         data["billing"][metric] = call("DescribeBillingData", f"计费 {metric}", StartTime=fmt(bj_month_start), EndTime=fmt(now), ZoneIds=[ZONE], MetricName=metric, Interval="day")
 
