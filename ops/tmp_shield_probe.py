@@ -48,11 +48,13 @@ def rule_body(dom, name):
     return {'RuleName': name, 'Status': 'enable', 'Branches': [{
         'Condition': "${http.request.host} in ['%s']" % dom,
         'Actions': [{'Name': 'Cache', 'CacheParameters': {'CustomTime': {'Switch': 'on', 'IgnoreCacheControl': 'on', 'CacheTime': 3600}}},
-                    {'Name': 'MaxAge', 'MaxAgeParameters': {'FollowOrigin': 'off', 'CacheTime': 0}}],
+                    {'Name': 'MaxAge', 'MaxAgeParameters': {'FollowOrigin': 'off', 'CacheTime': 0}},
+                    {'Name': 'ModifyResponseHeader', 'ModifyResponseHeaderParameters': {'HeaderActions': [{'Action': 'set', 'Name': 'Cache-Control', 'Value': 'public, max-age=0, must-revalidate'}]}}],
         'SubRules': [
             {'Branches': [{'Condition': "${http.request.uri.path} matches '/_next/static/*'",
                            'Actions': [{'Name': 'Cache', 'CacheParameters': {'CustomTime': {'Switch': 'on', 'IgnoreCacheControl': 'on', 'CacheTime': 31536000}}},
-                                       {'Name': 'MaxAge', 'MaxAgeParameters': {'FollowOrigin': 'off', 'CacheTime': 31536000}}]}]},
+                                       {'Name': 'MaxAge', 'MaxAgeParameters': {'FollowOrigin': 'off', 'CacheTime': 31536000}},
+                                       {'Name': 'ModifyResponseHeader', 'ModifyResponseHeaderParameters': {'HeaderActions': [{'Action': 'set', 'Name': 'Cache-Control', 'Value': 'public, max-age=31536000, immutable'}]}}]}]},
             {'Branches': [{'Condition': "${http.request.uri.path} matches '/api/*'",
                            'Actions': [{'Name': 'Cache', 'CacheParameters': {'NoCache': {'Switch': 'on'}}}]}]},
         ]}]}

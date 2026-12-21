@@ -13,3 +13,4 @@ done
 echo "对照 www 的头:"; curl -sS -m 20 -D - -o /dev/null "https://www.openguji.com$CH" | tr -d '\r' | grep -i "^cache-control"
 # 1797893151
 # 1797893232
+# 1797893436
