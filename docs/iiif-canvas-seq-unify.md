@@ -65,3 +65,39 @@
 - 生成端：`pages_iiif.py` 遇到带半叶后缀的页表会打警告——重切出的 manifest 仍是半叶编号，**重切后必须再跑一次 renumber**。
 - 史記 42 册实测：页数、宽高全部与 cord 对得上，可整批迁。脈經 cord 尚未上线，无从核对，待对读上线后同样跑 renumber（规则相同：canvas seq ＝ cord page）。
 - 回滚：用工件里的 `backup/iiif/<书>/<册>/manifest.json` 原样传回 COS 并清 CDN 缓存。
+
+## 7. 统一定义与规范（2026-12-21 康熙字典事故后补定；本节优先于上文）
+
+### 7.1 事故
+
+`/discuss?book=988mhdsvsz&vol=04`（康熙字典卷二）校对页整页书影一直「书影加载中」，卡片「这格没有页图」。图片、数据都能取到，是前端对位错了：
+manifest 的 canvas 用半叶编号（`0002a`、`0002b`…），cord 用页序（`0002`…），只有封面 `0001` 碰巧相同；`alignFacsToCord` 只要有一页对上就当整册对得上，
+其余 155 页取不到书影，浏览器根本没发图片请求，没有任何报错。（修复见 #1321。）
+
+为什么没早发现：①§2 的规范只写在本文档里，生成端没有强制；②契约检查只覆盖四庫總目（`iiif-cord-check.yml`）；③前端兜底只在「一页都对不上」时才触发，部分对上反而漏过去。
+
+### 7.2 定义（全站唯一）
+
+| 名称 | 定义 | 例 |
+|---|---|---|
+| **页序 page** | 这一册扫描顺序号，从 1 起连续，不含书脊签以外的任何跳号。cord `pages[].page` | 2 |
+| **页序号 seq** | page 补零到 4 位的字符串。**唯一的页身份**，cord `canvas.seq`、manifest canvas id 尾段、`ReaderPageImage.seq` 三处必须相同 | `0002` |
+| **叶号 leaf / 半叶 part** | 源书（IA、Commons、哈佛）的叶号与半叶字母，只是**来源信息**，不是页身份 | 2 / `a` |
+| **存储键** | COS 里图片对象路径里的页序段（`…/0002a/full/…`）。不透明字符串，允许带半叶号，**不得当 seq 用** | `0002a` |
+
+### 7.3 规则
+
+1. **manifest canvas id 尾段 ＝ cord `canvas.seq` ＝ page 四位补零**，每册、每本书、逐页相等，页数相同。叶号／半叶只进 canvas `label` 与 `bim:leaf`。
+2. **生成端**（`pages_iiif.py`、`siku_zongmu_iiif.py` 及以后任何出 manifest 的脚本）：出完 manifest 必须过 `check_seq_contract.py --book <书>`；遇到带半叶后缀的页表要先按 cord page 重编，不许把半叶号写进 canvas id。重切后必须再跑 `renumber_manifest.py`。
+3. **新书上线清单**加一条：该书所有册 `check_seq_contract.py` 通过，才能开放校对页／阅读页的书影。
+4. **前端**对位只能依赖 seq：`alignFacsToCord` 全部页 seq 对上才原样；否则页数相同、宽高逐页一致时按顺序对位（兜底，只为尚未迁移的旧 manifest），宽高对不上的页只认 seq 相同的。兜底不是规范，不能因为兜底在就不迁。
+5. **监控**：`iiif-seq-contract.yml` 每天检查全站每册（线上 manifest ↔ cord），清单 `ops/iiif/seq-contract-known.json` 之外出现新违反就开 `proofing-alert` issue。清单只许删不许加。
+
+### 7.4 现状（2026-12-21 扫描，共 210 册）
+
+通过 96 册；未上线书影 70 册（不算）；**违反 44 册**，都在清单里：
+
+- 半叶编号（页数与 cord 相同，可整册用 `renumber_manifest.py` 迁）：988g25ri0x 32 册、988g3f0wsu（史記）4 册、988g89tszv 2 册、988mhdsvsz（康熙字典）卷 03、04。前端兜底已让这些册的校对页书影正常显示。
+- 页数不符（不能自动迁，要查生成端或 cord）：988g7gsqhd 册 1（56 vs 54 页）、995ejelvk0（全唐文）册 058（187 vs 163）、059（185 vs 183）、061（178 vs 160）。
+
+清理办法：对每本书跑 `IIIF slice` 工作流的 `renumber` 开关（回滚备份在工件里），迁完把对应行从清单删掉。重发 manifest 会刷新 CDN，选深夜、先单册试。
