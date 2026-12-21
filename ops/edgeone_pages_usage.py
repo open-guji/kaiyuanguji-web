@@ -42,6 +42,7 @@ def main():
             e = min(s + dt.timedelta(days=7), now)
             r = call("DescribeTimingL7AnalysisData", f"L7 {metric}", StartTime=fmt(s), EndTime=fmt(e), MetricNames=[metric], ZoneIds=[ZONE], Interval="hour")
             got = series_from_timing(r, metric) if r else None
+            print(f"[debug] {metric} {s:%m-%d %H}~{e:%m-%d %H} 点数 {len(got) if got else got} 范围 {(min(got), max(got)) if got else None} 原始 {json.dumps(r)[:200] if r else r}", file=sys.stderr)
             if got is not None:
                 ok = True
                 acc.update(got)
