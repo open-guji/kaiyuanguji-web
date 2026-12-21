@@ -24,13 +24,27 @@ r = call('DescribePlans', Limit=20, Offset=0)
 for pl in r.get('Plans', []):
     print({k: pl.get(k) for k in ('PlanType','PlanId','Area','AutoRenewal','Status','PayMode','EnabledTime','ExpiredTime')}, [(z['ZoneName'], z.get('Paused')) for z in pl.get('ZonesInfo', [])])
 
-print('\n== DescribeZones ==')
-r = call('DescribeZones', Limit=50, Offset=0)
-for z in r.get('Zones', []):
-    print({k: z.get(k) for k in ('ZoneId', 'ZoneName', 'Type', 'Area', 'Status', 'PlanType') if k in z})
 
-for metric in ('edgefunction_request', 'edgefunction_cpu_time', 'acc_flux', 'acc_request', 'function_request'):
-    print(f'\n== BillingData {metric} ==')
-    st = now - datetime.timedelta(days=3)
-    r = call('DescribeBillingData', StartTime=fmt(st), EndTime=fmt(now), ZoneIds=[ZONE], MetricName=metric, Interval='hour')
-    print(json.dumps(r)[:700])
+def day_sums(metric, fn='DescribeBillingData'):
+    out = {}
+    st = now - datetime.timedelta(days=10)
+    for i in range(0, 10, 3):
+        a_ = st + datetime.timedelta(days=i); b_ = min(now, st + datetime.timedelta(days=i + 3))
+        if fn == 'DescribeBillingData':
+            r = call(fn, StartTime=fmt(a_), EndTime=fmt(b_), ZoneIds=[ZONE], MetricName=metric, Interval='hour')
+            for d in r.get('Data', []):
+                k = d['Time'][:10]; out[k] = out.get(k, 0) + d['Value']
+        else:
+            r = call(fn, StartTime=fmt(a_), EndTime=fmt(b_), MetricNames=[metric], ZoneIds=[ZONE], Interval='hour')
+            for d in r.get('Data', []):
+                for t in d.get('TypeValue', []):
+                    for p in t.get('Detail', []):
+                        k = datetime.datetime.fromtimestamp(p['Timestamp'], datetime.timezone.utc).strftime('%Y-%m-%d'); out[k] = out.get(k, 0) + p['Value']
+    return out
+
+ef = day_sums('edgefunction_request'); cpu = day_sums('edgefunction_cpu_time'); fl = day_sums('acc_flux')
+rq = day_sums('l7Flow_request', 'DescribeTimingL7AnalysisData')
+print('\n日(UTC)  L7请求   边缘函数次数  比值   CPU_ms   平均CPUms  计费流量GB')
+for k in sorted(set(ef) | set(rq)):
+    e = ef.get(k, 0); q = rq.get(k, 0); c = cpu.get(k, 0)
+    print(k, f"{q:>9.0f} {e:>10.0f} {e/q if q else 0:6.2f} {c:>12.0f} {c/e if e else 0:6.1f} {fl.get(k,0)/1e9:8.1f}")
