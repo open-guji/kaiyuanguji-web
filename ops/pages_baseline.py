@@ -25,19 +25,20 @@ def series_of(r):
     for d in r.get('Data', []):
         for t in d.get('TypeValue', []):
             for p in t.get('Detail', []):
-                out.setdefault(t['Key'], {})[p['Timestamp']] = p['Value']
+                out.setdefault(t.get('MetricName') or t.get('Key') or '?', {})[p['Timestamp']] = p['Value']
     return out
 
 def by_day(metrics_fn, name, metric_names, extra=None):
     print(f'== {name}（UTC 按天，hour 粒度汇总）==')
     tot = {}
-    for a in range(31, 0, -7):
-        st = now - datetime.timedelta(days=a); en = min(now, now - datetime.timedelta(days=a - 7))
+    for a in range(30, 0, -3):
+        st = now - datetime.timedelta(days=a); en = min(now, now - datetime.timedelta(days=a - 3))
         r = call(metrics_fn, StartTime=fmt(st), EndTime=fmt(en), MetricNames=metric_names, ZoneIds=[ZONE], Interval='hour', **(extra or {}))
         if 'error' in r:
             print('取不到', r['error']); continue
         if not r.get('Data'):
-            print('空', json.dumps(r)[:300]); continue
+            print('空', fmt(st), fmt(en)); continue
+        if a == 3: print('结构样例', json.dumps(r)[:400])
         for k, v in series_of(r).items():
             for ts, val in v.items():
                 dk = datetime.datetime.fromtimestamp(ts, datetime.timezone.utc).strftime('%m-%d')
