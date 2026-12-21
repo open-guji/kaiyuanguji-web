@@ -358,6 +358,27 @@ describe('cos-storage：数据地址按书版本化（current/items/<书>/** 的
         expect(calls).toContain(`${COS_BASE}/current/items/${BOOK_ID}/original/003.char.json?v=${BV}`);
     });
 
+    it('同一瞬间多处取这本书的文件：清单片只取一次，同址在途的版本目录请求合并成一个', async () => {
+        const calls: string[] = [];
+        global.fetch = jest.fn().mockImplementation(async (url: string) => {
+            calls.push(url);
+            await new Promise(r => setTimeout(r, 5));
+            if (url.endsWith('/latest.json')) return jsonResponse({ commitId: 'c1', cacheKey: 'globalkey2' });
+            if (url.includes('/vers/')) return jsonResponse({ version: 1, books: { [BOOK_ID]: { v: BV } } });
+            return jsonResponse({ chapters: [] });
+        }) as unknown as typeof fetch;
+        const { createCosStorage } = await freshCosStorage({ layout: undefined });
+        const storage = createCosStorage() as unknown as { getTextIndex: (id: string, key: string) => Promise<unknown> };
+        const [a, b] = await Promise.all([storage.getTextIndex(BOOK_ID, 'default'), storage.getTextIndex(BOOK_ID, 'default')]);
+        expect(a).toEqual({ chapters: [] });
+        expect(b).toEqual({ chapters: [] });
+        expect(calls.filter(u => u.includes('/vers/'))).toHaveLength(1);
+        expect(calls.filter(u => u.includes('/default/index.json'))).toHaveLength(1);
+        // 结束后不当缓存用：再取一次会重新发请求
+        await storage.getTextIndex(BOOK_ID, 'default');
+        expect(calls.filter(u => u.includes('/default/index.json'))).toHaveLength(2);
+    });
+
     it('清单取不到（旧数据 404）或书不在清单里：回退全局键，数据照常读到', async () => {
         for (const vers of [() => jsonResponse({}, false, 404), () => jsonResponse({ version: 1, books: {} })]) {
             const calls: string[] = [];

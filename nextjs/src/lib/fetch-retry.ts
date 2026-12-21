@@ -6,12 +6,16 @@
  * 海外读者另有一个镜像（data-mirror.ts）：数据站地址在镜像范围内且读者在大陆以外时，各次尝试在镜像与主源之间轮流，
  * 镜像答 404／403（可能还没同步到）立刻改问主源，不占重试次数；大陆读者与不在镜像范围的地址行为不变。
  *
+ * 例外：页面里已有这个地址的 preload（阅读页的对读数据、目录）时，第一次尝试照原地址问主源去接那份 preload，不改道镜像；
+ * 此时请求若带 `cache: 'no-cache'`（强制向服务器验证，会绕开 preload）就改用默认缓存——这些地址的 `?v=` 是版本键，同一地址内容不变。
+ * preload 的那份失败了（522 等），后面的重试照常轮流问镜像与主源。
+ *
  * 每次尝试另设「等响应头」的时限（docs/数据站522-排查与对策.md）：EdgeOne 海外节点回源 COS 连不上时，
  * 要等 5 或 10 秒才回 522；同一地址重发一次约六成直接成功。所以等不到响应头就弃掉重发，不干等。
  *   - 时限逐次放宽（HEADER_TIMEOUTS_MS），最后一次不设时限：网络本来就慢的读者最后一次照常等到，不会因为时限反而取不到。
  *   - 时限只管到响应头：头一到就撤掉定时器，正文下载不受它限制（大文件在慢网上下 4 秒以上是常事，不能中途掐断）。
  */
-import { mirrorUrlFor, preferMirror, reportMirrorFailure } from './data-mirror';
+import { isPreloaded, mirrorUrlFor, preferMirror, reportMirrorFailure } from './data-mirror';
 
 const RETRY_STATUS = new Set([425, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524, 525, 526]);
 
@@ -23,14 +27,17 @@ export const HEADER_TIMEOUTS_MS = [2500, 4000, 6000];
  */
 export async function fetchRetry(url: string, init?: RequestInit, retries = 3, baseDelayMs = 200, headerTimeoutsMs: number | readonly number[] = HEADER_TIMEOUTS_MS): Promise<Response> {
     const mirror = preferMirror() ? mirrorUrlFor(url) : null;
+    const preloaded = isPreloaded(url);
     for (let attempt = 0; ; attempt++) {
         let res: Response | null = null;
         let err: unknown = null;
         const last = attempt >= retries;
         const limit = last ? undefined : typeof headerTimeoutsMs === 'number' ? headerTimeoutsMs : headerTimeoutsMs[attempt];
-        const useMirror = mirror !== null && attempt % 2 === 0;
+        // 有 preload 时第一次（attempt 0）问主源，之后与原来一样轮流；没有 preload 与原来一样第一次先问镜像
+        const useMirror = mirror !== null && attempt % 2 === (preloaded ? 1 : 0);
+        const reqInit = preloaded && !useMirror && attempt === 0 && init?.cache === 'no-cache' ? { ...init, cache: 'default' as RequestCache } : init;
         try {
-            res = await fetchHeaders(useMirror ? mirror : url, init, limit);
+            res = await fetchHeaders(useMirror ? mirror : url, reqInit, limit);
             // 镜像还没同步到这个文件（发布中途）：立刻问主源，主源的答复算数
             if (useMirror && (res.status === 404 || res.status === 403)) { discard(res); res = await fetchHeaders(url, init, limit); }
             if (!RETRY_STATUS.has(res.status)) return res;

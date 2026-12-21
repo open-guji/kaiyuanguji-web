@@ -118,6 +118,22 @@ describe('对读章 preload（GUJI-631）', () => {
         }
     });
 
+    it('版本目录太大没随页面带（SEED_INDEX_MAX）：index.json 也 preload，排在对读数据前面；目录小的不出', async () => {
+        const pad = 'x'.repeat(200 * 1024);
+        FILES['items/96mid1ogzk/default/index.json'] = { chapters: [{ n: 2, file: '002', title: '易類', char_file: '002.char.json', cord_file: '002.cord.json', pad }] };
+        try {
+            const kids = ([] as El[]).concat((await pageTree(['002'], '96mid1ogzk')).props.children).flat() as El[];
+            const links = kids.filter((k) => k?.type === 'link' && k.props.as === 'fetch').map((k) => k.props);
+            expect(links.map((l) => l.href.replace('https://data.test/current/items/96mid1ogzk/default/', ''))).toEqual([
+                'index.json?v=k1', '002.char.json?v=k1', '002.cord.json?v=k1',
+            ]);
+        } finally {
+            FILES['items/96mid1ogzk/default/index.json'] = DUIDU_INDEX;
+        }
+        const small = ([] as El[]).concat((await pageTree(['002'], '96mid1ogzk')).props.children).flat() as El[];
+        expect(small.some((k) => k?.type === 'link' && String(k.props.href).endsWith('/index.json?v=k1'))).toBe(false);
+    });
+
     it('非对读章不出 preload', async () => {
         const tree = await pageTree(['002']);
         const kids = ([] as El[]).concat(tree.props.children).flat() as El[];

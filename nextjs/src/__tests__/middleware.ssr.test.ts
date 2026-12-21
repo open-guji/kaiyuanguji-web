@@ -33,8 +33,19 @@ async function run(path: string, headers: Record<string, string> = {}) {
         reason: res.headers.get('x-kyg-item-redirect'),
         cacheControl: res.headers.get('cache-control'),
         edgeCache: res.headers.get('eo-cdn-cache-control'),
+        serverTiming: res.headers.get('server-timing'),
     };
 }
+
+describe('middleware.ssr：Server-Timing', () => {
+    beforeEach(() => { mockGetItem.mockReset(); mockResolvePromotion.mockReset(); mockGetCurrentJson.mockReset(); });
+    it('/item 与 /read 的响应带 mw 耗时；别的路径不带', async () => {
+        mockGetItem.mockResolvedValue({ entry: { id: 'd59f20aowb9c' } } as unknown as ItemFetchResult);
+        expect((await run('/item/d59f20aowb9c')).serverTiming).toMatch(/^mw;dur=\d+$/);
+        expect((await run('/read/d59f20aowb9c')).serverTiming).toMatch(/^mw;dur=\d+$/);
+        expect((await run('/index')).serverTiming).toBeNull();
+    });
+});
 
 describe('middleware.ssr：/book-index', () => {
     it('只有一个正式 id → 308 /item/<id>', async () => {
