@@ -27,6 +27,8 @@ import ZiHome from './ZiHome';
 import { Board, SourceNav, useBoard } from './ZiBrowser';
 import { ZidList, ZidPage, useZidList, type ZRoute } from './ZidViews';
 
+const HOME_VIEW: View = { kind: 'home', key: '' };
+
 interface UrlState { c: string; v: View | null }
 
 /** 地址裏的字與視圖；沒有 c、v 都沒有就是默認（G0 來源，隨機一個字） */
@@ -84,7 +86,8 @@ export default function ZiDictionary() {
             setZr(readZFromUrl());
             setCodeHits(null);
             setCh(u.c);
-            setView(u.v ?? DEFAULT_VIEW);
+            // 沒有 v 也沒有字：簡介頁（默認入口）；只有字：字表 G0 裏看這個字
+            setView(u.v ?? (u.c ? DEFAULT_VIEW : HOME_VIEW));
             setQText(u.v?.kind === 'q' ? u.v.key : '');
         };
         apply();
@@ -179,16 +182,6 @@ export default function ZiDictionary() {
         go(c.key, true);
     }, [board.cells, board.loading, board.total, view, go]);
 
-    // 進頁沒有字：從中欄隨機放一個（進頁即有數據）
-    const picked = useRef(false);
-    useEffect(() => {
-        if (ch !== '' || zr || view.kind === 'home' || picked.current || selectFirst.current) return;
-        const cells = board.cells.filter((c) => c.cp !== null);
-        if (!cells.length) return;
-        picked.current = true;
-        go(cells[Math.floor(Math.random() * cells.length)].key, true);
-    }, [ch, zr, view, board.cells, go]);
-
     const search = useCallback(async (raw: string) => {
         // 未收字：Z 號、外界編號、第 16 平面碼位、IDS
         const zq = parseZidQuery(raw);
@@ -236,13 +229,13 @@ export default function ZiDictionary() {
         <div className="flex items-center gap-3 border-b border-border px-4 py-3 tablet:gap-5 tablet:px-8">
             <a
                 href="/zi"
-                onClick={(e) => { e.preventDefault(); setZr(null); setCodeHits(null); setQText(''); setView(DEFAULT_VIEW); setCh(''); picked.current = false; nav(DEFAULT_VIEW, ''); }}
+                onClick={(e) => { e.preventDefault(); setZr(null); setCodeHits(null); setQText(''); setView(HOME_VIEW); setCh(''); nav(HOME_VIEW, ''); }}
                 className="shrink-0 text-base tracking-widest hover:text-vermilion mobile:text-xl"
             >漢字字典</a>
             <div className="min-w-0 flex-1 tablet:max-w-[720px]"><SearchBar value={qText} onValue={setQText} onSearch={search} /></div>
             <a
-                href="/zi?v=home"
-                onClick={(e) => { e.preventDefault(); setZr(null); setCodeHits(null); setView({ kind: 'home', key: '' }); setCh(''); nav({ kind: 'home', key: '' }, ''); }}
+                href="/zi"
+                onClick={(e) => { e.preventDefault(); setZr(null); setCodeHits(null); setView(HOME_VIEW); setCh(''); nav(HOME_VIEW, ''); }}
                 className="hidden shrink-0 text-sm text-secondary hover:text-vermilion tablet:inline"
             >簡介</a>
             <a
@@ -278,6 +271,7 @@ export default function ZiDictionary() {
                 onGo={go}
                 onZid={onZid}
                 onZList={onZList}
+                onBrowse={() => openView(DEFAULT_VIEW, false)}
                 searchBox={<SearchBox onSearch={search} size="large" />}
                 codeHits={hitsView}
             />

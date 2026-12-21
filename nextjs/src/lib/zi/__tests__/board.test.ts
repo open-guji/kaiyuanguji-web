@@ -17,8 +17,9 @@ describe('視圖地址', () => {
         expect(parseView('book:')).toBeNull();
         expect(formatView({ kind: 'irg', key: 'WS2021' })).toBe('irg:WS2021');
     });
-    it('默認視圖且沒有字時不寫地址', () => {
-        expect(viewSearch({ kind: 'book', key: 'G0' }, '')).toBe('');
+    it('簡介頁不寫地址；字表 G0 要寫（/zi 本身是簡介頁）', () => {
+        expect(viewSearch({ kind: 'home', key: '' }, '')).toBe('');
+        expect(viewSearch({ kind: 'book', key: 'G0' }, '')).toBe('?v=book%3AG0');
         expect(viewSearch({ kind: 'book', key: 'G0' }, '歷')).toBe('?v=book%3AG0&c=%E6%AD%B7');
         expect(viewSearch(null, '歷')).toBe('?c=%E6%AD%B7');
     });

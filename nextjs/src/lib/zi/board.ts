@@ -22,10 +22,10 @@ export function formatView(v: View): string {
     return v.kind === 'home' ? 'home' : `${v.kind}:${v.key}`;
 }
 
-/** 地址的查詢串：只寫有的；v 是默認視圖且沒有字時不寫 */
+/** 地址的查詢串：只寫有的；簡介頁（/zi 的默認入口）不寫 v */
 export function viewSearch(v: View | null, c: string): string {
     const sp = new URLSearchParams();
-    if (v && !(v.kind === 'book' && v.key === DEFAULT_VIEW.key && !c)) sp.set('v', formatView(v));
+    if (v && v.kind !== 'home') sp.set('v', formatView(v));
     if (c) sp.set('c', c);
     const s = sp.toString();
     return s ? `?${s}` : '';
