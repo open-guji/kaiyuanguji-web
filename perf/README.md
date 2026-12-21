@@ -89,3 +89,9 @@ npm run perf -- --profiles=fast,slow-4g
 - 门槛里 CLS 先只警告（> 0.25，Google 的「差」线），不判红；等 `/index` 与阅读页修好再收紧成门槛。
 - 本地：`npx tsx history.ts --out=out`；测试 `npx tsx --test history.test.ts gate.test.ts`。
 - 方案全文见项目共享目录 `web/性能监控与基准-方案.md`；真实读者的指标（RUM）见 `docs/日志方案.md` 末节。
+
+## 多地探针（12-21）
+
+`probe-regions.mjs`＋`.github/workflows/probe-regions.yml`：每 3 小时用 Globalping 从国内 4 点、港日新各 1、美 2、德 1，对首页、条目页、阅读页、数据站（char 文件、latest.json）各打一次 HTTPS GET，记首字节、总耗时、状态码、`EO-Cache-Status`、失败原因，一轮一行追加到 `perf-data` 分支的 `probes/<日期>.jsonl`。本地跑：`node perf/probe-regions.mjs`。测试：`npx tsx --test probe-regions.test.ts`。
+- 探针出口是机房不是家宽，绝对值偏乐观，看地区之间的差和随时间的变化；只有 HTTP 层数字，没有 LCP／CLS（那些归夜间 Playwright 与真实读者指标 RUM）。
+- Globalping 匿名额度每小时 250 次探针，一轮约 50 次。

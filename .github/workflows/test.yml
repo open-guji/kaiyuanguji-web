@@ -359,21 +359,7 @@ jobs:
         run: |
           [ -f perf/out/history-row.json ] || { echo "没有 history-row.json，跳过"; exit 0; }
           day=$(node -e "console.log(require('./perf/out/history-row.json').date)")
-          d=$(mktemp -d)
-          remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          if git ls-remote --exit-code --heads "$remote" perf-data >/dev/null 2>&1; then
-            git clone --quiet --depth 1 --branch perf-data "$remote" "$d"
-          else
-            git init --quiet "$d"; git -C "$d" checkout --quiet -b perf-data; git -C "$d" remote add origin "$remote"
-            printf '# perf-data\n\n夜间性能历史，每天一个文件 history/<日期>.json，由 test.yml 的 perf-prod 写入，勿手改。字段见 perf/history.ts。\n' > "$d/README.md"
-          fi
-          mkdir -p "$d/history"
-          cp perf/out/history-row.json "$d/history/$day.json"
-          cd "$d"
-          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          git commit --quiet -m "perf history $day" || { echo "没有变化"; exit 0; }
-          for i in 1 2 3; do git push --quiet origin perf-data && break || { git pull --quiet --rebase origin perf-data; sleep 3; }; done
+          bash perf/push-data.sh perf/out/history-row.json "history/$day.json"
       - name: Upload perf report
         if: always()
         uses: actions/upload-artifact@v4
