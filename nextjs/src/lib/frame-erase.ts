@@ -54,6 +54,17 @@ export function frameBand(w: number, h: number, fr: FrameGeom, toCrop: (x: numbe
     return m;
 }
 
+/**
+ * 把掩膜里落在 [x0,x1]×[y0,y1]（裁图像素，含边）内的位清零。校对页用它保住本格字块：cv 的框检测有假框，
+ * 假框的上下边会擦在字的细横画上（内、官、至……的一横，细得跟框线一样，按粗细分不出来）；真框的线在 cv 抹框后收紧的字块之外，
+ * 字块内不擦损失很小。
+ */
+export function keepBox(mask: Uint8Array, w: number, h: number, x0: number, y0: number, x1: number, y1: number): void {
+    const ya = Math.max(0, Math.floor(y0)), yb = Math.min(h - 1, Math.ceil(y1));
+    const xa = Math.max(0, Math.floor(x0)), xb = Math.min(w - 1, Math.ceil(x1));
+    for (let y = ya; y <= yb; y++) mask.fill(0, y * w + xa, y * w + xb + 1);
+}
+
 const lum = (d: Uint8ClampedArray | Uint8Array, i: number) => 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
 
 /** 掩膜内的暗像素：取半径 r 内最亮的像素（纸色）顶替；比周围亮不过 `gain` 的（本来就是纸，或粗笔画的中心）不动。返回改了几个像素 */
