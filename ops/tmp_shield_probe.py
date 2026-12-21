@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""临时只读探针：Pages 项目域名与各 zone 加速域名。"""
-import json, os, urllib.request
+"""临时只读探针：各 zone 的规则引擎与 DNS 记录。"""
+import json, os
 from tencentcloud.common import credential
 from tencentcloud.teo.v20220901 import models, teo_client
 
@@ -15,25 +15,22 @@ def call(name, **params):
     except Exception as e:
         return {'error': str(e)[:300]}
 
+def strip(o):
+    if isinstance(o, dict):
+        d = {k: strip(v) for k, v in o.items()}
+        return {k: v for k, v in d.items() if v not in (None, '', {}, [])}
+    if isinstance(o, list):
+        return [strip(v) for v in o]
+    return o
+
 for zid in ('zone-3l3xv2holoor', 'zone-3wfs8gj6odh7'):
-    r = call('DescribeAccelerationDomains', ZoneId=zid, Limit=100, Offset=0)
-    print('== zone', zid, r.get('error', ''))
-    for d in r.get('AccelerationDomains', []):
-        od = d.get('OriginDetail') or {}
-        print(' ', d['DomainName'], d.get('DomainStatus'), d.get('OriginProtocol'), od.get('OriginType'), od.get('Origin'), 'host=', od.get('HostHeader'), 'cname=', d.get('Cname'))
-
-tok = os.environ['EDGEONE_API_TOKEN']
-def pages(action, **p):
-    req = urllib.request.Request('https://pages-api.edgeone.ai/v1', data=json.dumps({'Action': action, **p}).encode(), method='POST',
-                                 headers={'Content-Type': 'application/json', 'Authorization': f'Bearer {tok}'})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        d = json.load(r)
-    return (d.get('Data') or {}).get('Response') or d
-
-projs = pages('DescribePagesProjects', PageNumber=1, PageSize=50).get('Projects') or []
-for pr in projs:
-    print('== project', pr.get('Name'))
-    for k, v in pr.items():
-        if any(s in k.lower() for s in ('env', 'token', 'secret', 'key')):
-            continue
-        print('   ', k, '=', str(v)[:200])
+    print('=== zone', zid)
+    r = call('DescribeL7AccRules', ZoneId=zid, Limit=100, Offset=0)
+    print('rules error:', r.get('error'))
+    for x in r.get('Rules', []):
+        print('--', x.get('RuleName'), x.get('Status'), x.get('RulePriority'))
+        print(json.dumps(strip(x.get('Branches')), ensure_ascii=False)[:1500])
+    r = call('DescribeDnsRecords', ZoneId=zid, Limit=100, Offset=0)
+    print('dns:', r.get('error') or [(d.get('Name'), d.get('Type'), d.get('Content')) for d in r.get('DnsRecords', [])])
+    s = call('DescribeZoneSetting', ZoneId=zid)
+    print('setting Cache/MaxAge:', json.dumps(strip({k: s.get(k) for k in ('Cache', 'MaxAge', 'CacheKey', 'Https')}), ensure_ascii=False)[:600])
