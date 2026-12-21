@@ -703,6 +703,13 @@ describe('alignFacsToCord：半叶编号的书影对到 cord 页序', () => {
         expect(m.get('0001')).toBe(a);
         expect(m.get('0002')).toBe(b);
     });
+    it('只有封面 seq 碰巧相同、其余是半叶编号：仍按顺序对位（康熙字典）', () => {
+        const a = { seq: '0001', width: 2568, height: 2672 };
+        const b = { seq: '0002a', width: 1764, height: 2616 };
+        const m = alignFacsToCord([a, b], cord);
+        expect(m.get('0001')).toBe(a);
+        expect(m.get('0002')).toBe(b);
+    });
     it('页数不同或尺寸对不上：不乱对位', () => {
         expect(alignFacsToCord([{ seq: '0006a' }], cord).has('0001')).toBe(false);
         expect(alignFacsToCord([{ seq: '0006a', width: 1, height: 1 }, { seq: '0006c' }], cord).has('0001')).toBe(false);

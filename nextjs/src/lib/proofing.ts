@@ -783,15 +783,18 @@ export function alignFacsToCord<F extends { seq?: string; width?: number; height
     const bySeq = new Map<string, F>();
     for (const f of facs) if (f.seq) bySeq.set(f.seq, f);
     const entries = cord ? [...cord.pages.entries()].sort((a, b) => a[0] - b[0]) : [];
-    const direct = entries.filter(([, p]) => bySeq.has(p.seq)).length;
-    if (!cord || direct > 0 || entries.length !== facs.length) {
+    // 只有每一页的 seq 都对得上才原样：半叶编号的书第 1 页（封面）常是 0001，与 cord 巧合相同，
+    // 只对上几页就当成对得上，后面的页全部取不到书影（康熙字典 12-21）
+    const allDirect = entries.every(([, p]) => bySeq.has(p.seq));
+    if (!cord || allDirect || entries.length !== facs.length) {
         for (const f of facs) if (f.seq) out.set(f.seq, f);   // 原样：seq 相同，或没法按顺序对位
         return out;
     }
     entries.forEach(([, p], i) => {
         const f = facs[i];
         const sizeOk = !(p.width > 0 && p.height > 0 && f.width && f.height) || (Math.abs(f.width - p.width) <= 2 && Math.abs(f.height - p.height) <= 2);
-        if (sizeOk) out.set(p.seq, f);
+        const hit = sizeOk ? f : bySeq.get(p.seq);   // 尺寸对不上的页只认 seq 相同的
+        if (hit) out.set(p.seq, hit);
     });
     return out;
 }
