@@ -309,7 +309,7 @@ jobs:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04  # ubuntu-latest 升到 26.04 后 Playwright 不支持（playwright install 报 does not support chromium），装浏览器的任务钉 24.04
     permissions:
-      contents: read
+      contents: write   # 把一晚的历史行推到 perf-data 分支（性能监控方案 层 2）
       issues: write
     steps:
       - uses: actions/checkout@v4
@@ -344,6 +344,22 @@ jobs:
       - name: Gate summary
         if: always()
         run: '[ -f perf/out/gate.md ] && cat perf/out/gate.md >> "$GITHUB_STEP_SUMMARY" || true'
+      # 历史留存（性能监控方案 层 2）：工件只留 30 天，趋势与「比近 7 晚恶化」的相对门槛要长期数据。
+      # 一晚压成一行 JSON，推到孤儿分支 perf-data 的 history/<UTC 日期>.json（同一天重跑覆盖）。失败不影响门槛结论。
+      - name: Build history row
+        if: always()
+        continue-on-error: true
+        working-directory: perf
+        run: npx tsx history.ts
+      - name: Append to perf-data branch
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -f perf/out/history-row.json ] || { echo "没有 history-row.json，跳过"; exit 0; }
+          day=$(node -e "console.log(require('./perf/out/history-row.json').date)")
+          bash perf/push-data.sh perf/out/history-row.json "history/$day.json"
       - name: Upload perf report
         if: always()
         uses: actions/upload-artifact@v4

@@ -242,7 +242,7 @@ async function main() {
                     baseUrl: opts.target,
                     startedAt: new Date().toISOString(),
                     durationMs: 0,
-                    timing: { fcp: null, lcp: null, dcl: null, load: null },
+                    timing: { fcp: null, lcp: null, dcl: null, load: null, cls: null },
                     requests: [],
                     errors: [`runner: ${e?.message ?? e}`],
                 });

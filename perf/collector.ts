@@ -20,6 +20,8 @@ export interface PerceivedTiming {
     lcp: number | null;
     dcl: number | null;
     load: number | null;
+    /** Cumulative Layout Shift（取最大的会话窗口，同 web-vitals 口径）；没观测到＝0，浏览器不支持＝null */
+    cls?: number | null;
     /** Attribution for the LCP entry — which element/url triggered it. Helps diagnose stalls. */
     lcpDetail?: LcpDetail | null;
 }
@@ -157,6 +159,29 @@ export async function installPerfHooks(page: Page) {
             lcpObs.observe({ type: 'largest-contentful-paint', buffered: true });
         } catch {}
 
+        try {
+            // CLS：间隔 <1s、窗口 ≤5s 的位移归一个会话窗口，取最大窗口的和（与 web-vitals、Google 口径一致）
+            const p = (window as any).__perf;
+            p.cls = 0;
+            let winValue = 0, winFirst = 0, winLast = 0;
+            const clsObs = new PerformanceObserver((list) => {
+                for (const e of list.getEntries() as any[]) {
+                    if (e.hadRecentInput) continue;
+                    if (winValue && e.startTime - winLast < 1000 && e.startTime - winFirst < 5000) {
+                        winValue += e.value;
+                    } else {
+                        winValue = e.value;
+                        winFirst = e.startTime;
+                    }
+                    winLast = e.startTime;
+                    if (winValue > p.cls) p.cls = winValue;
+                }
+            });
+            clsObs.observe({ type: 'layout-shift', buffered: true });
+        } catch {
+            (window as any).__perf.cls = null;
+        }
+
         const onDcl = () => {
             (window as any).__perf.dcl = performance.now();
         };
@@ -198,9 +223,10 @@ export async function readPerceivedTiming(page: Page): Promise<PerceivedTiming> 
             lcp: typeof p.lcp === 'number' ? p.lcp : null,
             dcl: typeof p.dcl === 'number' ? p.dcl : null,
             load: typeof p.load === 'number' ? p.load : null,
+            cls: typeof p.cls === 'number' ? Math.round(p.cls * 1000) / 1000 : null,
             lcpDetail: p.lcpDetail || null,
         };
-    }).catch(() => ({ fcp: null, lcp: null, dcl: null, load: null, lcpDetail: null }));
+    }).catch(() => ({ fcp: null, lcp: null, dcl: null, load: null, cls: null, lcpDetail: null }));
     return result;
 }
 

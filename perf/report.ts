@@ -39,6 +39,18 @@ function fmtMs(ms: number | null | undefined): string {
     return `${(ms / 1000).toFixed(2)} s`;
 }
 
+/** 各域名的下行字节（压缩后）；第三方域名一眼看得出来（如阅读页桌面从 upload.wikimedia.org 拉了 5MB） */
+export function bytesByHost(reqs: RequestRecord[]): Record<string, number> {
+    const out: Record<string, number> = {};
+    for (const r of reqs) {
+        if (r.failed) continue;
+        let host = '?';
+        try { host = new URL(r.url).host; } catch { /* data: 等 */ }
+        out[host] = (out[host] ?? 0) + r.encodedBytes;
+    }
+    return out;
+}
+
 function summarize(reqs: RequestRecord[]) {
     const ok = reqs.filter((r) => !r.failed);
     const totalEncoded = ok.reduce((s, r) => s + r.encodedBytes, 0);
@@ -110,7 +122,9 @@ export function renderMarkdown(report: RunReport): string {
         lines.push(`- 总请求: **${run.requests.length}** (失败 ${sum.failedCount}${sum.abortedCount ? `, 取消 ${sum.abortedCount}` : ''})`);
         lines.push(`- 下行（压缩后）: **${fmtBytes(sum.totalEncoded)}**`);
         lines.push(`- 解压后总量: ${fmtBytes(sum.totalDecoded)}`);
-        lines.push(`- FCP: ${fmtMs(run.timing.fcp)}  ·  LCP: ${fmtMs(run.timing.lcp)}  ·  DCL: ${fmtMs(run.timing.dcl)}  ·  load: ${fmtMs(run.timing.load)}`);
+        lines.push(`- FCP: ${fmtMs(run.timing.fcp)}  ·  LCP: ${fmtMs(run.timing.lcp)}  ·  CLS: ${run.timing.cls == null ? '—' : run.timing.cls}  ·  DCL: ${fmtMs(run.timing.dcl)}  ·  load: ${fmtMs(run.timing.load)}`);
+        const hosts = Object.entries(bytesByHost(run.requests)).sort((a, b) => b[1] - a[1]).slice(0, 6);
+        if (hosts.length > 0) lines.push(`- 按域名下行: ${hosts.map(([h, b]) => `${h} ${fmtBytes(b)}`).join('；')}`);
         if (run.timing.lcpDetail) {
             const d = run.timing.lcpDetail;
             const tag = d.tag ?? '?';

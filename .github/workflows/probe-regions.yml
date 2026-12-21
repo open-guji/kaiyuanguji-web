@@ -1,0 +1,43 @@
+name: Probe regions
+
+# 多地 HTTP 探针（性能监控方案 层 2）：每 3 小时用 Globalping 从国内多地、港日新、美、德对关键地址各打一次，
+# 记首字节／总耗时／状态码／EdgeOne 缓存状态／失败，一轮一行 JSON 追加到 perf-data 分支的 probes/<UTC 日期>.jsonl。
+# 回答「国内与海外读者各自多慢、数据站有没有 522」；夜间 Playwright 只在美国 GitHub 机器上跑，看不到这些。
+# 脚本与字段见 perf/probe-regions.mjs；只读请求，不改任何站点状态。探针出口是机房，不是家宽：看地区间的差与趋势，不看绝对值。
+on:
+  schedule:
+    - cron: '17 */3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write   # 只往 perf-data 分支写
+
+concurrency:
+  group: probe-regions
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    name: Probe regions (Globalping)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Probe
+        id: probe
+        run: |
+          mkdir -p perf/out
+          node perf/probe-regions.mjs --out=perf/out/probe-row.json | tee perf/out/probe-summary.md
+      - name: Summary
+        if: always()
+        run: '[ -f perf/out/probe-summary.md ] && cat perf/out/probe-summary.md >> "$GITHUB_STEP_SUMMARY" || true'
+      - name: Append to perf-data branch
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -f perf/out/probe-row.json ] || { echo "没有 probe-row.json，跳过"; exit 0; }
+          bash perf/push-data.sh perf/out/probe-row.json "probes/$(date -u +%F).jsonl" append

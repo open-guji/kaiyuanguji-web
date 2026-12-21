@@ -77,3 +77,12 @@ test('renderMarkdown：有阅读页结果时出阅读页表', () => {
     const md = renderMarkdown('https://x', { ok: true, breaches: [], warnings: [], lcp: [], ttfb: null, reader: rows });
     assert.match(md, /\| `c-mobile-cpu6` \| 10800 ms \| 25000 ms \| 800 ms \| 2000 ms \|/);
 });
+
+test('clsWarnings：只看 fast 档与门槛表里的场景，超 0.25 才警告', async () => {
+    const { clsWarnings } = await import('./gate.ts');
+    const t = { lcpMs: { 'A1-home': 4500 }, itemTtfb: { path: '/', samples: 1, minHits: 1, medianMs: 1 } };
+    const run = (scenarioId: string, profileName: string, cls: number | null) => ({ scenarioId, profileName, timing: { lcp: 1, cls }, errors: [] });
+    assert.deepEqual(clsWarnings([run('A1-home', 'fast', 0.1), run('B1', 'fast', 0.9), run('A1-home', 'slow-4g', 0.9)], t), []);
+    assert.equal(clsWarnings([run('A1-home', 'fast', 0.8)], t).length, 1);
+    assert.deepEqual(clsWarnings([run('A1-home', 'fast', null)], t), []);
+});
