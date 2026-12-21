@@ -9,7 +9,7 @@ ZONE = 'zone-3l3xv2holoor'
 DOMAIN = 'shield-test.kaiyuanguji.com'
 ORIGIN = 'kyg-staging.edgeone.dev'
 RULE = 'shield-test 缓存'
-mode = os.environ.get('MODE', 'show')
+mode = os.environ.get('MODE', 'show').strip()
 cred = credential.Credential(os.environ['TENCENT_SECRET_ID'], os.environ['TENCENT_SECRET_KEY'])
 client = teo_client.TeoClient(cred, '')
 
