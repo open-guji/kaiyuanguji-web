@@ -2,9 +2,10 @@
  * 讨论区书内页的「读者提出的意见」（原整册意见页 /feedback/text 并入，12-19）。
  */
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { ReaderOpinions } from '../ReaderOpinions';
+import { AllReaderOpinions, ReaderOpinions } from '../ReaderOpinions';
 import { DATA_ORIGIN } from '@/lib/hosts';
 
+jest.mock('../ReaderCellImage', () => ({ ReaderCellImage: ({ at, end }: { at: string; end?: string }) => <i data-testid="cell-img" data-at={at} data-end={end ?? ''} /> }));
 jest.mock('@/lib/use-member', () => ({ useMember: () => ({ state: { status: 'anon' } }) }));
 jest.mock('@/lib/discussReply', () => ({
     ...jest.requireActual('@/lib/discussReply'),
@@ -193,5 +194,24 @@ describe('ReaderOpinions', () => {
             expect(screen.getByRole('alert')).toHaveTextContent('提交太頻繁');
             expect(a.getByRole('button', { name: '保持原文 1' })).toBeInTheDocument();
         });
+    });
+});
+
+describe('AllReaderOpinions（整书页）', () => {
+    it('按册分节，只列有意见的册；意见少的默认展开，卡片左边带原页图，多的收起点开才出', async () => {
+        const many = Array.from({ length: 6 }, (_, i) => ({ kind: 'char', at: `1:1:${i + 1}`, old: '日', new: '曰', who: `w${i}aaaa` }));
+        const list = { book: '96mid1ogzk', volumes: { ...LIST.volumes, '010': many, '011': [], '2': [{ kind: 'char', at: '5:1:1', old: '甲', new: '乙', who: 'zzzzzz' }] }, threads: {} };
+        route(null, list);
+        await act(async () => { render(<AllReaderOpinions book="96mid1ogzk" />); });
+        const heads = screen.getAllByRole('button').map((b) => b.textContent);
+        expect(heads.join('|')).toContain('第 2 冊 · 4 處');
+        expect(heads.join('|')).toContain('第 3 冊 · 1 處');
+        expect(heads.join('|')).toContain('第 10 冊 · 6 處');
+        expect(heads.join('|')).not.toContain('第 11 冊');
+        // 第 2（'002' 与 '2' 并成一册）、3 册展开：5 张卡，每张带页图
+        expect(screen.getAllByTestId('discuss-span-card')).toHaveLength(5);
+        expect(screen.getAllByTestId('cell-img')).toHaveLength(5);
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: /第 10 冊/ })); });
+        expect(screen.getAllByTestId('discuss-span-card')).toHaveLength(11);
     });
 });

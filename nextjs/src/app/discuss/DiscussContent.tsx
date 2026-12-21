@@ -21,7 +21,7 @@ import DiscussNav from './DiscussNav';
 import DiscussHome from './DiscussHome';
 import DiscussHistory from './DiscussHistory';
 import { Discussion } from './Discussion';
-import { ReaderOpinions } from './ReaderOpinions';
+import { AllReaderOpinions, ReaderOpinions } from './ReaderOpinions';
 import { chip, line } from './style';
 import { useDiscussTitle } from './useDiscussTitle';
 
@@ -161,7 +161,7 @@ function BookView({ q }: { q: DiscussQuery }) {
                 <>
                     {/* 文本討論＝原校對頁（目錄｜整頁圖｜卡片），卡片底部掛討論 */}
                     {threads !== null && <ProofingPanel book={q.book} vol={q.vol || ALL_VOL} hrefOf={hrefOf} renderExtra={renderExtra} />}
-                    {q.vol && !isAllVol(q.vol) && <ReaderOpinions book={q.book} vol={q.vol} />}
+                    {q.vol && !isAllVol(q.vol) ? <ReaderOpinions book={q.book} vol={q.vol} /> : <AllReaderOpinions book={q.book} />}
                 </>
             )}
         </div>
