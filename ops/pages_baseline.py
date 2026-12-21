@@ -21,27 +21,16 @@ def call(name, **params):
 
 print('== DescribePlans ==')
 r = call('DescribePlans', Limit=20, Offset=0)
-print(json.dumps(r, ensure_ascii=False)[:3000])
+for pl in r.get('Plans', []):
+    print({k: pl.get(k) for k in ('PlanType','PlanId','Area','AutoRenewal','Status','PayMode','EnabledTime','ExpiredTime')}, [(z['ZoneName'], z.get('Paused')) for z in pl.get('ZonesInfo', [])])
 
 print('\n== DescribeZones ==')
 r = call('DescribeZones', Limit=50, Offset=0)
 for z in r.get('Zones', []):
     print({k: z.get(k) for k in ('ZoneId', 'ZoneName', 'Type', 'Area', 'Status', 'PlanType') if k in z})
 
-for metric in ('edgefunction_request', 'edgefunction_cpu_time', 'acc_flux', 'acc_request', 'l7_flux', 'l7_request', 'function_request'):
-    print(f'\n== BillingData {metric} (hour→按天汇总) ==')
-    tot = {}
-    for a in (7, 4, 1):
-        st = now - datetime.timedelta(days=a)
-        en = now - datetime.timedelta(days=a - 3) if a > 1 else now
-        r = call('DescribeBillingData', StartTime=fmt(st), EndTime=fmt(en), ZoneIds=[ZONE], MetricName=metric, Interval='hour')
-        if 'error' in r:
-            print('取不到', r['error']); break
-        for d in r.get('Data', []):
-            for p in d.get('Detail', []) or d.get('Value', []) or []:
-                ts = p.get('Timestamp'); v = p.get('Value', 0)
-                if ts is None: continue
-                dk = datetime.datetime.fromtimestamp(ts, datetime.timezone.utc).strftime('%m-%d')
-                tot[dk] = tot.get(dk, 0) + v
-        if a == 7: print('样例', json.dumps(r)[:300])
-    for dk in sorted(tot): print(dk, tot[dk])
+for metric in ('edgefunction_request', 'edgefunction_cpu_time', 'acc_flux', 'acc_request', 'function_request'):
+    print(f'\n== BillingData {metric} ==')
+    st = now - datetime.timedelta(days=3)
+    r = call('DescribeBillingData', StartTime=fmt(st), EndTime=fmt(now), ZoneIds=[ZONE], MetricName=metric, Interval='hour')
+    print(json.dumps(r)[:700])
