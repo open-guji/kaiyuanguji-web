@@ -24,7 +24,7 @@ def call(name, **params):
 def show():
     r = call('DescribeAccelerationDomains', ZoneId=ZONE, Limit=100, Offset=0)
     d = [x for x in r.get('AccelerationDomains', []) if x['DomainName'] == DOMAIN]
-    print('加速域名:', json.dumps(d, ensure_ascii=False)[:900] if d else '无')
+    print('加速域名:', {k: d[0].get(k) for k in ('DomainStatus','IdentificationStatus','OwnershipVerification','Cname')} if d else '无', 'cert=', (d[0].get('Certificate') or {}).get('Mode') if d else '')
     rr = call('DescribeL7AccRules', ZoneId=ZONE, Limit=100, Offset=0)
     print('规则:', [x['RuleName'] for x in rr.get('Rules', []) if x['RuleName'] == RULE] or '无')
     dn = call('DescribeDnsRecords', ZoneId=ZONE, Limit=100, Offset=0)
