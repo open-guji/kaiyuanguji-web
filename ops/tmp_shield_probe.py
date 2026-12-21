@@ -54,6 +54,13 @@ if mode == 'apply':
         print('创建规则:', json.dumps(r, ensure_ascii=False)[:500])
     show()
 
+if mode == 'cert':
+    d, rr = show()
+    print('证书模式:', (d[0].get('Certificate') or {}).get('Mode') if d else None)
+    print('申请免费证书:', json.dumps(call('ModifyHostsCertificate', ZoneId=ZONE, Hosts=[DOMAIN], Mode='eofreecert'))[:400])
+    d, rr = show()
+    print('证书(读回):', json.dumps((d[0].get('Certificate') or {}) if d else {}, ensure_ascii=False)[:500])
+
 if mode == 'delete':
     d, rr = show()
     for x in rr.get('Rules', []):
