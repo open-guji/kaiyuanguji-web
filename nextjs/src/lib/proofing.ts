@@ -1291,11 +1291,20 @@ export { getAid };
 
 export type DoneMap = Record<string, string>;
 
+/**
+ * 旧版「非字」票（choice=none）的本机记法：「非字」「图上没有字」，或「字」＋它们。
+ * 2026-12-12 起下游收到 none 就丢弃、条目仍是待审，所以这类记录不算「已回应」，读出时直接丢掉，让这格重新出现。
+ * 现在的「非字」发 ai_confirm_none，本机记作 `ai_confirm_none`（不是「非字」），两者不会混。
+ */
+const RETIRED_NONE_DONE = /^(?:「.」＋)?(?:非字|图上没有字)$/u;
+export const isRetiredNoneDone = (v: unknown): boolean => typeof v === 'string' && RETIRED_NONE_DONE.test(v);
+
 export function readDone(book: string, vol: string): DoneMap {
     try {
         const raw = localStorage.getItem(DONE_KEY(book, vol));
         const o = raw ? JSON.parse(raw) : null;
-        return o && typeof o === 'object' && !Array.isArray(o) ? (o as DoneMap) : {};
+        if (!o || typeof o !== 'object' || Array.isArray(o)) return {};
+        return Object.fromEntries(Object.entries(o as DoneMap).filter(([, v]) => !isRetiredNoneDone(v)));
     } catch {
         return {};
     }
