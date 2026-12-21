@@ -23,6 +23,7 @@ import DiscussHistory from './DiscussHistory';
 import { Discussion } from './Discussion';
 import { ReaderOpinions } from './ReaderOpinions';
 import { chip, line } from './style';
+import { useDiscussTitle } from './useDiscussTitle';
 
 async function getJson(qs: string): Promise<unknown | null> {
     try {
@@ -87,6 +88,7 @@ function MetaDiscussion({ book, title }: { book: string; title: string }) {
 /** 板塊討論（原 /feedback）：左邊板塊，右邊該板塊的意見列表；「想參與」永不公開，不在其中 */
 function BoardView({ board }: { board: string }) {
     const cur = BOARDS.find((b) => b.id === board) ?? BOARDS[0];
+    useDiscussTitle([cur.label]);
     return (
         <DiscussShell board={cur.id}>
             <main className="min-w-0 flex-1" data-testid="discuss-board">
@@ -139,6 +141,7 @@ function BookView({ q }: { q: DiscussQuery }) {
         Promise.resolve(getTransport(source).getEntry?.(q.book)).then((e) => { if (live && e?.title) setTitle(e.title); }).catch(() => { /* 無書名就顯示書號 */ });
         return () => { live = false; };
     }, [q.book, source]);
+    useDiscussTitle([title || q.book, q.vol && !isAllVol(q.vol) ? `冊 ${q.vol}` : undefined, q.tab === 'meta' ? '元數據討論' : '文本討論']);
     const hrefOf = useCallback((v: string) => `/discuss?${queryToSearch({ ...q, vol: v })}`, [q]);
     const renderExtra = useCallback((cell: PendingCell) => cell.item ? (
         <Discussion id={cell.item} vol={cell.vol ?? q.vol} target={`item~${cell.item}`} th={threads?.[cell.item]} rn={rcount[cell.item]?.n ?? 0} book={q.book} />

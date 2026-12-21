@@ -8,6 +8,7 @@ import { useMember } from '@/lib/use-member';
 import { describe, hrefOfHistory, HISTORY_FILTERS, parseHistory, type HistoryItem } from '@/lib/myHistory';
 import { useSource } from '@/components/common/SourceContext';
 import { getTransport } from '@/lib/transport';
+import { useDiscussTitle } from './useDiscussTitle';
 
 const line = { borderColor: 'var(--color-tint-2)' };
 const PAGE = 50;
@@ -35,6 +36,7 @@ function useTitles(books: string[]) {
 }
 
 export default function DiscussHistory() {
+    useDiscussTitle(['討論歷史']);
     const { state } = useMember();
     const { convert } = useConvert();
     const [items, setItems] = useState<HistoryItem[]>([]);

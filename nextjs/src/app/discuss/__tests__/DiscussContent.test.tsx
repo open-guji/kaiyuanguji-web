@@ -117,6 +117,10 @@ describe('討論區書內頁', () => {
         expect(screen.getByRole('button', { name: '提一條元數據反饋' })).toBeInTheDocument();
         search = 'book=96mid1ogzk&vol=002';
     });
+    it('標籤頁標題帶上書名、冊與討論類別，不再一律叫討論區', async () => {
+        render(<DiscussContent />);
+        await waitFor(() => expect(document.title).toBe('欽定四庫全書總目 · 冊 002 · 文本討論 · 討論區 - 开源古籍'));
+    });
     it('版塊討論：左邊板塊導航，右邊該板塊的意見；按類型篩', async () => {
         search = 'board=bug';
         render(<DiscussContent />);
