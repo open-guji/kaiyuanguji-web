@@ -291,4 +291,6 @@ PR：book-index-manager#229（ui 0.61.0）、#230（ui 0.61.1 首帧）；kaiyua
 - 大目录（> `SEED_INDEX_MAX`）现在也 preload `index.json`（`page.ssr.tsx` 的 `duiduPreloadUrls`）。
 - 条目页、阅读页的中间件在 CDN 缓存之前对每个请求都执行（现查条目判断被并／升格），缓存命中首字节也含这段；已给这两类路径加 `Server-Timing: mw;dur=<ms>`，复测时直接读。
 - 阅读改用 1920 宽 Commons 缩略图（`facsimile.ts` 的 `loadReadingFacsimile`／`halfCommons`）：manifest 里写的是 3840 档（一张 2.3–3.0MB），开页取当前页＋预取下一页共约 5.3MB；1920 档同两页约 2MB。矩阵前两列乘 2；放大（`hiresUrl`）与「显示完整书页」仍读 3840。校对页用 `loadFacsimile`，不变。离线核对：把同一页 3840 与 1920＋缩放矩阵各摆正到页图，偏移 0 像素处相关最高（PSNR 24dB，字形无错位，只是略软）。
-- 未做（要发 UI 包）：对读章书影栏一开始占位（阅读页 CLS 0.54，book-index-manager PR 437）、/index 分区未到前不画「数据与授权」（CLS 0.80，同 PR，网站再传 `loading`）。另可做：早发 latest.json／清单片（不等水合）。
+- 版面跳动（已修，ui 0.66.35／0.66.36）：对读章书影栏在对读数据到之前先占位；目录比对读数据晚到时，阅读器曾先取一次空数据并记成已完成、占位失效（0.66.36 修，等 `chapterMeta` 到手再取）；/index 分区未到前不画「数据与授权」（网站传 `loading`）。测试站实测 /index CLS 0.80→0，阅读页书影栏 0.58→0.04。「正在校对」提示条要等待审单总表，晚到会把阅读器下推 60px（CLS 0.47），现在页面 head 预载 `proof/index.json`（`page.ssr.tsx`）。
+- 条目页／阅读页首字节：中间件在 CDN 缓存之前现查条目（Server-Timing 实测 `mw;dur=` 0.88–1.05 秒，占命中请求首字节六七成，且每次都这么慢）。12-21 Sheldon 定「页面自己跳」：中间件不再查数据（只留旧查询串、旧阅读入口等不查数据的换算）；被并条目／已升格草稿由页面出 200 提示页（`components/common/RedirectNotice`：meta refresh＋客户端 replace，noindex，canonical 指向目标），不再 308。原先不能让页面抛 redirect 的原因是 ISR 未命中会把 Location 写两遍（vercel/next.js#82117），提示页没有这个问题。代价：被并条目的旧链接不再是 308，搜索引擎靠 canonical 归并。
+- 未做：早发 latest.json／清单片（不等水合）。

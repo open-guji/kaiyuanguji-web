@@ -2,7 +2,7 @@
  * @jest-environment node
  *
  * W2-2 中间件：/book-index?id=<正式 id> → 308 /item/<id>，其余一律放过。
- * FX1：/item/<id> 的整页导航由中间件先跳（被并条目、草稿升格），只出一个 Location。
+ * 12-21：/item、/read 的被并／升格跳转不再在中间件里现查（改由页面出提示页），这里只测不查数据的换算。
  * N5b／overview#307 E 块：旧阅读入口（?tab=、/item/<id>/read、/read/<id>?kind=…）→ 308 新路径式地址（版本与章号按该条目的 manifest 换算），站内请求也跳。
  */
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
@@ -113,200 +113,33 @@ describe('middleware.ssr：/book-index', () => {
     });
 });
 
-describe('middleware.ssr：/item/<id>（FX1）', () => {
+describe('middleware.ssr：/item/<id>（12-21：不再现查条目，被并／升格由页面出提示页）', () => {
     const MERGED = 'd59f2q8ge0ap';
-    const TARGET = 'd59f2evs8ni8';
     const DRAFT = '1j96hewiuieps';
-    const hit = (entry: Record<string, unknown>): ItemFetchResult => ({ entry, source: 'h1', version: 'h1:r' });
 
     beforeEach(() => {
         mockGetItem.mockReset();
         mockResolvePromotion.mockReset();
-        jest.spyOn(console, 'warn').mockImplementation(() => {});
     });
 
-    it('被并条目 → 308，Location 只有一个值', async () => {
-        mockGetItem.mockResolvedValue(hit({ merged_into: TARGET }));
-        const r = await run(`/item/${MERGED}`);
-        expect(r.status).toBe(308);
-        expect(r.all).toEqual([`https://staging.kaiyuanguji.com/item/${TARGET}`]);
-        expect((await run(`/item/${MERGED}`, { 'sec-fetch-dest': 'document', referer: 'https://staging.kaiyuanguji.com/' })).status).toBe(308);
+    it('被并条目、已升格草稿 id 的整页请求：中间件一律放过，不查数据、不跳（跳转交给页面的提示页）', async () => {
+        for (const id of [MERGED, DRAFT]) {
+            const r = await run(`/item/${id}`, { 'sec-fetch-dest': 'document' });
+            expect({ id, status: r.status, location: r.location, reason: r.reason }).toEqual({ id, status: 200, location: null, reason: null });
+        }
+        expect(mockGetItem).not.toHaveBeenCalled();
+        expect(mockResolvePromotion).not.toHaveBeenCalled();
+        expect(mockCreateItemFetcher).not.toHaveBeenCalled();
     });
 
-    it('已升格的草稿 id → 308 正式 id；对照表查不了 → 307 /book-index', async () => {
-        mockGetItem.mockResolvedValue(null);
-        mockResolvePromotion.mockResolvedValue({ status: 'promoted', to: 'hixhd2h9bk4b' });
-        expect(await run(`/item/${DRAFT}`)).toMatchObject({ status: 308, location: 'https://staging.kaiyuanguji.com/item/hixhd2h9bk4b' });
-        mockResolvePromotion.mockResolvedValue({ status: 'unknown' });
-        expect(await run(`/item/${DRAFT}`)).toMatchObject({ status: 307, location: `https://staging.kaiyuanguji.com/book-index?id=${DRAFT}` });
-    });
-
-    it.each<[string, () => void]>([
-        ['正常条目', () => mockGetItem.mockResolvedValue(hit({ title: '史記' }))],
-        ['查不到的正式 id（页面 404）', () => mockGetItem.mockResolvedValue(null)],
-        ['草稿 id 对照表确定没有（页面 404）', () => { mockGetItem.mockResolvedValue(null); mockResolvePromotion.mockResolvedValue({ status: 'absent' }); }],
-        ['取数出错（交给页面）', () => mockGetItem.mockRejectedValue(new Error('network down'))],
-    ])('放过：%s', async (_name, setup) => {
-        setup();
-        const id = _name.startsWith('草稿') ? DRAFT : MERGED;
-        const r = await run(`/item/${id}`);
-        expect(r.location).toBeNull();
-        expect(r.status).toBe(200);
-    });
-
-    // GUJI-540：站内点击旧 id 链接是 RSC 导航，页面在 ISR 未命中时会把 Location 写两遍 → 404，所以中间件对有定论的永久跳转也要出单个 308
-    it('RSC 导航与预取：被并／已升格 → 单个 308（带 rsc 标记）', async () => {
-        const rsc = { 'sec-fetch-dest': 'empty', rsc: '1' };
-        mockGetItem.mockResolvedValue(hit({ merged_into: TARGET }));
-        const m = await run(`/item/${MERGED}?_rsc=abc`, rsc);
-        expect(m.status).toBe(308);
-        expect(m.all).toEqual([`https://staging.kaiyuanguji.com/item/${TARGET}`]);
-        mockGetItem.mockResolvedValue(null);
-        mockResolvePromotion.mockResolvedValue({ status: 'promoted', to: 'hixhd2h9bk4b' });
-        const p = await run(`/item/${DRAFT}?_rsc=abc`, rsc);
-        expect(p).toMatchObject({ status: 308, all: ['https://staging.kaiyuanguji.com/item/hixhd2h9bk4b'] });
-        expect(p.reason).toMatch(/^redirect:promoted.*;rsc$/);
-    });
-
-    it('RSC 导航与预取：不跳／没定论／对照表查不了 → 放过，不出 307 兜底', async () => {
-        const rsc = { 'sec-fetch-dest': 'empty', rsc: '1' };
-        mockGetItem.mockResolvedValue(hit({ title: '史記' }));
-        expect((await run(`/item/${MERGED}`, rsc)).location).toBeNull();
-        mockGetItem.mockResolvedValue(null);
-        mockResolvePromotion.mockResolvedValue({ status: 'unknown' });
-        const r = await run(`/item/${DRAFT}`, rsc);
+    it('RSC 导航与预取：同样放过', async () => {
+        const r = await run(`/item/${MERGED}`, { 'sec-fetch-dest': 'empty', rsc: '1' });
         expect(r.status).toBe(200);
         expect(r.location).toBeNull();
+        expect(mockGetItem).not.toHaveBeenCalled();
     });
 
-    it('取数实例的选项来自 edgeFetcherOptions（forceCache: false、镜像→桶直连的细节在 item-data 测试里）', async () => {
-        mockGetItem.mockResolvedValue(hit({ title: '史記' }));
-        await run(`/item/${MERGED}`);
-        expect(mockCreateItemFetcher).toHaveBeenCalledWith(expect.objectContaining({ base: 'https://data.example.com', retries: 0 }));
-    });
-
-    it("取条目先走 current/（overview#322 B1）；草稿 id 只问 current/（#491：边缘上不再白串 h1 的 3 跳）", async () => {
-        mockGetItem.mockResolvedValue(hit({ title: '史記' }));
-        await run(`/item/${MERGED}`);
-        expect(mockGetItem).toHaveBeenCalledWith(MERGED, { prefer: 'current' });
-        mockGetItem.mockClear();
-        mockGetItem.mockResolvedValue(null);
-        mockResolvePromotion.mockResolvedValue({ status: 'absent' });
-        await run('/item/1j96hewiuieps');
-        expect(mockGetItem).toHaveBeenCalledWith('1j96hewiuieps', { prefer: 'current', currentOnly: true });
-    });
-
-    it('已升格的草稿 id：308 只有一个 Location，响应头 x-kyg-item-redirect 说明是升格跳转（overview#491）', async () => {
-        mockGetItem.mockResolvedValue(null);
-        mockResolvePromotion.mockResolvedValue({ status: 'promoted', to: 'hixhd2h9bk4b' });
-        const r = await run('/item/1j96hewiuieps', { 'sec-fetch-dest': 'document' });
-        expect({ status: r.status, all: r.all, reason: r.reason }).toEqual({
-            status: 308,
-            all: ['https://staging.kaiyuanguji.com/item/hixhd2h9bk4b'],
-            reason: 'redirect:promoted',
-        });
-    });
-
-    it('没跳的 /item 响应也带原因头（正式 id 取条目抛错 → pass:error，交给页面）', async () => {
-        mockGetItem.mockRejectedValue(new Error('latest.json HTTP 503'));
-        const r = await run(`/item/${MERGED}`, { 'sec-fetch-dest': 'document' });
-        expect(r.location).toBeNull();
-        expect(r.reason).toBe('pass:error:latest.json HTTP 503');
-    });
-
-    it('正式 id 的跳转判断超过时限（3s＋追加 4s）→ 放过交给页面，不挂着等', async () => {
-        jest.useFakeTimers();
-        try {
-            mockGetItem.mockImplementation(() => new Promise(() => {}));
-            const pending = run(`/item/${MERGED}`);
-            await jest.advanceTimersByTimeAsync(6_999);
-            let done = false;
-            void pending.then(() => { done = true; });
-            await jest.advanceTimersByTimeAsync(0);
-            expect(done).toBe(false);
-            await jest.advanceTimersByTimeAsync(1);
-            const r = await pending;
-            expect(r.location).toBeNull();
-            expect(r.status).toBe(200);
-            expect(r.reason).toMatch(/^pass:budget\(5000ms.*\+grace2000ms\)$/);
-        } finally {
-            jest.useRealTimers();
-        }
-    });
-
-    it('正式 id 5s 预算后、追加等待内查到被并 → 仍是单 Location 的 308（GUJI-146；去掉追加等待这条会红）', async () => {
-        jest.useFakeTimers();
-        try {
-            mockGetItem.mockImplementation(() => new Promise((res) => setTimeout(() => res(hit({ merged_into: TARGET })), 6_000)));
-            const pending = run(`/item/${MERGED}`);
-            await jest.advanceTimersByTimeAsync(6_000);
-            const r = await pending;
-            expect(r.status).toBe(308);
-            expect(r.all).toEqual([`https://staging.kaiyuanguji.com/item/${TARGET}`]);
-            expect(r.reason).toBe('redirect:merged');
-        } finally {
-            jest.useRealTimers();
-        }
-    });
-
-    it('草稿 id 超时没有定论 → 不放给页面（会出双 Location 并被 CDN 缓存），改出不缓存的 307 到 /book-index?id=', async () => {
-        jest.useFakeTimers();
-        try {
-            mockGetItem.mockImplementation(() => new Promise(() => {}));
-            mockResolvePromotion.mockImplementation(() => new Promise(() => {}));
-            const pending = run('/item/1j96hewiuieps', { 'sec-fetch-dest': 'document' });
-            await jest.advanceTimersByTimeAsync(5_000);
-            const r = await pending;
-            expect(r.status).toBe(307);
-            expect(r.all).toEqual(['https://staging.kaiyuanguji.com/book-index?id=1j96hewiuieps']);
-            expect(r.cacheControl).toBe('no-store');
-            expect(r.edgeCache).toBe('no-store');
-            expect(r.reason).toBe('pass:budget(5000ms,entry=pending,promo=pending);fallback:307');
-        } finally {
-            jest.useRealTimers();
-        }
-    });
-
-    it('草稿 id 取条目出错、对照表也没答 → 同样临时 307', async () => {
-        mockGetItem.mockRejectedValue(new Error('latest.json HTTP 503'));
-        mockResolvePromotion.mockResolvedValue({ status: 'unknown' });
-        const r = await run('/item/1j96hewiuieps', { 'sec-fetch-dest': 'document' });
-        // 取条目抛错 → pass:error → 草稿 id 的临时 307（对照表 unknown 时页面兜底同样是 307 回 /book-index）
-        expect(r.reason).toBe('pass:error:latest.json HTTP 503;fallback:307');
-        expect(r.status).toBe(307);
-        expect(r.all).toEqual(['https://staging.kaiyuanguji.com/book-index?id=1j96hewiuieps']);
-        expect(r.cacheControl).toBe('no-store');
-        expect(r.edgeCache).toBe('no-store');
-    });
-
-    it('回 /book-index 的 307 保留白名单里的详情状态参数，去掉白名单外的（utm 等）', async () => {
-        mockGetItem.mockRejectedValue(new Error('latest.json HTTP 503'));
-        mockResolvePromotion.mockResolvedValue({ status: 'unknown' });
-        const r = await run('/item/1j96hewiuieps?tab=lineage&utm_source=x&page=2', { 'sec-fetch-dest': 'document' });
-        expect(r.status).toBe(307);
-        expect(r.all).toEqual(['https://staging.kaiyuanguji.com/book-index?id=1j96hewiuieps&tab=lineage&page=2']);
-    });
-
-    it('对照表查不了（promo-unknown）的 307 同样带白名单参数并且不缓存', async () => {
-        mockGetItem.mockResolvedValue(null);
-        mockResolvePromotion.mockResolvedValue({ status: 'unknown' });
-        const r = await run('/item/1j96hewiuieps?mode=graph', { 'sec-fetch-dest': 'document' });
-        expect(r.status).toBe(307);
-        expect(r.all).toEqual(['https://staging.kaiyuanguji.com/book-index?id=1j96hewiuieps&mode=graph']);
-        expect(r.edgeCache).toBe('no-store');
-        expect(r.reason).toBe('redirect:promo-unknown');
-    });
-
-    it('永久 308（升格、被并）不加 no-store', async () => {
-        mockGetItem.mockResolvedValue(null);
-        mockResolvePromotion.mockResolvedValue({ status: 'promoted', to: 'hixhd2h9bk4b' });
-        const r = await run('/item/1j96hewiuieps', { 'sec-fetch-dest': 'document' });
-        expect(r.status).toBe(308);
-        expect(r.cacheControl).toBeNull();
-        expect(r.edgeCache).toBeNull();
-    });
-
-    it('不合法的 id 不查数据', async () => {
+    it('不合法的 id 不动', async () => {
         expect((await run('/item/BAD..id')).location).toBeNull();
         expect(mockGetItem).not.toHaveBeenCalled();
     });
@@ -352,10 +185,9 @@ describe('middleware.ssr：/item/<id>?多余参数 → 308 干净地址（overvi
         }
     });
 
-    it('被并条目带参数：一步 308 到目标（干净地址），不先去参数再跳一次', async () => {
-        mockGetItem.mockResolvedValue(hit({ merged_into: ID }));
+    it('被并条目带参数：只去掉多余参数，308 到同 id 的干净地址（被并的跳转由页面的提示页做）', async () => {
         const r = await run(`/item/${MERGED}?utm_source=x`);
-        expect(r.all).toEqual([`https://staging.kaiyuanguji.com/item/${ID}`]);
+        expect(r.all).toEqual([`https://staging.kaiyuanguji.com/item/${MERGED}`]);
     });
 
     it('取数出错也照跳（与数据无关）；RSC 导航与预取不动；不合法 id 不动', async () => {
@@ -503,25 +335,14 @@ describe('middleware.ssr：阅读页地址（overview#267／#307）', () => {
         expect(r.all).toEqual([`${SITE}/item/${ZHIZHAI}`]);
     });
 
-    it('被并条目的阅读页：整页导航 308 到目标的阅读页（同版本、同章），只有一个 Location（overview#322）', async () => {
-        const TARGET = 'd59f2evs8ni8';
-        mockGetItem.mockResolvedValue({ entry: { merged_into: TARGET }, source: 'h1', version: 'h1:r' });
-        const r = await run(`/read/${ZHIZHAI}/wikisource/003`);
-        expect(r.status).toBe(308);
-        expect(r.all).toEqual([`${SITE}/read/${TARGET}/wikisource/003`]);
-        // RSC 导航与预取不查数据，交给页面
-        mockGetItem.mockClear();
-        expect((await run(`/read/${ZHIZHAI}`, { 'sec-fetch-dest': 'empty' })).location).toBeNull();
+    it('被并条目／草稿 id 的阅读页：中间件不查数据，放过（跳转由页面的提示页做）', async () => {
+        const r = await run(`/read/${ZHIZHAI}/wikisource/003`, { 'sec-fetch-dest': 'document' });
+        expect(r.status).toBe(200);
+        expect(r.location).toBeNull();
+        const d = await run('/read/11sjo49td25mt/wikisource/003', { 'sec-fetch-dest': 'document' });
+        expect(d.status).toBe(200);
         expect(mockGetItem).not.toHaveBeenCalled();
-    });
-
-    it('阅读页的草稿 id 对照表查不了：307 到 /book-index，且不进 CDN（overview#491）', async () => {
-        mockGetItem.mockResolvedValue(null);
-        mockResolvePromotion.mockResolvedValue({ status: 'unknown' });
-        const r = await run('/read/11sjo49td25mt/wikisource/003', { 'sec-fetch-dest': 'document' });
-        expect(r.status).toBe(307);
-        expect(r.cacheControl).toBe('no-store');
-        expect(r.edgeCache).toBe('no-store');
+        expect(mockResolvePromotion).not.toHaveBeenCalled();
     });
 
     it('阅读页的条目取数出错：放过交给页面', async () => {
