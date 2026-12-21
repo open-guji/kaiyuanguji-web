@@ -94,13 +94,15 @@ function kindOf(label: string): SourceKind {
     return 'dict';
 }
 
-export default function ZiHome({ index, error, onSearch, onGo, onZid, onZList, searchBox, codeHits }: {
+export default function ZiHome({ index, error, onSearch, onGo, onZid, onZList, onBrowse, searchBox, codeHits }: {
     index: ZiIndex | null;
     error: string;
     onSearch: (q: string) => void;
     onGo: (ch: string) => void;
     onZid: (n: number) => void;
     onZList: (q: string) => void;
+    /** 進三欄的字表瀏覽（來源、Unicode 區、部件檢索） */
+    onBrowse: () => void;
     searchBox: ReactNode;
     codeHits: ReactNode;
 }) {
@@ -122,6 +124,9 @@ export default function ZiHome({ index, error, onSearch, onGo, onZid, onZList, s
                             {shown}
                         </button>
                     ))}
+                </p>
+                <p className="mt-2 text-sm">
+                    <button type="button" onClick={onBrowse} className="text-vermilion underline-offset-4 hover:underline">按來源、Unicode 區、部件瀏覽字表 →</button>
                 </p>
             </section>
 
