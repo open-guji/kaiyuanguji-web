@@ -451,7 +451,7 @@ function CellRow({ cell, imageUrl, crop, pageOnly, done, failedErr, onSubmit, co
                 onClickCapture={() => onSelect(cell.a)} onFocusCapture={() => onSelect(cell.a)}
                 style={{ border: '1px solid #e3d8c4', borderRadius: 10, padding: '8px 14px', marginBottom: 8, listStyle: 'none', background: '#fffdf8', opacity: 0.75, scrollMarginTop: 96, display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', fontSize: 13, color: '#6b5a48' }}>
                 <span>{cellPlace(cell.a)}</span>
-                <span data-testid="done-badge" title={`已提交：${zis(done)}`} style={{ ...CHIP, background: '#e3f3e8', color: '#166534' }}>已提交{what}</span>
+                <span data-testid="done-badge" title={`已提交：${zis(doneShown(done))}`} style={{ ...CHIP, background: '#e3f3e8', color: '#166534' }}>已提交{what}</span>
                 {sentNote ? <span style={{ flex: '1 1 160px', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: '#78716c' }}>备注：{sentNote}</span> : <span style={{ flex: 1 }} />}
                 <button type="button" onClick={() => onSelect(cell.a)} className={BTN_CLASS} style={pillStyle(false, false)}>改</button>
             </li>
@@ -468,7 +468,7 @@ function CellRow({ cell, imageUrl, crop, pageOnly, done, failedErr, onSubmit, co
                     <span data-testid="why" style={{ ...CHIP, background: '#fdebd3', color: '#8a3d06' }}>原因：{why.join('；')}</span>
                 )}
                 {(cell.note || cell.prior) && <span style={{ ...CHIP, background: '#e8eefc', color: '#1e3a8a' }}>复审</span>}
-                {done && <span data-testid="done-badge" title={`已提交：${zis(done)}，想改再点别的`} style={{ ...CHIP, background: '#e3f3e8', color: '#166534' }}>已提交</span>}
+                {done && <span data-testid="done-badge" title={`已提交：${zis(doneShown(done))}，想改再点别的`} style={{ ...CHIP, background: '#e3f3e8', color: '#166534' }}>已提交</span>}
             </div>
             {cell.note && <div data-testid="recheck-note" style={{ fontSize: 13, color: '#44403c', marginTop: -4 }}><b>再看一次</b>：{cell.note}</div>}
             {cell.prior && <div data-testid="recheck-prior" style={{ fontSize: 13, color: '#44403c', marginTop: -4 }}><b>已有判断</b>：{cell.prior.ts ? `${cell.prior.ts.slice(0, 10)} ` : ''}判为「{zis(cell.prior.c)}」。这次提交的选择会替代它</div>}
@@ -869,9 +869,13 @@ function PagePanel({ page, pageNo, canvasW, canvasH, boxes, selected, onSelect, 
 
 /** 已提交的记法（存 localStorage）：「字」、项名、或「字」＋项名（字和单选组里的非正常字符项可以同时交，用户 10-21） */
 const doneLabel = (choice: ReviewChoice, char?: string) => {
-    const flag = choice === 'char' ? '' : FLAG_OPTS.find(o => o.choice === choice)?.label ?? choice;
+    // 「非字」存 choice 名而不是「非字」：旧版 none 票存的是「非字」，读出时要能和现在的 ai_confirm_none 分开（见 isRetiredNoneDone）
+    const flag = choice === 'char' ? '' : choice === 'ai_confirm_none' ? choice : FLAG_OPTS.find(o => o.choice === choice)?.label ?? choice;
     return char ? `「${char}」${flag ? `＋${flag}` : ''}` : flag;
 };
+
+/** 本机记法 → 给人看的字样（`ai_confirm_none` 显示成「非字」） */
+const doneShown = (done: string): string => done.replace('ai_confirm_none', '非字');
 
 /** doneLabel 反解：字、单选组里的一项（旧记录只有其中一样、或用旧按钮名，照样认） */
 function parseDone(done?: string): { char?: string; flag?: ReviewChoice } {

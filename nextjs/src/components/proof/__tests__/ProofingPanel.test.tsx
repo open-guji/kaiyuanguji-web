@@ -123,6 +123,8 @@ describe('精校页显示（GUJI-557）', () => {
         expect(sent).toMatchObject({ a: '5:9:-1', choice: 'ai_confirm_none' });
         expect(sent.char).toBeUndefined();
         expect(sent.pick_src).toBeUndefined();
+        // 本机记作 ai_confirm_none（旧版 none 票记的是「非字」，读出时会丢掉，两者不能混）
+        await waitFor(() => expect(Object.values(JSON.parse(localStorage.getItem('kyg-cr-done:i:b1n:vol01') ?? '{}'))).toEqual(['ai_confirm_none']));
         localStorage.clear();
     });
 
@@ -640,6 +642,20 @@ describe('只看还没回应的（缺省勾上，用户 10-24）', () => {
         expect(screen.getByTestId('only-open')).toBeChecked();
         fireEvent.click(screen.getByTestId('only-open'));
         await waitFor(() => expect(screen.queryAllByTestId('cell-card')).toHaveLength(2));
+    });
+});
+
+describe('旧版「非字」票不算已回应（none 12-12 起下游丢弃，条目仍待审）', () => {
+    it('本机记着的「非字」「图上没有字」「字＋非字」读出时丢掉，格重新出现、不计入已回应；现在的非字（ai_confirm_none）和别的回应照旧算', async () => {
+        localStorage.setItem('kyg-cr-done:i:b8:vol01', JSON.stringify({
+            [iid('1:1:1')]: '非字', [iid('1:1:2')]: '图上没有字', [iid('1:1:3')]: '「甲」＋非字',
+            [iid('1:1:4')]: 'ai_confirm_none', [iid('1:1:5')]: '「乙」', [iid('1:1:6')]: '其他',
+        }));
+        loadProofing.mockResolvedValue(ok(['1:1:1', '1:1:2', '1:1:3', '1:1:4', '1:1:5', '1:1:6', '1:1:7'].map(a => ({ a, c: '甲' }))));
+        render(<ProofingClient book="b8" vol="vol01" />);
+        await waitFor(() => expect(screen.queryAllByTestId('cell-card').map(e => e.id)).toEqual(['cell-1:1:1', 'cell-1:1:2', 'cell-1:1:3', 'cell-1:1:7']));
+        expect(document.body.textContent).toContain('您已回应 3 / 7');
+        localStorage.clear();
     });
 });
 
