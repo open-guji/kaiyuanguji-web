@@ -80,9 +80,11 @@ function useDataVersion(source: DataSource): string | null {
 
 export default function MetaHome({ source, transport }: { source: DataSource; transport: IndexStorage }) {
     const [sections, setSections] = useState<MetaHomeSections | null>(null);
+    // 分区数据取过了（取不到也算）：没取过之前只画页首，不先画一块「数据与授权」再被整页分区推下去（12-21 实测 CLS 0.80）
+    const [settled, setSettled] = useState(false);
     useEffect(() => {
         let cancelled = false;
-        fetchMetaHome(source).then((s) => { if (!cancelled) setSections(s); });
+        fetchMetaHome(source).then((s) => { if (!cancelled) { setSections(s); setSettled(true); } });
         return () => { cancelled = true; };
     }, [source]);
     const siteStats = useSiteStats(source);
@@ -97,6 +99,7 @@ export default function MetaHome({ source, transport }: { source: DataSource; tr
             catalogHref={catalogHref(CATALOG_ALL_ID)}
             version={version ?? undefined}
             repoUrl={META_HOME_REPO_URL}
+            loading={!settled}
         />
         <ZhiCatalogCard stats={siteStats} ready={!!sections} />
         </>

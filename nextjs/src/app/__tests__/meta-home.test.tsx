@@ -97,6 +97,21 @@ describe('applySiteStats', () => {
 describe('/index 首页态（原 /book-index）', () => {
     beforeEach(() => { query = ''; localStorage.clear(); });
 
+    it('分区数据到手之前只画页首（不先画「数据与授权」），到手后出各分区；取不到也解除', async () => {
+        let release: ((v: Response) => void) | null = null;
+        global.fetch = jest.fn((u: RequestInfo | URL) => {
+            if (String(u).includes('meta-home/sections.json')) return new Promise<Response>((r) => { release = r; });
+            return Promise.resolve({ ok: false, status: 404, json: async () => null } as Response);
+        }) as typeof fetch;
+        render(<BookIndexPage />);
+        expect(screen.getByRole('search')).toBeInTheDocument();
+        expect(screen.queryByRole('heading', { level: 2, name: '数据与授权' })).toBeNull();
+        await waitFor(() => expect(release).not.toBeNull());
+        release!({ ok: true, status: 200, json: async () => SECTIONS } as Response);
+        await screen.findByRole('heading', { level: 2, name: '历代史志' });
+        expect(screen.getByRole('heading', { level: 2, name: '数据与授权' })).toBeInTheDocument();
+    });
+
     it('无检索词：检索框是 GET /index 表单，出元数据首页各分区，不出 IndexBrowser 与旧页签', async () => {
         mockFetch({ 'meta-home/sections.json': SECTIONS, 'version.json': { commitId: '501935e0123', commitDate: '2026-09-27T08:00:00Z' } });
         render(<BookIndexPage />);
@@ -151,7 +166,7 @@ describe('/index 首页态（原 /book-index）', () => {
         render(<BookIndexPage />);
         expect(screen.getByRole('search')).toBeInTheDocument();
         await screen.findByText('还没有浏览记录。打开任一条目后会出现在这里。');
-        expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['最近浏览', '数据与授权']);
+        await waitFor(() => expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['最近浏览', '数据与授权']));
         expect(screen.queryByRole('link', { name: /四部分类目录/ })).toBeNull();
     });
 
