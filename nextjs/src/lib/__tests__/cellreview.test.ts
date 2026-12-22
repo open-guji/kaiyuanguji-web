@@ -149,11 +149,11 @@ describe('POST 校验', () => {
 
     it('page_sha（条目出卡时的页状态戳）：形状对就原样存进票；形状不对当没带，不拒票', async () => {
         const sha = '3f9a0c11+@alt7+77ab';
-        expect((await fn.onRequestPost(post({ ...base, a: '5:1:1', choice: 'none', page_sha: sha }))).status).toBe(200);
+        expect((await fn.onRequestPost(post({ ...base, a: '5:1:1', choice: 'char', char: '于', page_sha: sha }))).status).toBe(200);
         expect(JSON.parse(store.get(crKeys()[0])!).page_sha).toBe(sha);
         for (const [i, bad] of ['', ' ', 'x'.repeat(201), '带中文', 7, { a: 1 }].entries()) {
             const a = `6:1:${i + 1}`;
-            expect((await fn.onRequestPost(post({ ...base, a, choice: 'none', page_sha: bad }))).status).toBe(200);
+            expect((await fn.onRequestPost(post({ ...base, a, choice: 'char', char: '于', page_sha: bad }))).status).toBe(200);
             expect(JSON.parse(store.get(crKeys().find((k) => k.includes(itemFor(a)))!)!).page_sha).toBeUndefined();
         }
     });
