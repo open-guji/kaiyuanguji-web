@@ -40,12 +40,13 @@ def cert_info():
     r = subprocess.run('echo | openssl s_client -connect staging.openguji.com:443 -servername staging.openguji.com 2>/dev/null | openssl x509 -noout -issuer -enddate', shell=True, capture_output=True, text=True, timeout=20)
     return r.stdout.strip().replace('\n', ' ')[:160]
 
-log('等待 Sheldon 在 Pages 控制台解绑 staging.openguji.com（最长 20 分钟），每 8 秒试一次创建')
+log('（重跑）等待 Pages 侧域名释放 staging.openguji.com（最长 20 分钟），每 8 秒试一次创建')
 created = False
 t_end = time.time() + 20 * 60
 while time.time() < t_end and not created:
     r = call('CreateAccelerationDomain', ZoneId=ZONE, DomainName=DOM, OriginInfo={'OriginType': 'IP_DOMAIN', 'Origin': ORIGIN, 'HostHeader': HOST}, OriginProtocol='HTTPS', HttpsOriginPort=443)
-    if 'error' in r and 'DomainAlreadyExists' in r['error']:
+    if 'error' in r and ('DomainAlreadyExists' in r['error'] or 'DomainDeleting' in r['error']):
+        log('等待释放:', r['error'][:90])
         time.sleep(8); continue
     log('创建加速域名:', json.dumps(r, ensure_ascii=False)[:300]); created = 'error' not in r
     if not created: break
