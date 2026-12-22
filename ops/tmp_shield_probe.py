@@ -167,6 +167,38 @@ if mode == 'top-bot3':
     r = call('DescribeTopL7AnalysisData', StartTime=f(start), EndTime=f(end), MetricName='l7Flow_request_url', Limit=8, ZoneIds=['zone-3l07bqnx3ems'], Filters=[{'Key': 'country', 'Operator': 'equals', 'Value': ['SG']}])
     print('SG URL', [(it['Key'][:60], it['Value']) for d in r.get('Data', []) for it in d.get('DetailData', [])] if 'error' not in r else r)
 
+if mode == 'static-share':
+    import datetime
+    Z = ['zone-3l07bqnx3ems']
+    def T(x): return datetime.datetime.strptime(x, '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=datetime.timezone.utc)
+    now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0, minute=0, second=0)
+    f = lambda d: d.strftime('%Y-%m-%dT%H:%M:%SZ')
+    wins = [('12-16 全天(爬虫前)', '2026-12-16T00:00:00Z', '2026-12-17T00:00:00Z'), ('12-17 全天(爬虫前)', '2026-12-17T00:00:00Z', '2026-12-18T00:00:00Z'),
+            ('12-20 全天(Exa)', '2026-12-20T00:00:00Z', '2026-12-21T00:00:00Z'),
+            ('12-21 22-24Z(拦后换IP)', '2026-12-21T22:00:00Z', '2026-12-22T00:00:00Z'), ('最近整点前3小时', f(now - datetime.timedelta(hours=3)), f(now))]
+    def cat(k):
+        if '/_next/static/' in k: return 'static'
+        if k.startswith('/_next/image'): return 'nextimage'
+        if k.startswith('/images/') or k.startswith('/fonts/') or k in ('/sw-nav-retry.js', '/favicon.ico') or k.endswith(('.webp', '.png', '.svg', '.ico', '.woff2', '.css')): return 'publicfile'
+        if k.startswith('/api'): return 'api'
+        return 'page'
+    for label, a, b in wins:
+        tot = call('DescribeTimingL7AnalysisData', StartTime=a, EndTime=b, MetricNames=['l7Flow_request', 'l7Flow_outFlux'], ZoneIds=Z, Interval='hour')
+        if 'error' in tot: print(label, tot); continue
+        sums = {}
+        for d in tot.get('Data', []):
+            for t in d.get('TypeValue', []):
+                sums[t['MetricName']] = sums.get(t['MetricName'], 0) + sum(x['Value'] for x in t.get('Detail', []))
+        print('==', label, '总请求', sums.get('l7Flow_request'), '总出流量GB', round((sums.get('l7Flow_outFlux') or 0) / 1e9, 2))
+        for m, nm in (('l7Flow_request_url', '请求'), ('l7Flow_flux_url', '流量')):
+            r = call('DescribeTopL7AnalysisData', StartTime=a, EndTime=b, MetricName=m, Limit=1000, ZoneIds=Z)
+            if 'error' in r: print('  ', nm, r); continue
+            c = {}
+            for d in r.get('Data', []):
+                for it in d.get('DetailData', []):
+                    c[cat(it['Key'])] = c.get(cat(it['Key']), 0) + it['Value']
+            print('  ', nm, '前1000 URL 分类:', c, '合计', sum(c.values()))
+
 STG = ('zone-3wfs8gj6odh7', 'staging.openguji.com', '双挂试验 staging')
 if mode in ('dual-stg', 'dual-stg-show', 'dual-stg-delete'):
     zone, dom, rname = STG
