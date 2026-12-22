@@ -133,6 +133,17 @@ if mode == 'top-bot':
     r = call('DescribeTimingL7AnalysisData', StartTime=f(end - datetime.timedelta(hours=3)), EndTime=f(end), MetricNames=['l7Flow_request'], ZoneIds=['zone-3l07bqnx3ems'], Interval='5min')
     print('5min:', [(x['Time'][11:16], x['Value']) for d in r.get('Data', []) for t in d.get('TypeValue', []) for x in t.get('Detail', [])] if 'error' not in r else r)
 
+if mode == 'top-bot2':
+    import datetime
+    end = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
+    f = lambda d: d.strftime('%Y-%m-%dT%H:%M:%SZ')
+    start = end - datetime.timedelta(hours=1)
+    r = call('DescribeTimingL7AnalysisData', StartTime=f(end - datetime.timedelta(hours=4)), EndTime=f(end), MetricNames=['l7Flow_request'], ZoneIds=['zone-3l07bqnx3ems'], Interval='5min')
+    print('5min:', json.dumps(r)[:1500])
+    for m, lim in (('l7Flow_request_ua', 3), ('l7Flow_request_country', 5), ('l7Flow_request_url', 12), ('l7Flow_request_sip', 25)):
+        r = call('DescribeTopL7AnalysisData', StartTime=f(start), EndTime=f(end), MetricName=m, Limit=lim, ZoneIds=['zone-3l07bqnx3ems'])
+        print('B', m, [(it['Key'][:200], it['Value']) for d in r.get('Data', []) for it in d.get('DetailData', [])] if 'error' not in r else r)
+
 STG = ('zone-3wfs8gj6odh7', 'staging.openguji.com', '双挂试验 staging')
 if mode in ('dual-stg', 'dual-stg-show', 'dual-stg-delete'):
     zone, dom, rname = STG
