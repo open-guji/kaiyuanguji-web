@@ -1,0 +1,39 @@
+name: tmp build inspect
+on:
+  push:
+    branches: [claude/project-thread-keu2uo]
+    paths: ['.github/workflows/tmp-build-inspect.yml']
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: 构建（与正式站同口径，只为看产物结构，不部署）
+        env:
+          KYG_RENDER_MODE: fullstack
+          KYG_DEPLOY_TARGET: production
+          NEXT_PUBLIC_MODE: ''
+          NEXT_PUBLIC_DATA_SOURCE: cos
+          NEXT_PUBLIC_COS_BASE: https://data.openguji.com
+          NEXT_PUBLIC_SITE_URL: https://www.openguji.com
+          NEXT_PUBLIC_BASE_PATH: ''
+          NEXT_TELEMETRY_DISABLED: '1'
+        run: |
+          cd nextjs
+          rm -rf .next out .edgeone edge-functions
+          cp -r ../edge-functions ./edge-functions
+          npm ci --no-audit --no-fund 2>&1 | tail -3
+          npx -y edgeone@1.6.41 makers build 2>&1 | tail -40
+          echo "=== .edgeone 顶层"; ls -la .edgeone
+          echo "=== edge-functions"; ls -la .edgeone/edge-functions; echo "--- config.json"; head -c 3000 .edgeone/edge-functions/config.json; echo
+          echo "=== cloud-functions"; ls -la .edgeone/cloud-functions .edgeone/cloud-functions/ssr-node | head -30
+          echo "--- ssr-node config.json"; head -c 3000 .edgeone/cloud-functions/ssr-node/config.json; echo
+          echo "=== 其他 json 配置"; find .edgeone -maxdepth 2 -name '*.json' | head
+          echo "=== assets 顶层"; ls .edgeone/assets | head -40; find .edgeone/assets -type f | wc -l; du -sh .edgeone/assets
+          echo "=== edge index.js 头部（路由部分）"; grep -o 'matcher[^;]\{0,300\}' .edgeone/edge-functions/index.js | head -5
