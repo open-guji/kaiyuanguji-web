@@ -98,3 +98,13 @@ if zid:
     top(zid, 'l7Flow_request_url', 'SG 且 Chrome/158 的 URL', ua158, 10)
     top(zid, 'l7Flow_request_sip', 'node UA 的 IP（全部国家）', [{'Key': 'ua', 'Operator': 'equals', 'Value': ['node']}], 10)
     top(zid, 'l7Flow_request_country', 'node UA 的国家', [{'Key': 'ua', 'Operator': 'equals', 'Value': ['node']}], 5)
+
+
+# 12-22：新加坡那批的来源页（Referer）、系统、浏览器、请求方法、缓存状态；各指标名取不到只打印原因
+if zid:
+    sg = [{'Key': 'country', 'Operator': 'equals', 'Value': ['SG']}]
+    print('\n===== 数据区 近 24h：SG 细分（Referer／系统／浏览器／缓存／方法）=====')
+    for m, t in (('l7Flow_request_referer', 'Referer'), ('l7Flow_request_ua_os', '操作系统'), ('l7Flow_request_ua_browser', '浏览器'),
+                 ('l7Flow_request_cacheStatus', '缓存状态'), ('l7Flow_request_method', '请求方法'), ('l7Flow_request_protocol', '协议'),
+                 ('l7Flow_request_domain', '域名'), ('l7Flow_request_resourceType', '资源类型')):
+        top(zid, m, f'SG {t}', sg, 10)
