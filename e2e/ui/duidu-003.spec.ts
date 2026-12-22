@@ -23,7 +23,7 @@ const FIRST_TEXT_PAGE = '1';
 /** 全册唯一无字页 */
 const BLANK_PAGE = 56;
 /** 无字页进书影翻页（bim#126）所在的 book-index-ui 版本 */
-const NO_TEXT_PAGE_UI = '0.46.0';
+const NO_TEXT_PAGE_UI = '0.66.38';
 /** 「标点」等按钮补 aria-pressed、起始页在渲染阶段定（bim#129）所在的版本；发版后按实际版本号核对 */
 const ARIA_PRESSED_UI = '0.46.1';
 /** 标点 pos=before 修复所在的 book-index-ui 版本（bim#124 发版后核对） */
@@ -163,7 +163,7 @@ test.describe('图文对读（vol03）', () => {
         await expect(full).toHaveAttribute('aria-pressed', 'false');
     });
 
-    test('空白页（第 56 页）：从有字页翻过去只显示书影、没有字框，正文不动；再翻到第 57 页正文滚过去', async ({ page, request }) => {
+    test('空白页（第 56 页）：从有字页翻过去书影没有字框，正文滚到「暫無錄文」占位条；再翻到第 57 页正文滚过去', async ({ page, request }) => {
         await requireUiVersion(request, NO_TEXT_PAGE_UI, '无字页进书影翻页');
         await openDuidu(page);
         // 空白页前一页（第 55 页）只有页尾 2 个字，点它会被滚动定位带到后面的页；从再前一页点字、翻到第 55 页
@@ -174,15 +174,15 @@ test.describe('图文对读（vol03）', () => {
         await page.getByTestId('facsimile-next').click();
         await expect(warpPage(page)).toHaveAttribute('data-warp-page', String(BLANK_PAGE - 1));
         await settled(page);
-        const y0 = await page.evaluate(() => Math.round(window.scrollY));
         await page.getByTestId('facsimile-next').click();
         await expect(warpPage(page)).toHaveAttribute('data-warp-page', String(BLANK_PAGE));
         await expect(page.locator('.bim-zp canvas')).toBeVisible();
         await expectFacsimilePainted(page);
         await expect(page.locator('.bim-zp svg rect')).toHaveCount(0);
-        await expect(page.locator(`[data-page-section="${BLANK_PAGE}"]`)).toHaveCount(0);
-        await page.waitForTimeout(500);
-        expect(Math.abs((await page.evaluate(() => Math.round(window.scrollY))) - y0)).toBeLessThanOrEqual(2);
+        // 无字页在正文里是占位条（ui ≥ 0.66.38），书影翻到它正文跟着滚过去
+        const stub = page.locator(`[data-page-section="${BLANK_PAGE}"][data-empty-page]`);
+        await expect(stub).toHaveCount(1);
+        await expect.poll(() => stub.evaluate((el) => Math.round(el.getBoundingClientRect().top)), { timeout: 10_000 }).toBeLessThan(300);
         await page.getByTestId('facsimile-next').click();
         await expect(warpPage(page)).toHaveAttribute('data-warp-page', String(BLANK_PAGE + 1));
         await expect.poll(() => page.locator(`[data-char-id^="${BLANK_PAGE + 1}:"]`).first().evaluate((el) => Math.round(el.getBoundingClientRect().top)), { timeout: 10_000 }).toBeLessThan(300);
