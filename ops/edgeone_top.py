@@ -58,3 +58,14 @@ if zid:
     top(zid, 'l7Flow_request_ua', '完整 UA')
     top(zid, 'l7Flow_request_sip', '客户端 IP')
     top(zid, 'l7Flow_request_url', '404 的 URL', [{'Key': 'statusCode', 'Operator': 'equals', 'Value': ['404']}])
+
+
+# 12-22：读者信标里 95% 的 PV 来自新加坡，按国家过滤看 UA、IP、URL（过滤键 country，取不到只打印原因）
+if zid:
+    for cc in ('SG',):
+        flt = [{'Key': 'country', 'Operator': 'equals', 'Value': [cc]}]
+        print(f'\n===== 数据区 近 24h：仅 {cc} =====')
+        top(zid, 'l7Flow_request_ua', f'{cc} 完整 UA', flt)
+        top(zid, 'l7Flow_request_sip', f'{cc} 客户端 IP', flt)
+        top(zid, 'l7Flow_request_url', f'{cc} URL', flt, 15)
+        top(zid, 'l7Flow_request_statusCode', f'{cc} 状态码', flt, 10)
