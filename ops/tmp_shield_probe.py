@@ -262,7 +262,7 @@ if mode == 'waf-show':
 if mode == 'waf-test':
     rule = {'Name': 'shield-test UA 拦截试验', 'Condition': "${http.request.host} in ['shield-test.openguji.com'] and ${http.request.headers['user-agent']} contains 'zzblocktest'",
             'Action': {'Name': 'Deny'}, 'Enabled': 'on', 'RuleType': 'PreciseMatchRule', 'Priority': 50}
-    print('建自定义规则:', json.dumps(call('ModifySecurityPolicy', ZoneId='zone-3wfs8gj6odh7', Entity='ZoneDefaultPolicy', SecurityPolicy={'CustomRules': {'Rules': [rule]}}), ensure_ascii=False)[:500])
+    print('建自定义规则(新格式):', json.dumps(call('ModifySecurityPolicy', ZoneId='zone-3wfs8gj6odh7', Entity='ZoneDefaultPolicy', SecurityConfig={}, SecurityPolicy={'CustomRules': {'Rules': [rule]}}), ensure_ascii=False)[:500])
     r = call('DescribeSecurityPolicy', ZoneId='zone-3wfs8gj6odh7', Entity='ZoneDefaultPolicy')
     print('WAF 读回 CustomRules:', json.dumps(strip(r.get('SecurityPolicy', {}).get('CustomRules')), ensure_ascii=False)[:1500])
 
@@ -303,3 +303,4 @@ if mode == 'delete-oj':
 # r6
 # r7
 # r8
+# r9
