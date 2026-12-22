@@ -69,3 +69,32 @@ if zid:
         top(zid, 'l7Flow_request_sip', f'{cc} 客户端 IP', flt)
         top(zid, 'l7Flow_request_url', f'{cc} URL', flt, 15)
         top(zid, 'l7Flow_request_statusCode', f'{cc} 状态码', flt, 10)
+
+
+# 12-22：按小时看请求量规律（固定轮询 vs 跟读者流量走），SG、CN、其余各一条；再按 UA 过滤看 Chrome/158 的 IP 与 URL
+def hourly(zid, title, filters=None, metric='l7Flow_request'):
+    params = dict(StartTime=fmt(start), EndTime=fmt(end), MetricNames=[metric], Interval='hour', ZoneIds=[zid])
+    if filters:
+        params['Filters'] = filters
+    r = call('DescribeTimingL7AnalysisData', **params)
+    print(f'\n-- 按小时 {title}')
+    if 'error' in r:
+        print('  取不到：', r['error']); return
+    for d in (r.get('Data') or []):
+        for tv in (d.get('TypeValue') or []):
+            vals = [(x.get('Timestamp'), x.get('Value')) for x in (tv.get('Detail') or [])]
+            print('  ' + ' '.join(f"{datetime.datetime.fromtimestamp(t, datetime.timezone.utc).strftime('%H')}:{v}" for t, v in vals))
+
+
+if zid:
+    print('\n===== 数据区 近 24h：按小时（UTC 小时:请求数）=====')
+    hourly(zid, '全部')
+    hourly(zid, 'SG', [{'Key': 'country', 'Operator': 'equals', 'Value': ['SG']}])
+    hourly(zid, 'CN', [{'Key': 'country', 'Operator': 'equals', 'Value': ['CN']}])
+    hourly(zid, 'US', [{'Key': 'country', 'Operator': 'equals', 'Value': ['US']}])
+    ua158 = [{'Key': 'country', 'Operator': 'equals', 'Value': ['SG']}, {'Key': 'ua', 'Operator': 'equals', 'Value': ['Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36']}]
+    hourly(zid, 'SG 且 Chrome/158', ua158)
+    top(zid, 'l7Flow_request_sip', 'SG 且 Chrome/158 的 IP', ua158, 10)
+    top(zid, 'l7Flow_request_url', 'SG 且 Chrome/158 的 URL', ua158, 10)
+    top(zid, 'l7Flow_request_sip', 'node UA 的 IP（全部国家）', [{'Key': 'ua', 'Operator': 'equals', 'Value': ['node']}], 10)
+    top(zid, 'l7Flow_request_country', 'node UA 的国家', [{'Key': 'ua', 'Operator': 'equals', 'Value': ['node']}], 5)
