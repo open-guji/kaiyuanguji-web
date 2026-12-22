@@ -56,7 +56,8 @@ def rule_body(dom, name):
                                        {'Name': 'MaxAge', 'MaxAgeParameters': {'FollowOrigin': 'off', 'CacheTime': 31536000}},
                                        {'Name': 'ModifyResponseHeader', 'ModifyResponseHeaderParameters': {'HeaderActions': [{'Action': 'set', 'Name': 'Cache-Control', 'Value': 'public, max-age=31536000, immutable'}]}}]}]},
             {'Branches': [{'Condition': "${http.request.uri.path} matches '/api/*'",
-                           'Actions': [{'Name': 'Cache', 'CacheParameters': {'NoCache': {'Switch': 'on'}}}]}]},
+                           'Actions': [{'Name': 'Cache', 'CacheParameters': {'NoCache': {'Switch': 'on'}}},
+                                       {'Name': 'ModifyResponseHeader', 'ModifyResponseHeaderParameters': {'HeaderActions': [{'Action': 'set', 'Name': 'Cache-Control', 'Value': 'no-store'}]}}]}]},
         ]}]}
 
 if mode == 'show':
