@@ -1,7 +1,7 @@
 // 魔法链接验证成功后的落点：把 Better Auth 的会话换成现有的 session JWT cookie（成员体系不变）。
 import { getAuth } from '@/lib/server/ba-auth.ssr';
 import { baEnabled, registrationOpen, siteOrigin } from '@/lib/server/ba-config.ssr';
-import { cleanNickname, loginMember, safeNext, sessionCookie, signSession } from '@/lib/server/ba-members.ssr';
+import { cleanNickname, loginHintCookie, loginMember, safeNext, sessionCookie, signSession } from '@/lib/server/ba-members.ssr';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,6 +26,7 @@ export async function GET(req: Request) {
     const token = await signSession(email, d.member.tokenVersion as number, secret);
     const h = new Headers();
     h.append('Set-Cookie', sessionCookie(token));
+    h.append('Set-Cookie', loginHintCookie());
     // 桥接完成：注销 BA 自己的会话（清它的 cookie），之后不再查库
     try {
       const out = await auth.api.signOut({ headers: req.headers, returnHeaders: true });

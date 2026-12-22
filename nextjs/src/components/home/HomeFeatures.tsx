@@ -32,7 +32,7 @@ export default function HomeFeatures({ stats = {} }: { stats?: Partial<Record<Ho
             <p>{t(f.textKey)}</p>
             <FeatureStats feature={f} stats={stats} />
             {f.cta && (
-              <Link className="home-feature-cta" href={f.cta.href}>
+              <Link className="home-feature-cta" href={f.cta.href} prefetch={false}>
                 {t(f.cta.labelKey)} <span aria-hidden="true">→</span>
               </Link>
             )}

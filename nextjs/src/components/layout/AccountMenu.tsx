@@ -43,7 +43,7 @@ export default function AccountMenu() {
 
   if (state.status === 'member') {
     return (
-      <Link href="/account" className="og-acct-icon" aria-label={t('nav.account.my')} title={state.member.email}>
+      <Link href="/account" prefetch={false} className="og-acct-icon" aria-label={t('nav.account.my')} title={state.member.email}>
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <circle cx="12" cy="8" r="4" />
           <path d="M4.5 20c.8-3.6 3.9-5.5 7.5-5.5s6.7 1.9 7.5 5.5" />

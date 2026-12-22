@@ -64,6 +64,8 @@ export async function signSession(email: string, tokenVersion: number, secret: s
   const data = `${part({ alg: 'HS256', typ: 'JWT' })}.${part({ sub: email, iat: now, exp: now + COOKIE_MAX_AGE, tv: tokenVersion })}`;
   return `${data}.${b64url(createHmac('sha256', secret).update(data).digest())}`;
 }
+/** 非 HttpOnly 的「登录过」提示，客户端据此决定要不要打 /api/auth/me（见 lib/member-hint.ts），不含凭据 */
+export const loginHintCookie = () => `kyg_in=1; Path=/; Secure; SameSite=Lax; Max-Age=${COOKIE_MAX_AGE}`;
 export const sessionCookie = (token: string) => `session=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${COOKIE_MAX_AGE}`;
 /** next 只收站内相对路径，防开放重定向 */
 export function safeNext(raw: string | null): string {

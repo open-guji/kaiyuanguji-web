@@ -38,7 +38,7 @@ export default function HomeOpen() {
           </ul>
           <p className="home-open-note">
             {t('home.open.textNoteBefore')}
-            <Link href="/about">{t('home.open.textNoteLink')}</Link>{t('home.open.textNoteAfter')}
+            <Link href="/about" prefetch={false}>{t('home.open.textNoteLink')}</Link>{t('home.open.textNoteAfter')}
           </p>
         </div>
         <div className="home-open-col">

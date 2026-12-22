@@ -35,7 +35,7 @@ export default function Navbar({ onMobileMenuToggle, menuOpen = false, menuButto
   return (
     <header className={onHero ? 'og-nav og-nav--hero' : 'og-nav'}>
       <div className="og-nav-inner">
-        <Link href="/" className="og-brand">
+        <Link href="/" className="og-brand" prefetch={false}>
           <Image src="/images/logo-52.webp" alt={t('nav.logoAlt')} width={16} height={16} />
           <span>{t('nav.brand')}</span>
         </Link>
@@ -44,7 +44,7 @@ export default function Navbar({ onMobileMenuToggle, menuOpen = false, menuButto
           <ul className="og-links">
             {PRIMARY_LINKS.map((l) => (
               <li key={l.href}>
-                <Link href={l.href} aria-current={isCurrent(pathname, l.href) ? 'page' : undefined}>
+                <Link href={l.href} prefetch={false} aria-current={isCurrent(pathname, l.href) ? 'page' : undefined}>
                   {t(l.labelKey)}
                 </Link>
               </li>
