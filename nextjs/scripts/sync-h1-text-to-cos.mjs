@@ -60,6 +60,7 @@ import {
 import { createDryRunRootsBackend } from './lib/h1-roots-dryrun-backend.mjs';
 import { slotAllocatorFromEnv } from './lib/cos-slots.mjs';
 import { createStateGuard, pointerOf } from './lib/state-guard.mjs';
+import { cosUploadClientOptions } from './lib/cos-domain.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -254,6 +255,7 @@ async function main() {
         FileParallelLimit: cosSdkParallelLimit(),
         ChunkParallelLimit: 8,
         Timeout: 60 * 1000,
+        ...cosUploadClientOptions(),
     });
     const cosOps = createCosOps({ cos, bucket: BUCKET, region: REGION });
 

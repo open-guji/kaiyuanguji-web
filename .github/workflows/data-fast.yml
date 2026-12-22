@@ -165,6 +165,8 @@ jobs:
           COS_SECRET_KEY: ${{ secrets.COS_SECRET_KEY }}
           COS_BUCKET: ${{ secrets.COS_BUCKET }}
           COS_REGION: ap-shanghai
+          # 12-22：标准域名上传被限速（并发 8 时单个 14 秒），改走全球加速域名；见 nextjs/scripts/lib/cos-domain.mjs。删这一行即退回标准域名
+          COS_UPLOAD_ACCELERATE: '1'
           COS_PATH_PREFIX: ${{ steps.plan.outputs.prefix }}
           BASE_TEXT_COMMIT: ${{ steps.plan.outputs.base }}
           NEW_TEXT_COMMIT: ${{ steps.clone.outputs.text_sha }}

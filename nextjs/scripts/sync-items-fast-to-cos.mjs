@@ -24,6 +24,7 @@ import { join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { resolveDataDirs } from './lib/data-dirs.mjs';
 import { createCosOps } from './lib/h1-sync-core.mjs';
+import { cosUploadClientOptions } from './lib/cos-domain.mjs';
 import { createStateGuard } from './lib/state-guard.mjs';
 import { md5Files } from './lib/md5-pool.mjs';
 import { computeBookVersions, bookVersionShardPath } from './lib/book-versions.mjs';
@@ -46,7 +47,7 @@ const { written, absent } = JSON.parse(readFileSync(resultFile, 'utf-8'));
 void listFile;
 
 const COS = require('cos-nodejs-sdk-v5');
-const cos = new COS({ SecretId: COS_SECRET_ID, SecretKey: COS_SECRET_KEY, FileParallelLimit: 8, ChunkParallelLimit: 8, Timeout: 60 * 1000 });
+const cos = new COS({ SecretId: COS_SECRET_ID, SecretKey: COS_SECRET_KEY, FileParallelLimit: 8, ChunkParallelLimit: 8, Timeout: 60 * 1000, ...cosUploadClientOptions() });
 const ops = createCosOps({ cos, bucket: COS_BUCKET, region: REGION });
 const key = (...p) => [PREFIX, ...p].filter(Boolean).join('/');
 const call = (fn, args) => new Promise((ok, ng) => fn.call(cos, { Bucket: COS_BUCKET, Region: REGION, ...args }, (e, d) => (e ? ng(e) : ok(d))));
