@@ -303,7 +303,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
         search: req.nextUrl.search,
     });
     if (canonical) return NextResponse.redirect(canonical, 301);
-    // matcher 末项为域名跳转放宽到了所有页面路径；下面的条目／阅读／sitemap 处理仍只管原来的那几类路径，别的直接放过
+    // matcher 里只有条目／阅读／目录／sitemap 这几类路径；isHandledPath 再判一次，别的直接放过
     if (!isHandledPath(req.nextUrl.pathname)) return NextResponse.next();
     if (req.nextUrl.pathname === '/sitemap-index.xml' || req.nextUrl.pathname.startsWith('/sitemaps/')) return sitemapRewrite(req);
     if (isMetaHomePath(req.nextUrl.pathname)) return metaHomeRewrite(req);
@@ -314,12 +314,12 @@ async function handle(req: NextRequest): Promise<NextResponse> {
 }
 
 export const config = {
-    // 末项是「除接口、登录、Next 静态资源外的所有路径」，给域名跳转用（canonicalRedirectTarget 按主机判断，其它主机放过）；
-    // 前面各项是原来的条目／阅读／sitemap 路径，保留是为了它们仍各自命中、顺序不变。
-    matcher: [
-        '/book-index', '/index', '/item/:id', '/item/:id/read', '/read/:id/:path*', '/sitemap-index.xml', '/sitemaps/:name',
-        // 末项只对「不是 www.openguji.com」的主机生效：规范主机上的普通页面不需要域名跳转，没必要为它们各跑一次边缘函数（EdgeOne 套餐按执行次数计）。
-        // 用 missing 而不是 has：若平台没按 Host 头匹配，退回原来的「所有路径都进中间件」，只是多耗执行次数，不会让旧域名跳转失效。
-        { source: '/((?!api/|oauth/|\\.well-known/|_next/).*)', missing: [{ type: 'host', value: 'www\\.openguji\\.com' }] },
-    ],
+    // 只列字面量路径。12-22 查明：EdgeOne 的 Next 适配器把这里的 matcher 原样转成平台层的触发规则（产物 .edgeone/edge-functions/config.json 的
+    // middleware.matcher），**含正则或 has／missing 的项它转不了，整个退成 `/:path*`**——之前末项
+    // `/((?!api/|oauth/|\\.well-known/|_next/).*)`（给旧域名跳转用）就是这样让每个请求（连 _next/static 的 JS、图片）都进了一次边缘函数，
+    // 边缘函数次数因此约等于请求数（实测比值 0.98–1.00），平均每次吃 9 毫秒 CPU。去掉后平台层只对下面这些路径触发。
+    // 代价：旧域名（www.kaiyuanguji.com、kaiyuanguji.com、openguji.com 裸域）上**别的页面**（/about、/discuss、/zi 等）不再由这里 301 到 www.openguji.com；
+    // 条目、阅读、目录（/index、/book-index）、sitemap 仍在这里跳（搜索引擎收录的主要是这些）。其余页面的旧域名跳转交给 EdgeOne 站点规则（免费站点上配）。
+    // 再往 matcher 里加项时：只用字面量与 :param／:path*，加完看一次产物里的 middleware.matcher（见 docs/EdgeOne-Pages费用暴涨排查-1221.md）。
+    matcher: ['/book-index', '/index', '/item/:id', '/item/:id/read', '/read/:id/:path*', '/sitemap-index.xml', '/sitemaps/:name'],
 };
