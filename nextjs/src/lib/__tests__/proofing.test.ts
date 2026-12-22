@@ -3,6 +3,7 @@
  */
 import {
     itemFields, parsePending, parseCord, alignFacsToCord, resolveCrop, estimateBox, resolvePage, cropRect, versionKeys, pickProofingChapter, loadProofing, submitReview, candsShownOf,
+    proposedChar, groupable, sameCharGroups, groupPick, submitReviewBatch,
     parseExtras, parseCands, pickFields, candSourceWord, hardPairChoices, parsePending, whyLabel, whyLabels, boxInCrop, shownCandidates, preselect, ctxWorthShowing, proofInvite,
     readingOrder, cutConflict, chapterFileVariants, contextAround, attachPunct, positionIndex, pageColOf, classLabel, refOpLabel,
     parseProofIndex, proofState, loadProofIndex, loadLiveCounts, applyLiveCounts, loadProofIndexLive, resetProofIndexCache, loadPendingDoc, pickChapterByStem, canonicalProofVol, ALT_MAX,
@@ -250,6 +251,72 @@ describe('submitReview', () => {
         const f500x2 = jest.fn(async () => new Response('{"error":"服务器错误"}', { status: 500 }));
         expect(await submitReview(draft, 'a', f500x2 as unknown as typeof fetch, 0)).toBe('服务器错误');
         expect(f500x2).toHaveBeenCalledTimes(3);        // 首发＋两次重试
+    });
+});
+
+describe('同字归并（12-22 批量确认）', () => {
+    const cell = (a: string, extra: Record<string, unknown> = {}) => ({ a, item: `pi_${a.replace(/\D/g, '').padStart(12, '0')}`, ...extra });
+    const withCands = (a: string, ...cs: string[]) => cell(a, { c: cs[0], cands: { top: 3, list: cs.map(c => ({ c })) } });
+
+    it('proposedChar：候选名次第一的字，没有候选取参校本字，再取机器读字；不是单字不收', () => {
+        expect(proposedChar(withCands('1:1:1', '曰', '日'))).toBe('曰');
+        expect(proposedChar(cell('1:1:2', { c: '日', ref: { c: '曰' } }))).toBe('曰');
+        expect(proposedChar(cell('1:1:3', { c: '日' }))).toBe('日');
+        expect(proposedChar(cell('1:1:4', { ref: { c: '曰日' } }))).toBeNull();
+        expect(proposedChar(cell('1:1:5'))).toBeNull();
+    });
+
+    it('groupable：复审格、以前判过又切动了的格、切坏格、没有条目的格不收', () => {
+        expect(groupable(withCands('1:1:1', '曰'))).toBe(true);
+        expect(groupable({ ...withCands('1:1:1', '曰'), prior: { c: '日' } })).toBe(false);
+        expect(groupable({ ...withCands('1:1:1', '曰'), note: '再看一次' })).toBe(false);
+        expect(groupable({ ...withCands('1:1:1', '曰'), stale: { c: '日' } })).toBe(false);
+        expect(groupable({ ...withCands('1:1:1', '曰'), pendingReason: 'seg_defect' })).toBe(false);
+        expect(groupable({ ...withCands('1:1:1', '曰'), item: undefined })).toBe(false);
+    });
+
+    it('sameCharGroups：只留 ≥2 格的组，格多的在前、组内保持原顺序；skip 掉的不进', () => {
+        const cells = [withCands('1:1:1', '羨'), withCands('1:1:2', '曰'), withCands('1:1:3', '曰'), withCands('1:1:4', '曰'), withCands('1:1:5', '羨'), withCands('1:1:6', '頓'), { ...withCands('1:1:7', '曰'), prior: { c: '日' } }];
+        const groups = sameCharGroups(cells as never, () => false);
+        expect(groups.map(g => [g.char, g.items.map(c => c.a)])).toEqual([['曰', ['1:1:2', '1:1:3', '1:1:4']], ['羨', ['1:1:1', '1:1:5']]]);
+        const skipped = sameCharGroups(cells as never, c => c.a === '1:1:4' || c.a === '1:1:5');
+        expect(skipped.map(g => [g.char, g.items.length])).toEqual([['曰', 2]]);
+    });
+
+    it('groupPick：字在这格候选里排第几就是第几名；不在候选里的看是不是机器读字；己已巳卡取组内字的序', () => {
+        expect(groupPick(withCands('1:1:1', '甲', '乙', '曰') as never, '曰')).toEqual({ src: 'cand', rank: 3 });
+        expect(groupPick(cell('1:1:2', { c: '曰' }) as never, '曰')).toEqual({ src: 'machine' });
+        expect(groupPick(cell('1:1:3', { c: '日' }) as never, '曰')).toEqual({ src: 'custom' });
+        expect(groupPick(cell('1:1:4', { c: '已', pendingReason: 'hard_pair', grp: { m: ['己', '已', '巳'] } }) as never, '巳')).toEqual({ src: 'cand', rank: 3 });
+    });
+});
+
+describe('submitReviewBatch', () => {
+    const d = (a: string, char: string) => ({ book: 'b1', vol: 'vol01', a, choice: 'char' as const, char, item: 'pi_000000000001', t: 1_700_000_000_000 });
+    const resp = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+    it('一个请求交整批，aid 在顶层，每票带自己的 t；逐票回结果', async () => {
+        const f = jest.fn(async () => resp(200, { success: false, results: [{ ok: true }, { ok: false, error: 'item 无效' }] }));
+        const r = await submitReviewBatch([d('1:1:1', '曰'), d('1:1:2', '曰')], 'aid1', f as unknown as typeof fetch);
+        expect(r).toEqual([null, 'item 无效']);
+        expect(f).toHaveBeenCalledTimes(1);
+        const body = JSON.parse((f.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
+        expect(body.aid).toBe('aid1');
+        expect(body.votes.map((v: { a: string; t: number }) => [v.a, v.t])).toEqual([['1:1:1', 1_700_000_000_000], ['1:1:2', 1_700_000_000_000]]);
+    });
+    it('429 不重试、整批同一条文案；5xx 与断网整批重试一次；超过一批上限不发', async () => {
+        const f429 = jest.fn(async () => resp(429, {}));
+        expect(await submitReviewBatch([d('1:1:1', '曰')], 'a', f429 as unknown as typeof fetch, 1000, 0)).toEqual(['提交太频繁，请稍后再试']);
+        expect(f429).toHaveBeenCalledTimes(1);
+        const f500 = jest.fn().mockResolvedValueOnce(resp(500, { error: '服务器错误' })).mockResolvedValueOnce(resp(200, { success: true, results: [{ ok: true }] }));
+        expect(await submitReviewBatch([d('1:1:1', '曰')], 'a', f500 as unknown as typeof fetch, 1000, 0)).toEqual([null]);
+        expect(f500).toHaveBeenCalledTimes(2);
+        const fNet = jest.fn(async () => { throw new Error('x'); });
+        expect((await submitReviewBatch([d('1:1:1', '曰'), d('1:1:2', '曰')], 'a', fNet as unknown as typeof fetch, 1000, 0)).every(e => /网络/.test(e ?? ''))).toBe(true);
+        expect(fNet).toHaveBeenCalledTimes(2);
+        const many = Array.from({ length: 51 }, (_, i) => d(`1:1:${i + 1}`, '曰'));
+        const fNone = jest.fn();
+        expect((await submitReviewBatch(many, 'a', fNone as unknown as typeof fetch))[0]).toMatch(/最多/);
+        expect(fNone).not.toHaveBeenCalled();
     });
 });
 

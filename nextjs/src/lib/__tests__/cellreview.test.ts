@@ -512,6 +512,70 @@ describe('限速', () => {
     });
 });
 
+describe('批量提交 votes（同字归并整组确认，12-22）', () => {
+    const vote = (n: number, extra: Record<string, unknown> = {}) => ({ book: 'd59f2870u874', vol: 'vol01', a: `3:1:${n}`, item: `pi_${String(n).padStart(12, '0')}`, choice: 'char', char: '曰', t: Date.now() - 1000, via: 'group', ...extra });
+    const postBatch = (body: unknown, ip: string | null = '1.2.3.4') => {
+        const request = new Request('https://x/api/cellreview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        if (ip !== null) (request as unknown as { eo: unknown }).eo = { clientIp: ip };
+        return { request };
+    };
+    const AID = 'aid_abcdefgh1234';
+
+    it('一个请求交多票：每票各写一行（同一个 voter、各自 ts／t／via），逐票回结果', async () => {
+        const res = await fn.onRequestPost(postBatch({ aid: AID, votes: [vote(1), vote(2), vote(3, { cands_shown: '曰日' })] }));
+        expect(res.status).toBe(200);
+        const j = await json(res);
+        expect(j).toEqual({ success: true, results: [{ ok: true }, { ok: true }, { ok: true }] });
+        expect(inbox.ballots).toHaveLength(3);
+        expect(new Set(inbox.ballots.map(b => b.vote.voter)).size).toBe(1);
+        expect(new Set(inbox.ballots.map(b => b.vote.ts)).size).toBe(3);   // ts 错开，票 id 不撞
+        expect(inbox.ballots.every(b => b.vote.via === 'group' && b.vote.role === 'anon' && typeof b.vote.t === 'number')).toBe(true);
+        expect(inbox.ballots.map(b => b.vote.item).sort()).toEqual(['pi_000000000001', 'pi_000000000002', 'pi_000000000003']);
+    });
+
+    it('某票校验不过只影响它自己；顶层 aid 代每票的 aid；via 只认 group', async () => {
+        const res = await fn.onRequestPost(postBatch({ aid: AID, votes: [vote(1), vote(2, { item: 'bad' }), vote(3, { via: 'other' })] }));
+        const j = await json(res);
+        expect(j.success).toBe(false);
+        expect(j.results.map((r: { ok: boolean }) => r.ok)).toEqual([true, false, true]);
+        expect(j.results[1].error).toMatch(/item/);
+        expect(inbox.ballots).toHaveLength(2);
+        expect(inbox.ballots.find(b => b.vote.item === 'pi_000000000003')!.vote.via).toBeUndefined();
+    });
+
+    it('票数 0 或超过上限、补描述等特殊票、aid 不一致：拒', async () => {
+        expect((await fn.onRequestPost(postBatch({ aid: AID, votes: [] }))).status).toBe(400);
+        expect((await fn.onRequestPost(postBatch({ aid: AID, votes: Array.from({ length: 51 }, (_, i) => vote(i + 1)) }))).status).toBe(400);
+        const j = await json(await fn.onRequestPost(postBatch({ aid: AID, votes: [vote(1), vote(2, { kind: 'unk_desc', u: 5 }), vote(3, { aid: 'aid_otherother9' })] })));
+        expect(j.results.map((r: { ok: boolean }) => r.ok)).toEqual([true, false, false]);
+        expect(inbox.ballots).toHaveLength(1);
+    });
+
+    it('限速按票数计：一批 50 票占 50 个名额；超了整批回 429、一票不写', async () => {
+        for (let k = 0; k < 2; k += 1) {
+            const r = await fn.onRequestPost(postBatch({ aid: AID, votes: Array.from({ length: 50 }, (_, i) => vote(i + 1 + k * 50)) }));
+            expect(r.status).toBe(200);
+        }
+        expect(inbox.ballots).toHaveLength(100);
+        const over = await fn.onRequestPost(postBatch({ aid: AID, votes: Array.from({ length: 30 }, (_, i) => vote(i + 1)) }));
+        expect(over.status).toBe(429);
+        expect(inbox.ballots).toHaveLength(100);
+    });
+
+    it('Worker 写某票失败：那票回错、别的照常', async () => {
+        const real = g.fetch as typeof fetch;
+        g.fetch = (async (url: unknown, init?: RequestInit) => {
+            if (String(url).endsWith('/v1/web/vote') && JSON.parse(String(init?.body)).vote.item === 'pi_000000000002') return new Response('{}', { status: 503 });
+            return real(url as never, init);
+        }) as typeof fetch;
+        try {
+            const j = await json(await fn.onRequestPost(postBatch({ aid: AID, votes: [vote(1), vote(2), vote(3)] })));
+            expect(j.results.map((r: { ok: boolean }) => r.ok)).toEqual([true, false, true]);
+            expect(j.success).toBe(false);
+        } finally { g.fetch = real; }
+    });
+});
+
 describe('OPTIONS', () => {
     it('204 且允许 GET／POST', () => {
         const res = fn.onRequestOptions({ request: new Request('https://x/api/cellreview', { method: 'OPTIONS', headers: { origin: 'https://kaiyuanguji.com' } }) });

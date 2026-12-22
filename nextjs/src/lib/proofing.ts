@@ -1256,6 +1256,8 @@ export interface ReviewDraft {
     cands_shown?: string;
     /** 网站构建号（NEXT_PUBLIC_WEB_COMMIT 前 40 位）；页面模板改版后可追口径，submitReview 自动补 */
     web_ver?: string;
+    /** 这票是怎么交的：group＝「同字归并」卡上整组确认（读者看过每格裁图、剔除不对的格后一次交）；单格卡点的不带 */
+    via?: 'group';
 }
 
 /** 卡上外显的候选字拼成串（最多 8 字），没有候选返回 undefined */
@@ -1305,6 +1307,81 @@ export async function submitReview(draft: ReviewDraft, aid: string, fetchImpl: t
         r = await once();
     }
     return r.err;
+}
+
+/** 一次批量提交最多几票（与边缘函数 BATCH_MAX 一致） */
+export const REVIEW_BATCH_MAX = 50;
+
+/**
+ * 批量提交（同字归并确认用）：一个请求交多票，边缘函数一次函数调用、一次验身份，逐票写库并逐票回结果。
+ * 返回与 drafts 等长的错误文案数组（null＝这票交成了）；整批没发出去（超时、断网、限速、5xx）时每票都是同一条错误。
+ * 每票各带自己的点选时刻 t；整批失败可由调用方整批重发（同票同键覆盖，不会多出票）。不抛。
+ */
+export async function submitReviewBatch(drafts: ReviewDraft[], aid: string, fetchImpl: typeof fetch = fetch, timeoutMs = 20000, retryDelayMs = 1500): Promise<(string | null)[]> {
+    if (!drafts.length) return [];
+    const all = (e: string) => drafts.map(() => e);
+    if (drafts.length > REVIEW_BATCH_MAX) return all(`一次最多交 ${REVIEW_BATCH_MAX} 格`);
+    const now = Date.now();
+    const body = JSON.stringify({ aid, votes: drafts.map(d => ({ ...d, t: d.t ?? now, ...(d.web_ver || !WEB_VER ? {} : { web_ver: WEB_VER }) })) });
+    const once = async (): Promise<{ errs: (string | null)[]; retry: boolean }> => {
+        const ctl = new AbortController();
+        const timer = setTimeout(() => ctl.abort(), timeoutMs);
+        try {
+            const res = await fetchImpl(CELLREVIEW_API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal: ctl.signal });
+            let j: { error?: string; results?: { ok?: boolean; error?: string }[] } | null = null;
+            try { j = await res.json(); } catch { /* 非 JSON：按状态码给文案 */ }
+            if (res.status === 429) return { errs: all('提交太频繁，请稍后再试'), retry: false };
+            if (Array.isArray(j?.results) && j!.results!.length === drafts.length) return { errs: j!.results!.map(r => (r?.ok ? null : r?.error || '提交失败')), retry: false };
+            return { errs: all(j?.error || `提交失败（${res.status}）`), retry: res.status >= 500 };
+        } catch {
+            return { errs: all(ctl.signal.aborted ? '超时（没有回应）' : '网络出错，请稍后再试'), retry: true };
+        } finally {
+            clearTimeout(timer);
+        }
+    };
+    // 整批没发成（5xx、断网、超时）再试一次：同票同键覆盖，重发不会多出票
+    let r = await once();
+    if (r.retry) { await new Promise((resolve) => setTimeout(resolve, retryDelayMs)); r = await once(); }
+    return r.errs;
+}
+
+// ---- 同字归并（Sheldon 12-22：待审页加批量确认）----
+// 同一个字的格排成一组，读者看每格裁图、剔除不对的，一次确认；确认后拆成每格一张普通票（choice=char、带各格自己的候选名次与 item／u／page_sha），后端不用懂「组」。
+
+/** 一格「建议的字」：候选名次第一的字，没有候选取参校本字，再没有取机器读字（都只收单字） */
+export function proposedChar(cell: PendingCell): string | null {
+    const one = (c?: string): string | null => (c && [...c].length === 1 ? c : null);
+    return one(cell.cands?.list[0]?.c) ?? one(cell.ref?.c) ?? one(cell.c) ?? null;
+}
+
+/** 这一格能不能进同字归并：要有条目、有建议的字；复审格（再看一次／已有判断）、以前判过又切动了的格（stale）、切坏格都要读者逐格看，不收 */
+export function groupable(cell: PendingCell): boolean {
+    return !!cell.item && !cell.prior && !cell.note && !cell.stale && !isSegDefect(cell) && proposedChar(cell) !== null;
+}
+
+export interface SameCharGroup { char: string; items: PendingCell[] }
+
+/**
+ * 把能进归并的格按建议的字分组：只留 ≥2 格的组（一格的组没有「归并」可言），格数多的在前、同数按先出现的字排；组内保持原顺序。
+ * skip 决定哪些格不参与（已回应、已挪去细看、已在快速确认里的）。
+ */
+export function sameCharGroups(cells: PendingCell[], skip: (cell: PendingCell) => boolean): SameCharGroup[] {
+    const m = new Map<string, PendingCell[]>();
+    for (const cell of cells) {
+        if (skip(cell) || !groupable(cell)) continue;
+        const c = proposedChar(cell)!;
+        const arr = m.get(c);
+        if (arr) arr.push(cell); else m.set(c, [cell]);
+    }
+    return [...m.entries()].filter(([, items]) => items.length >= 2).map(([char, items]) => ({ char, items })).sort((a, b) => b.items.length - a.items.length);
+}
+
+/** 整组确认时某格的选字来源：字在这格卡上的候选里排第几（与点候选按钮同口径，己已巳卡取组内字），不在候选里的看是不是机器读字 */
+export function groupPick(cell: PendingCell, char: string): Pick {
+    const list = hardPairChoices(cell) ?? (() => { const { top, more } = shownCandidates(cell); return [...top, ...more].map(x => x.c); })();
+    const i = list.indexOf(char);
+    if (i >= 0) return { src: 'cand', rank: i + 1 };
+    return cell.c === char ? { src: 'machine' } : { src: 'custom' };
 }
 
 // ---- 本地记录（localStorage，读写都包 try/catch，没有也能用）----
