@@ -23,6 +23,10 @@ on:
         description: 'book-text 取哪个 commit（完整 40 位）；空＝main 的 HEAD。演练时用来选一个离基线不远的提交'
         type: string
         default: ''
+      repair_since:
+        description: '补发（完整 40 位 commit，只正式前缀）：线上指针已在 book-text 的某个 commit，但从 repair_since 到它之间有书没传全（例如 12-22 compare 接口只给 300 个文件、漏了 3 部书）。填这个，就把这段区间里改过的书全部重做、按文件 md5 与线上对账补传，指针 commit 不动（缓存键会换）。空＝正常模式'
+        type: string
+        default: ''
       dry_run:
         description: '只读线上、打印计划，不写任何东西（含 COS 上传、指针）'
         type: boolean
@@ -66,6 +70,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
           IN_HEAD: ${{ inputs.head_text }}
+          REPAIR_SINCE: ${{ inputs.repair_since }}
         run: |
           set -u
           PREFIX=''; [ "$TARGET" = staging ] && PREFIX=staging
@@ -79,11 +84,20 @@ jobs:
           P="${PREFIX:+$PREFIX/}"
           BASE=$(curl -sf --max-time 30 "$DATA_ORIGIN/${P}latest.json?cb=$(date +%s)" | python3 -c "import json,sys; print(json.load(sys.stdin).get('textCommitId',''))" 2>/dev/null || true)
           printf '%s' "$BASE" | grep -Eq '^[0-9a-f]{40}$' || { echo "· 取不到线上 textCommitId，不走快路径"; exit 0; }
-          HEAD="${IN_HEAD:-$(git ls-remote https://github.com/open-guji/book-text.git refs/heads/main | cut -f1)}"
-          printf '%s' "$HEAD" | grep -Eq '^[0-9a-f]{40}$' || { echo "· 取不到 book-text HEAD"; exit 0; }
-          echo "· 线上 ${BASE:0:12} → book-text ${HEAD:0:12}"
-          [ "$BASE" != "$HEAD" ] || { echo "· 没变"; exit 0; }
-          node ops/text-changed-items.mjs --base "$BASE" --head "$HEAD" --summary "$GITHUB_STEP_SUMMARY" > "$RUNNER_TEMP/changed.json"
+          if [ -n "$REPAIR_SINCE" ]; then
+            # 补发：线上指针已经在 BASE，重做 REPAIR_SINCE → BASE 之间改过的书（按文件 md5 与线上对账，已一致的不会再传）
+            printf '%s' "$REPAIR_SINCE" | grep -Eq '^[0-9a-f]{40}$' || { echo "❌ repair_since 要是完整 40 位 commit"; exit 1; }
+            [ "$TARGET" != staging ] || { echo "❌ 补发只用于正式前缀"; exit 1; }
+            HEAD="$BASE"; DIFF_BASE="$REPAIR_SINCE"
+            echo "· 补发模式：重做 ${REPAIR_SINCE:0:12} → ${BASE:0:12} 之间改过的书（线上指针已在后者）"
+          else
+            HEAD="${IN_HEAD:-$(git ls-remote https://github.com/open-guji/book-text.git refs/heads/main | cut -f1)}"
+            printf '%s' "$HEAD" | grep -Eq '^[0-9a-f]{40}$' || { echo "· 取不到 book-text HEAD"; exit 0; }
+            echo "· 线上 ${BASE:0:12} → book-text ${HEAD:0:12}"
+            [ "$BASE" != "$HEAD" ] || { echo "· 没变"; exit 0; }
+            DIFF_BASE="$BASE"
+          fi
+          node ops/text-changed-items.mjs --base "$DIFF_BASE" --head "$HEAD" --summary "$GITHUB_STEP_SUMMARY" > "$RUNNER_TEMP/changed.json"
           MODE=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['mode'])" "$RUNNER_TEMP/changed.json")
           echo "· 判定：$MODE"
           if [ "$MODE" != fast ]; then exit 0; fi
