@@ -62,6 +62,7 @@ import { computeBookVersions, buildBookVersionShards, bookVersionShardPath, BOOK
 import { planVersionPrune, DEFAULT_KEEP_VERSIONS } from './lib/v-search-prune.mjs';
 import { createCosOps } from './lib/h1-sync-core.mjs';
 import { createStateGuard } from './lib/state-guard.mjs';
+import { cosUploadClientOptions } from './lib/cos-domain.mjs';
 import { createRequire } from 'module';
 import { createHash } from 'crypto';
 
@@ -237,6 +238,7 @@ const cos = new COS({
     FileParallelLimit: cosSdkParallelLimit(),
     ChunkParallelLimit: 8,
     Timeout: 60 * 1000,
+    ...cosUploadClientOptions(),
 });
 
 function ext(name) {
