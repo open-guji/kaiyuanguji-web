@@ -10,7 +10,7 @@
  * 本页自己的样式一律行内写：Tailwind 会扫描全部源文件生成全站 CSS，这里用新类名会让正式站（静态导出，看不到本页）
  * 的 CSS 与引用哈希跟着变。
  */
-import Link from 'next/link';
+import Link from '@/components/common/SiteLink';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ReadHomeView, useConvert } from 'book-index-ui';

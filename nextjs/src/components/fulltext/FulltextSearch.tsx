@@ -8,7 +8,7 @@
  * - 开关：构建期总闸＋运行时开关（useFulltextStatus），关时只出说明，不发请求。
  * - 安全：只有 snippet 走 innerHTML（safeSnippetHtml）；书名、查询词等一律文本节点。
  */
-import Link from 'next/link';
+import Link from '@/components/common/SiteLink';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {

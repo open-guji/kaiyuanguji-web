@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/common/SiteLink';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ALL_VOL, isAllVol, type PendingCell } from '@/lib/proofing';
 import { ProofingPanel } from '@/components/proof/ProofingPanel';

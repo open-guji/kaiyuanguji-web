@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import Link from 'next/link';
+import Link from '@/components/common/SiteLink';
 import { getTransport } from '@/lib/transport';
 import { useSource } from '@/components/common/SourceContext';
 import { useConvert, type IndexEntry, type IndexType } from 'book-index-ui';

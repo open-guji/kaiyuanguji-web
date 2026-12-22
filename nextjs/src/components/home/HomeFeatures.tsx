@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/common/SiteLink';
 import { HOME_FEATURES, type HomeStatField } from './features';
 import { compactCount } from '@/lib/home-stats';
 import { useSiteT } from '@/i18n/use-site-t';

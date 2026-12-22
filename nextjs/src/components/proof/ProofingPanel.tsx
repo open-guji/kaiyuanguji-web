@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SubmitQueue } from '@/lib/submit-queue';
 import { parseStackInput, parseStackKey, stackGroups, stackPosName } from '@/lib/stack-cell';
-import Link from 'next/link';
+import Link from '@/components/common/SiteLink';
 import { useRouter } from 'next/navigation';
 import { createTextApi } from 'book-index-ui';
 import ProofToc from '@/components/proof/ProofToc';

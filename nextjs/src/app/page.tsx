@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import Link from '@/components/common/SiteLink';
 import LayoutWrapper from '@/components/layout/LayoutWrapper';
 import HomeSearch from '@/components/home/HomeSearch';
 import HomeFeatures from '@/components/home/HomeFeatures';

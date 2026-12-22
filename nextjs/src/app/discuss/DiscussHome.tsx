@@ -2,7 +2,7 @@
 
 // 討論區首頁中間欄：最近的討論話題，按時間新→舊的一條時間線（公開反饋＋各書最近有動靜）。
 import React, { useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/common/SiteLink';
 import { FEEDBACK_API, normalizeResourceId } from '@/lib/feedback';
 import { useFeedback } from '@/components/feedback/FeedbackProvider';
 import { useConvert } from 'book-index-ui';

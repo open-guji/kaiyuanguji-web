@@ -1,6 +1,6 @@
 'use client';
 
-import Link from 'next/link';
+import Link from '@/components/common/SiteLink';
 import Image from 'next/image';
 import { usePathname } from 'next/navigation';
 import { MOBILE_DRAWER_ID, PRIMARY_LINKS, isCurrent } from './nav-links';
