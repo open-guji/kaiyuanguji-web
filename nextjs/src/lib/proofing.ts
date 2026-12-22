@@ -1354,9 +1354,10 @@ export function proposedChar(cell: PendingCell): string | null {
     return one(cell.cands?.list[0]?.c) ?? one(cell.ref?.c) ?? one(cell.c) ?? null;
 }
 
-/** 这一格能不能进同字归并：要有条目、有建议的字；复审格（再看一次／已有判断）、以前判过又切动了的格（stale）、切坏格都要读者逐格看，不收 */
+/** 这一格能不能进同字归并：要有条目、有建议的字（不是〓□之类占位）；复审格（再看一次／已有判断）、以前判过又切动了的格（stale）、切坏格都要读者逐格看，不收 */
 export function groupable(cell: PendingCell): boolean {
-    return !!cell.item && !cell.prior && !cell.note && !cell.stale && !isSegDefect(cell) && proposedChar(cell) !== null;
+    const c = proposedChar(cell);
+    return !!cell.item && !cell.prior && !cell.note && !cell.stale && !isSegDefect(cell) && c !== null && !isPlaceholder(c);
 }
 
 export interface SameCharGroup { char: string; items: PendingCell[] }

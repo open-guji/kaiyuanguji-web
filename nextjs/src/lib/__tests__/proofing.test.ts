@@ -273,6 +273,7 @@ describe('同字归并（12-22 批量确认）', () => {
         expect(groupable({ ...withCands('1:1:1', '曰'), stale: { c: '日' } })).toBe(false);
         expect(groupable({ ...withCands('1:1:1', '曰'), pendingReason: 'seg_defect' })).toBe(false);
         expect(groupable({ ...withCands('1:1:1', '曰'), item: undefined })).toBe(false);
+        expect(groupable(withCands('1:1:1', '〓'))).toBe(false);   // 占位符不是字
     });
 
     it('sameCharGroups：只留 ≥2 格的组，格多的在前、组内保持原顺序；skip 掉的不进', () => {

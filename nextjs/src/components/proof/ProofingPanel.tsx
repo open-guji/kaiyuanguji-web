@@ -673,6 +673,8 @@ function QuickReview({ groups, cropOf, onConfirm }: {
 }
 
 const GROUP_PAGE = 40;
+/** 同字归并的组按钮最多先摆几个 */
+const CHIP_SHOW = 14;
 
 /**
  * 同字归并（Sheldon 12-22：待审页加批量确认）：建议是同一个字的格排成一组，一格一张裁图；
@@ -689,9 +691,12 @@ function SameCharReview({ groups, cropOf, onConfirm }: {
     const [out, setOut] = useState<Set<string>>(new Set());      // 本批剔除的格
     const [passed, setPassed] = useState<Set<string>>(new Set());   // 已剔除过、不再进归并的格（留在下面逐格看）
     const [err, setErr] = useState<string | null>(null);
+    const [allChips, setAllChips] = useState(false);
     const live = groups.map(g => ({ ...g, items: g.items.filter(c => !passed.has(c.a)) })).filter(g => g.items.length >= 2);
     if (!live.length) return null;
     const g = live.find(x => x.char === gc) ?? live[0];
+    // 组太多时只摆前 CHIP_SHOW 个（格多的在前），其余折起来；选中的组始终摆出来
+    const chips = allChips || live.length <= CHIP_SHOW ? live : live.filter((x, i) => i < CHIP_SHOW || x.char === g.char);
     const page = g.items.slice(0, GROUP_PAGE);
     const okItems = page.filter(c => !out.has(c.a));
     const toggle = (a: string) => setOut(prev => { const n = new Set(prev); if (n.has(a)) n.delete(a); else n.add(a); return n; });
@@ -708,12 +713,17 @@ function SameCharReview({ groups, cropOf, onConfirm }: {
                 <span style={{ fontSize: 12, color: '#666' }}>建議是同一個字的格排在一起。對著圖看一遍，不是這個字的點一下剔除，其餘一次確認；剔除的格留在下面逐格細看。</span>
             </div>
             <div data-testid="same-char-groups" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
-                {live.map(x => (
+                {chips.map(x => (
                     <button key={x.char} type="button" aria-pressed={x.char === g.char} onClick={() => { setGc(x.char); setOut(new Set()); setErr(null); }}
                         className={BTN_CLASS} style={btnStyle('small', x.char === g.char)}>
                         <span data-no-convert="" style={{ fontFamily: ZI_FONT, fontSize: 16 }}><Zi c={x.char} /></span> {x.items.length}
                     </button>
                 ))}
+                {live.length > CHIP_SHOW && (
+                    <button type="button" data-testid="same-char-more" aria-expanded={allChips} onClick={() => setAllChips(v => !v)} className={BTN_CLASS} style={{ ...btnStyle('small'), borderStyle: 'dashed' }}>
+                        {allChips ? '收起' : `還有 ${live.length - chips.length} 組（每組不多）`}
+                    </button>
+                )}
             </div>
             <div style={{ fontSize: 12, color: '#7a3b1d', marginTop: 6 }}>
                 建議為「<span data-no-convert="" style={{ fontFamily: ZI_FONT }}>{zis(g.char)}</span>」的格共 {g.items.length} 個{g.items.length > GROUP_PAGE ? `，每次 ${GROUP_PAGE} 格` : ''}
@@ -1320,8 +1330,10 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
     // 同字归并：还没回应、没挪去细看、不在快速确认里的格，按建议的字分组（≥2 格的组才有）；这些格仍照常出现在下面逐格卡片里
     const sameGroups = useMemo(() => {
         const defer = new Set(deferred);
-        return sameCharGroups(cells, c => !!done[c.a] || defer.has(c.a) || quickSet.has(c.a) || (!!clsFilter && actionGroupKey(c) !== clsFilter));
-    }, [cells, done, deferred, quickSet, clsFilter]);
+        // 没有自己的框（没有坐标、或只是按同列推算的位置）的格不进组：读者对着没有图或不准的图没法一眼核对
+        const hasBox = (c: PendingCell) => { const cr = resolveCrop(c, loaded[volOf(c)]?.cord ?? null); return !!cr && !cr.estimated; };
+        return sameCharGroups(cells, c => !!done[c.a] || defer.has(c.a) || quickSet.has(c.a) || (!!clsFilter && actionGroupKey(c) !== clsFilter) || !hasBox(c));
+    }, [cells, done, deferred, quickSet, clsFilter, loaded, volOf]);
     // 「只看未回应」：藏起 hiddenDone 里的格（关掉就回来）；存疑挪来的排在最后
     const shown = useMemo(() => {
         const defer = new Set(deferred);

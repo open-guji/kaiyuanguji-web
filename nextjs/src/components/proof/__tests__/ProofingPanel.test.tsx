@@ -791,13 +791,20 @@ describe('精校页：符号、篆字等＝图形（char v0.3 图片格，GUJI-7
 });
 
 describe('同字归并（12-22 批量确认）', () => {
+    /** 每格都有自己的框（同字归并只收有框的格：没图读者没法核对）；页码取格号第一段 */
+    const okc = (cells: unknown[]) => {
+        const cs = withItems(cells) as { a: string }[];
+        const boxes = new Map(cs.map((c, i) => [c.a, [100 + i, 200, 50, 60]] as [string, number[]]));
+        const pages = new Map([...new Set(cs.map(c => Number(c.a.split(':')[0])))].map(n => [n, { seq: String(n).padStart(4, '0'), width: 1000, height: 1500 }] as [number, { seq: string; width: number; height: number }]));
+        return { status: 'ok', pending: { cells: cs }, cord: { boxes, pages, iiifVol: null }, versionKey: 'default', pendingFile: '001.pending.json' };
+    };
     const cd = (a: string, ...cs: string[]) => ({ a, c: cs[0], cands: { top: 3, list: cs.map(c => ({ c })) } });
     const okBatch = (n: number) => ({ ok: true, status: 200, json: async () => ({ success: true, results: Array.from({ length: n }, () => ({ ok: true })) }) });
 
     it('建议同字的格排成一组（≥2 格才有）；剔除一格后确认：一个请求交其余各格，每票带 via=group、各自候选名次，剔除的留在下面逐格卡', async () => {
         const fetchSpy = jest.fn().mockResolvedValue(okBatch(2));
         (global as { fetch?: unknown }).fetch = fetchSpy;
-        loadProofing.mockResolvedValue(ok([cd('3:1:1', '曰', '日'), cd('3:1:2', '曰', '日'), cd('3:1:3', '日', '曰'), cd('3:1:4', '曰'), { a: '3:2:1', c: '天', cands: { top: 3, list: [{ c: '夭' }] } }]));
+        loadProofing.mockResolvedValue(okc([cd('3:1:1', '曰', '日'), cd('3:1:2', '曰', '日'), cd('3:1:3', '日', '曰'), cd('3:1:4', '曰'), { a: '3:2:1', c: '天', cands: { top: 3, list: [{ c: '夭' }] } }]));
         render(<ProofingClient book="b1" vol="vol01" />);
         const tiles = await screen.findAllByTestId('same-char-tile');
         expect(tiles).toHaveLength(3);                                   // 曰 组：3:1:1、3:1:2、3:1:4（3:1:3 建议的是日，只此一格，不成组）
@@ -823,7 +830,7 @@ describe('同字归并（12-22 批量确认）', () => {
 
     it('后台某票没交上：只恢复那一格并报错，本机只记交成的', async () => {
         (global as { fetch?: unknown }).fetch = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ success: false, results: [{ ok: true }, { ok: false, error: '服务器错误' }] }) });
-        loadProofing.mockResolvedValue(ok([cd('3:1:1', '羨', '美'), cd('3:1:2', '羨', '美')]));
+        loadProofing.mockResolvedValue(okc([cd('3:1:1', '羨', '美'), cd('3:1:2', '羨', '美')]));
         render(<ProofingClient book="b1" vol="vol01" />);
         await screen.findAllByTestId('same-char-tile');
         fireEvent.click(screen.getByTestId('same-char-confirm'));
@@ -834,7 +841,7 @@ describe('同字归并（12-22 批量确认）', () => {
 
     it('整批没发出去：每格恢复为待审；全部剔除时按钮不可点，可以「這批都留給逐格細看」', async () => {
         (global as { fetch?: unknown }).fetch = jest.fn().mockResolvedValue({ ok: false, status: 429, json: async () => ({ success: false }) });
-        loadProofing.mockResolvedValue(ok([cd('3:1:1', '羨', '美'), cd('3:1:2', '羨', '美')]));
+        loadProofing.mockResolvedValue(okc([cd('3:1:1', '羨', '美'), cd('3:1:2', '羨', '美')]));
         render(<ProofingClient book="b1" vol="vol01" />);
         await screen.findAllByTestId('same-char-tile');
         fireEvent.click(screen.getByTestId('same-char-confirm'));
@@ -852,12 +859,32 @@ describe('同字归并（12-22 批量确认）', () => {
         (global as { fetch?: unknown }).fetch = jest.fn().mockResolvedValue(okBatch(40));
         const cells = Array.from({ length: 45 }, (_, i) => cd(`4:1:${i + 1}`, '羨', '美'));
         cells[0] = { ...cells[0], prior: { c: '美' } } as never;
-        loadProofing.mockResolvedValue(ok(cells));
+        loadProofing.mockResolvedValue(okc(cells));
         render(<ProofingClient book="b1" vol="vol01" />);
         expect(await screen.findAllByTestId('same-char-tile')).toHaveLength(40);
         expect(screen.getByTestId('same-char-review').textContent).toContain('共 44 個');
         fireEvent.click(screen.getByTestId('same-char-confirm'));
         await waitFor(() => expect(screen.getAllByTestId('same-char-tile')).toHaveLength(4));
+    });
+
+    it('没有自己的框的格、占位符（〓）不进组；组多于 14 个时多的折起来', async () => {
+        (global as { fetch?: unknown }).fetch = jest.fn().mockResolvedValue(okBatch(2));
+        const base = [cd('3:1:1', '羨', '美'), cd('3:1:2', '羨', '美'), cd('3:1:3', '〓'), cd('3:1:4', '〓')];
+        const r = okc(base) as { cord: { boxes: Map<string, number[]> } };
+        r.cord.boxes.delete('3:1:2');                                   // 这格没有框：只剩 1 格，羨 不成组
+        loadProofing.mockResolvedValue(r);
+        const { unmount } = render(<ProofingClient book="b1" vol="vol01" />);
+        await screen.findAllByTestId('cell-card');
+        expect(screen.queryByTestId('same-char-review')).toBeNull();
+        unmount();
+        const chars = [...'一二三四五六七八九十甲乙丙丁戊己庚'];
+        loadProofing.mockResolvedValue(okc(chars.flatMap((c, i) => [cd(`5:${i + 1}:1`, c), cd(`5:${i + 1}:2`, c)])));
+        render(<ProofingClient book="b1" vol="vol01" />);
+        await screen.findByTestId('same-char-review');
+        const chips = () => screen.getByTestId('same-char-groups').querySelectorAll('button:not([data-testid])').length;
+        expect(chips()).toBe(14);
+        fireEvent.click(screen.getByTestId('same-char-more'));
+        expect(chips()).toBe(17);
     });
 });
 
