@@ -210,6 +210,18 @@ if mode == 'cpu-hour':
         rq, cp = v.get('edgefunction_request'), v.get('edgefunction_cpu_time')
         print('H', t, 'req', rq, 'cpu_ms', cp, 'ms/次', round(cp / rq, 1) if rq and cp else '-')
 
+if mode == 'origin-stg-test':
+    zone, dom, _ = OJ
+    print('shield-test.openguji.com 回源改为 staging 项目侧:', json.dumps(call('ModifyAccelerationDomain', ZoneId=zone, DomainName=dom, OriginProtocol='HTTPS', HttpsOriginPort=443,
+          OriginInfo={'OriginType': 'IP_DOMAIN', 'Origin': 'staging.kaiyuanguji.com.pages.dnsoe8.com', 'HostHeader': 'staging.kaiyuanguji.com'}))[:300])
+    show(OJ)
+
+if mode == 'origin-prod-oj':
+    zone, dom, _ = OJ
+    print('shield-test.openguji.com 回源改回正式站:', json.dumps(call('ModifyAccelerationDomain', ZoneId=zone, DomainName=dom, OriginProtocol='HTTPS', HttpsOriginPort=443,
+          OriginInfo={'OriginType': 'IP_DOMAIN', 'Origin': ORIGIN, 'HostHeader': HOST}))[:300])
+    show(OJ)
+
 STG = ('zone-3wfs8gj6odh7', 'staging.openguji.com', '双挂试验 staging')
 if mode in ('dual-stg', 'dual-stg-show', 'dual-stg-delete'):
     zone, dom, rname = STG
@@ -236,3 +248,4 @@ if mode == 'delete-oj':
     show(OJ)
 # retry
 # r2
+# r3
