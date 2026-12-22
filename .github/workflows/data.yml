@@ -625,6 +625,9 @@ jobs:
           COS_PATH_PREFIX: ${{ steps.gate.outputs.prefix }}
           FORCE_SYNC: ${{ inputs.force_sync }}
           TARGET: ${{ inputs.target || 'production' }}
+          TEXT_REF: ${{ steps.refs.outputs.text_ref }}
+          LIVE_TEXT: ${{ steps.old_commits.outputs.text }}
+          MY_TEXT: ${{ steps.clone.outputs.text_sha }}
         run: |
           cd nextjs
           export PROD_COMMIT="${{ steps.clone.outputs.index_sha }}"
@@ -639,6 +642,23 @@ jobs:
               echo "- force_sync=\`true\`：演练强制走数据同步" >> "$GITHUB_STEP_SUMMARY"
             else
               echo "· force_sync 只对 target=staging 生效，target=$TARGET 下已忽略"
+            fi
+          fi
+          # 新旧保护（12-22）：本趟克隆的 book-text 比线上 textCommitId 旧（别的趟——快路径、更晚派的全量——已经发了更新的提交）
+          # 就不发（skip=true，后面的同步、h1、刷新都跟着跳过），免得把新版写回旧版、指针退回去。
+          # 只管 text_ref=main 的常规发布：手动指定别的 ref（回滚重发要用旧 commit）一律不拦。
+          # 判断不了（取不到线上 commit、克隆失败、两者不在同一条线上）就照旧发（宁可多发一次，下次轻检查会自己对齐）。
+          if [ "$TARGET" = production ] && [ "$TEXT_REF" = main ] && printf '%s' "$LIVE_TEXT" | grep -Eq '^[0-9a-f]{40}$' && [ "$LIVE_TEXT" != "$MY_TEXT" ]; then
+            T=$(mktemp -d)
+            if git clone -q --bare --filter=blob:none --no-tags --single-branch -b main https://github.com/open-guji/book-text.git "$T" 2>/dev/null; then
+              if git -C "$T" cat-file -e "${LIVE_TEXT}^{commit}" 2>/dev/null && git -C "$T" merge-base --is-ancestor "$MY_TEXT" "$LIVE_TEXT"; then
+                echo "skip=true" >> "$GITHUB_OUTPUT"
+                echo "⚠ 新旧保护：线上 book-text（${LIVE_TEXT:0:12}）比本趟克隆的（${MY_TEXT:0:12}）新，本趟不发布，免得写回旧版" | tee -a "$GITHUB_STEP_SUMMARY"
+              else
+                echo "· 新旧保护：线上 ${LIVE_TEXT:0:12} 不是本趟 ${MY_TEXT:0:12} 的后代（或查不到），照常发布"
+              fi
+            else
+              echo "· 新旧保护：克隆 book-text 历史失败，照常发布"
             fi
           fi
 
