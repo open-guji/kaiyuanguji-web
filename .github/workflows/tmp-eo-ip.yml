@@ -1,0 +1,32 @@
+name: tmp eo ip
+on:
+  push:
+    branches: [claude/project-thread-keu2uo]
+    paths: ['.github/workflows/tmp-eo-ip.yml']
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          T: ${{ secrets.ERROR_VIEW_TOKEN }}
+        run: |
+          echo "::add-mask::$T"
+          show() {
+            echo "=== $1"
+            curl -sS -m 25 -H "Authorization: Bearer $T" -H "X-Forwarded-For: 9.9.9.9" "https://$1/api/track-error?debug=eo&r=$RANDOM" | python3 -c "
+          import sys, json
+          d = json.load(sys.stdin)
+          if 'headers' not in d: print(d); sys.exit()
+          eo = d.get('eo') or {}
+          print('eo.clientIp =', eo.get('clientIp'), '| eo 键:', sorted(eo.keys()))
+          h = d['headers']
+          for k in sorted(h):
+              if k.lower() in ('authorization', 'cookie'): continue
+              if any(s in k.lower() for s in ('forward', 'ip', 'eo-', 'host', 'real', 'client', 'via', 'cdn')): print('  ', k, '=', h[k][:120])
+          "
+          }
+          show origin.openguji.com
+          show shield-test.openguji.com
