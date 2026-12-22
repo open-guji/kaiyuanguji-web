@@ -1,0 +1,16 @@
+name: tmp pages api
+on:
+  push:
+    branches: [claude/project-thread-keu2uo]
+    paths: ['.github/workflows/tmp-pages-api.yml', 'ops/tmp_pages_api.py']
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          EDGEONE_API_TOKEN: ${{ secrets.EDGEONE_API_TOKEN }}
+        run: python3 ops/tmp_pages_api.py
