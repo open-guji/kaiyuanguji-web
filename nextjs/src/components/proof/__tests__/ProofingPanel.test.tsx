@@ -358,6 +358,18 @@ describe('精校页显示（GUJI-557）', () => {
         localStorage.clear();
     });
 
+    it('选「字框切分错误」时提示：字外的框线（八角书名框、边栏）不算切坏；别的档不出这句', async () => {
+        loadProofing.mockResolvedValue(ok([{ a: '1:1:1', c: '古', cand: [{ c: '舌' }] }]));
+        render(<ProofingClient book="b14" vol="vol01" />);
+        const card = within((await screen.findAllByTestId('cell-card'))[0]);
+        expect(card.queryByTestId('cut-hint')).toBeNull();
+        fireEvent.click(card.getByRole('radio', { name: '字框切分错误' }));
+        expect(card.getByTestId('cut-hint').textContent).toMatch(/框线.*不算切坏/);
+        fireEvent.click(card.getByRole('radio', { name: '其他' }));
+        expect(card.queryByTestId('cut-hint')).toBeNull();
+        localStorage.clear();
+    });
+
     it('提交带上选字来源：候选按钮第几个、机器读字、自己写；「其他」带上已选的字和来源', async () => {
         const fetchSpy = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ success: true }) });
         (global as { fetch?: unknown }).fetch = fetchSpy;
