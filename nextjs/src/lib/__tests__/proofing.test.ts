@@ -29,6 +29,18 @@ describe('待审条目 id／ver（按条目记票）', () => {
         expect(itemFields(r.cells[0])).toEqual({ item: 'pi_0123456789ab', ver: 3 });
         expect(itemFields(r.cells[1])).toEqual({});
     });
+    it('条目带 page_sha（页状态戳）就读进 pageSha、随票原样带回；形状不对或没有就不带', () => {
+        const sha = '3f9a0c11+@alt7+77ab';
+        const r = parsePending({ rev: '004-r1', cells: [
+            { cell: '1:1:1', review: 'pending', id: 'pi_0123456789ab', ver: 3, page_sha: sha },
+            { cell: '1:1:2', review: 'pending', id: 'pi_0123456789ac', ver: 1, page_sha: '带中文' },
+            { cell: '1:1:3', review: 'pending', id: 'pi_0123456789ad', ver: 1 },
+        ] });
+        expect(r.cells[0].pageSha).toBe(sha);
+        expect(itemFields(r.cells[0])).toEqual({ item: 'pi_0123456789ab', ver: 3, page_sha: sha });
+        expect(r.cells[1].pageSha).toBeUndefined();
+        expect(itemFields(r.cells[2])).toEqual({ item: 'pi_0123456789ad', ver: 1 });
+    });
 });
 
 describe('parsePending', () => {

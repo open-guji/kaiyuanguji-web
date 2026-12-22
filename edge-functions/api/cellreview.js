@@ -129,6 +129,8 @@ export function validateReview(body) {
     if (body.item !== undefined && body.item !== null && body.item !== '') return { error: '放行错判、参校复核、补描述不带 item' };
   } else if (typeof body.item !== 'string' || !RE_ITEM.test(body.item)) return { error: 'item（待审条目 id）必填，请刷新页面后再提交' };
   else itemF.item = body.item;
+  // page_sha：条目出卡时的页状态戳（cv page_cells_sha，12-22 CV4），可选、只作记录原样转存；形状不对就当没带（宁缺勿错，不为它拒票）
+  if (!noItem && typeof body.page_sha === 'string' && /^[\x21-\x7e]{1,200}$/.test(body.page_sha)) itemF.page_sha = body.page_sha;
   if (body.ver !== undefined && body.ver !== null) {
     if (!Number.isInteger(body.ver) || body.ver < 1 || body.ver > VER_MAX) return { error: 'ver 无效' };
     itemF.ver = body.ver;
