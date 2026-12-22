@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/common/SiteLink';
 import { useRouter } from 'next/navigation';
 import { useMember } from '@/lib/use-member';
 import LoginForm from '@/components/auth/LoginForm';

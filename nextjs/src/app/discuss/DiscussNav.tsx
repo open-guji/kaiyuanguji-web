@@ -2,7 +2,7 @@
 
 // 討論區左欄：版塊、正在被討論的書、按書號直達。首頁與版塊頁共用，點一項換右邊內容，左欄不動。
 import React, { useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/common/SiteLink';
 import { useRouter } from 'next/navigation';
 import { useConvert } from 'book-index-ui';
 import { BOARDS } from '@/lib/discuss-boards';

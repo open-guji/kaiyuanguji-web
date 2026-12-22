@@ -1,6 +1,6 @@
 'use client';
 
-import Link from 'next/link';
+import Link from '@/components/common/SiteLink';
 import { useConvert } from 'book-index-ui';
 import { useSiteT } from '@/i18n/use-site-t';
 import { useFulltextStatus } from './use-fulltext-status';

@@ -2,7 +2,7 @@
 // 人审页目录：桌面是左侧栏，手机是顶部一条＋底部抽屉。选册＝走链接（客户端跳转），合审是特殊项 `_all`。
 // 剩余格数＝总表发布值，扣掉本机已回应的（口径写「约」）；默认只列还有待审的册，可勾「显示已清空的册」。
 import React, { useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/common/SiteLink';
 import { useResizableWidth } from '@/components/common/useResizableWidth';
 import { ALL_VOL, readDone, type TocEntry } from '@/lib/proofing';
 

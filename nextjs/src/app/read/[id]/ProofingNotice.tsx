@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/common/SiteLink';
 import { discussHref } from '@/lib/discuss-href';
 
 const KEY = (id: string) => `kyg-proofing-notice:${id}`;

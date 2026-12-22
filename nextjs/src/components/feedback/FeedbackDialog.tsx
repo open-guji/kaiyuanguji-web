@@ -1,6 +1,6 @@
 'use client';
 
-import Link from 'next/link';
+import Link from '@/components/common/SiteLink';
 import { useEffect, useId, useRef, useState } from 'react';
 import {
     CONTACT_MAX,

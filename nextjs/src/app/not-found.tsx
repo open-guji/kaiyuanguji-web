@@ -4,7 +4,7 @@
 // 站点外壳、中文文案、三个入口。状态码由 Next 保持 404；title 中文、带 noindex（不进搜索引擎）。
 // 视觉照 34 卡 §八：一屏只有一个主按钮（回首页），其余入口是文字链接，不加边框和 badge。
 import type { Metadata } from 'next';
-import Link from 'next/link';
+import Link from '@/components/common/SiteLink';
 import LayoutWrapper from '@/components/layout/LayoutWrapper';
 import T from '@/i18n/T';
 

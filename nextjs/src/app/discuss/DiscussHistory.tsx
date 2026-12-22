@@ -2,7 +2,7 @@
 
 // 討論歷史：登錄會員自己提交過的判字、改字、條目討論、反饋，按時間新→舊。數據來自 /api/my-history（服務端按登錄身份取，別人看不到）。
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/common/SiteLink';
 import { useConvert } from 'book-index-ui';
 import { useMember } from '@/lib/use-member';
 import { describe, hrefOfHistory, HISTORY_FILTERS, parseHistory, type HistoryItem } from '@/lib/myHistory';

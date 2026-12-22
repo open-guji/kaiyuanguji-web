@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
+import Link from '@/components/common/SiteLink';
 import LayoutWrapper from '@/components/layout/LayoutWrapper';
 import { TOOL_PAGES } from '@/lib/constants';
 import { T } from '@/i18n';

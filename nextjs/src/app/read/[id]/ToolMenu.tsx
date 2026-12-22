@@ -5,7 +5,7 @@
  * 浮层用 portal 挂到 body（工具条有 backdrop-filter，fixed 定位会以它为参照偏位，同 DownloadChip）。
  * 选项可以是链接（换到别的条目，真链接）或按钮（本页内切换）；可分节。
  */
-import Link from 'next/link';
+import Link from '@/components/common/SiteLink';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 

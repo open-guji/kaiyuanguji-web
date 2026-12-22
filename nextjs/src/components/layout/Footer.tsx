@@ -1,7 +1,7 @@
 'use client';
 
 // 只被 LayoutWrapper（客户端组件）引用，本来就在客户端边界内；标 'use client' 才能用 useSiteT 取 alt 等属性文字
-import Link from 'next/link';
+import Link from '@/components/common/SiteLink';
 import { useEffect, useState } from 'react';
 import { icpForHost } from '@/lib/site-hosts';
 import { useSiteT } from '@/i18n/use-site-t';

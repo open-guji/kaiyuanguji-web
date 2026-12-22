@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import Link from '@/components/common/SiteLink';
 import type { ToolPageInfo } from '@/lib/constants';
 import { T } from '@/i18n';
 import ToolBreadcrumbNav from './ToolBreadcrumbNav';

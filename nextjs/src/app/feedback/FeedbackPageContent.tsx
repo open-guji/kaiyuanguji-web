@@ -1,6 +1,6 @@
 'use client';
 
-import Link from 'next/link';
+import Link from '@/components/common/SiteLink';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { FeedbackItem } from 'book-index-ui';
 import { useFeedback } from '@/components/feedback/FeedbackProvider';

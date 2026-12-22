@@ -1,6 +1,6 @@
 'use client';
 
-import Link from 'next/link';
+import Link from '@/components/common/SiteLink';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useMember } from '@/lib/use-member';
 import LoginForm from '../auth/LoginForm';

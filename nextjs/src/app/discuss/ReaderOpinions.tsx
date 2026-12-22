@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/common/SiteLink';
 import { EMPTY_THREAD, groupFixes, loadFixes, loadPublicFixes, parsePublicFixes, parsePublicThreads, type FixGroup, type FixKind, type FixState, type FixThread } from '@/lib/fixes';
 import { volKey, whereOf } from '@/lib/discuss';
 import { cellHref } from '@/lib/cell-u';

@@ -8,7 +8,7 @@
 // 其余的、或重试后仍错的，出中文错误页，给「重试」「刷新页面」「回首页」。
 // 视觉照 404 页（app/not-found.tsx）。
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/common/SiteLink';
 import LayoutWrapper from '@/components/layout/LayoutWrapper';
 import T from '@/i18n/T';
 import { reportError } from '@/lib/error-report';

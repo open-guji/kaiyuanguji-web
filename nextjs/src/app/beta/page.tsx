@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import Link from '@/components/common/SiteLink';
 import LayoutWrapper from '@/components/layout/LayoutWrapper';
 import { Metadata } from 'next';
 import { T } from '@/i18n';
