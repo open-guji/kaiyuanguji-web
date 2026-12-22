@@ -101,6 +101,26 @@ if mode == 'tune-oj':
         body = rule_body(dom, rname); body['RuleId'] = rule[0]['RuleId']
         print(dom, '改规则:', json.dumps(call('ModifyL7AccRule', ZoneId=zone, RuleId=rule[0]['RuleId'], Rule=body))[:200])
 
+if mode == 'top-url':
+    import datetime
+    end = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
+    start = end - datetime.timedelta(hours=6)
+    f = lambda d: d.strftime('%Y-%m-%dT%H:%M:%SZ')
+    tot = call('DescribeTimingL7AnalysisData', StartTime=f(start), EndTime=f(end), MetricNames=['l7Flow_request'], ZoneIds=['zone-3l07bqnx3ems'], Interval='hour')
+    print('总请求(6h):', sum(x['Value'] for d in tot.get('Data', []) for t in d.get('TypeValue', []) for x in t.get('Detail', [])) if 'error' not in tot else tot)
+    r = call('DescribeTopL7AnalysisData', StartTime=f(start), EndTime=f(end), MetricName='l7Flow_request_url', Limit=300, ZoneIds=['zone-3l07bqnx3ems'])
+    items = [(it['Key'], it['Value']) for d in r.get('Data', []) for it in d.get('DetailData', [])]
+    print('前300 URL 合计:', sum(v for _, v in items))
+    cats = {}
+    for k, v in items:
+        c = '_next/static' if '/_next/static/' in k else '_next/image' if '/_next/image' in k else '/api' if k.startswith('/api') else '/item' if k.startswith('/item') else '/read' if k.startswith('/read') else '/robots,sitemap' if k.startswith(('/robots', '/sitemap')) else '其他'
+        cats[c] = cats.get(c, 0) + v
+    print('分类:', cats)
+    for k, v in items[:25]: print(' ', v, k[:100])
+    for m in ('l7Flow_request_ua_device', 'l7Flow_request_country'):
+        r = call('DescribeTopL7AnalysisData', StartTime=f(start), EndTime=f(end), MetricName=m, Limit=8, ZoneIds=['zone-3l07bqnx3ems'])
+        print(m, [(it['Key'], it['Value']) for d in r.get('Data', []) for it in d.get('DetailData', [])])
+
 STG = ('zone-3wfs8gj6odh7', 'staging.openguji.com', '双挂试验 staging')
 if mode in ('dual-stg', 'dual-stg-show', 'dual-stg-delete'):
     zone, dom, rname = STG
