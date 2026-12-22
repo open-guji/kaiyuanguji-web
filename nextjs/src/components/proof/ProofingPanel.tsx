@@ -1113,8 +1113,12 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
         const cut = info ? cutConflict(cell, info.order, info.pos) : { conflict: false };
         if (cut.conflict) return Promise.resolve('这一格的字格编号与框不是同一次切分的，已标为冲突、没有提交，请告知整理组');
         const { choice, char, alt, note, pick, worn, fmt } = fields;
+        // 点的 cands 候选当时是否外显（非折叠）：与卡片同口径（己已巳卡给全部组内字，其余取 shownCandidates 的 top）
+        const hardN = hardPairChoices(cell)?.length;
+        const shownN = hardN ?? shownCandidates(cell).top.length;
+        const pickShown = pick?.rank !== undefined ? pick.rank <= shownN : undefined;
         return submitReview({ book, vol: volOf(cell), a: rawA(cell.a), ...itemFields(cell), ...(cut.uBox ? { u_box: cut.uBox } : {}), choice, ...(char ? { char } : {}), ...(choice === 'figure' && alt ? { alt } : {}), ...(choice === 'unrec' && alt ? { unk: alt } : {}), ...(cell.c ? { shown: cell.c } : {}),
-            ...(note ? { note } : {}), ...(worn ? { no_glyph_lib: true } : {}), ...(fmt ? { fmt } : {}), ...(char ? pickFields(pick, cell.cands?.by) : {}) }, getAid(), undefined, undefined, 3000);
+            ...(note ? { note } : {}), ...(worn ? { no_glyph_lib: true } : {}), ...(fmt ? { fmt } : {}), ...(char ? pickFields(pick, cell.cands?.by, pickShown) : {}) }, getAid(), undefined, undefined, 3000);
     }, [book, volOf, loaded]);
 
     // 乐观提交：点完先在本地记下、马上收起这一格跳下一张，接口在后台排队慢慢发；最终失败再把这一格恢复为待审并报错。

@@ -1197,7 +1197,7 @@ export interface Pick {
 }
 
 /** Pick → 提交字段（与控制台 confirm payload 同名：pick_src／pick_rank／pivot） */
-export function pickFields(pick?: Pick, candsBy?: string): { pick_src?: PickSrc; pick_rank?: number; pivot?: string; cands_by?: string } {
+export function pickFields(pick?: Pick, candsBy?: string, shown?: boolean): { pick_src?: PickSrc; pick_rank?: number; pivot?: string; cands_by?: string; pick_shown?: boolean } {
     if (!pick) return {};
     return {
         pick_src: pick.src,
@@ -1205,6 +1205,8 @@ export function pickFields(pick?: Pick, candsBy?: string): { pick_src?: PickSrc;
         ...(pick.pivot && [...pick.pivot].length === 1 ? { pivot: pick.pivot } : {}),
         // 点的是 cands 候选按钮时，记下这张卡的候选表由谁出（pick_rank 即在 cands.list 里的名次）
         ...(pick.src === 'cand' && candsBy ? { cands_by: candsBy } : {}),
+        // 点的候选按钮当时是否外显在卡上（名次 ≤ 外显个数；折在「更多」里的为 false）；只对 cands 候选有意义
+        ...(pick.src === 'cand' && typeof shown === 'boolean' ? { pick_shown: shown } : {}),
     };
 }
 
