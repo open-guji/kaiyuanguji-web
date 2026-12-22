@@ -19,7 +19,8 @@ jobs:
       - name: 公网探测
         if: always()
         run: |
-          sleep 20
-          for i in 1 2; do curl -sS -m 20 -o /dev/null -w "shield-test /about %{http_code} %{time_starttransfer}s\n" https://shield-test.openguji.com/about; done
-          curl -sS -m 20 https://shield-test.openguji.com/api/version | cut -c1-400; echo
-          for i in 1 2 3; do curl -sS -m 20 -o /dev/null -w "staging.openguji.com /about %{http_code} %{time_starttransfer}s\n" "https://staging.openguji.com/about?r=$RANDOM"; done
+          sleep 15
+          for p in /about /api/version "/item/d59f2ew0ctmo" "/book-index?id=d59f2ew0ctmo"; do
+            curl -sS -m 25 -o /dev/null -D - "https://shield-test.openguji.com$p?r=$RANDOM" 2>&1 | grep -iE "^HTTP/|^location|^eo-cache-status|^cache-control" | tr '\n' ' '; echo " <- $p"
+          done
+          curl -sS -m 20 https://shield-test.openguji.com/api/version | cut -c1-200; echo

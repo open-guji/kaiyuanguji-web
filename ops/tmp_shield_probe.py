@@ -246,6 +246,16 @@ if mode == 'ratio':
         rq, cp, l = v.get('edgefunction_request'), v.get('edgefunction_cpu_time'), v.get('l7')
         print('R', t, 'L7请求', l, '函数次数', rq, '比值', round(rq / l, 2) if rq and l else '-', 'CPUms', cp, 'ms/次', round(cp / rq, 1) if rq and cp else '-')
 
+if mode == 'origin-origin':
+    zone, dom, _ = OJ
+    print('shield-test 回源改为 origin.openguji.com:', json.dumps(call('ModifyAccelerationDomain', ZoneId=zone, DomainName=dom, OriginProtocol='HTTPS', HttpsOriginPort=443,
+          OriginInfo={'OriginType': 'IP_DOMAIN', 'Origin': 'origin.openguji.com', 'HostHeader': 'origin.openguji.com'}))[:200])
+    show(OJ)
+
+if mode == 'waf-show':
+    r = call('DescribeSecurityPolicy', ZoneId='zone-3wfs8gj6odh7', Entity='ZoneDefaultPolicy')
+    print('WAF:', json.dumps(strip(r), ensure_ascii=False)[:2500])
+
 STG = ('zone-3wfs8gj6odh7', 'staging.openguji.com', '双挂试验 staging')
 if mode in ('dual-stg', 'dual-stg-show', 'dual-stg-delete'):
     zone, dom, rname = STG
@@ -274,3 +284,4 @@ if mode == 'delete-oj':
 # r2
 # r3
 # r4
+# r5
