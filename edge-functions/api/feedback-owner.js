@@ -15,6 +15,7 @@
 // 前端：nextjs/src/app/feedback/FeedbackOwnerActions.tsx（本机记着 editKey 才出按钮）；文档 docs/读者反馈.md §5d。
 // 站方看到的变化：记录多 editedAt／comments；站方回复 reply、状态、认领等字段这里一律不碰。
 
+import { bindShieldEnv } from './shield.js';
 import {
   getCorsHeaders, ALLOWED_ORIGINS, getKV, memberFromRequest, constantTimeEqual, hashEditKey,
   invalidateListCache, IMAGE_PREFIX, MAX_IMAGES,
@@ -48,6 +49,7 @@ function cleanText(v, max) {
 }
 
 export async function onRequestPost(context) {
+  bindShieldEnv(context);
   const headers = getCorsHeaders(context.request);
   try {
     let body;

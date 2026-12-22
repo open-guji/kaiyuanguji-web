@@ -35,6 +35,7 @@
 // type 白名单：bug｜resource｜suggestion｜contact｜other（contact＝想参与/联系我们，永远不公开）
 // status 白名单：pending｜in_progress｜resolved｜wontfix｜duplicate（duplicate 时应带 duplicateOf）
 
+import { bindShieldEnv, shieldClientIp } from './shield.js';
 import { memberStore } from './members-store.js';
 import { opsMethods, ratePass } from './ops-store.js';
 import { withFeedbackD1 } from './feedback-store.js';
@@ -533,6 +534,9 @@ const RATE_LIMIT_PREFIX = 'ratelimit:feedback:'; // 不以 fb_ 开头
 // 名额；也不回落到 'unknown'：那会让所有取不到 IP 的读者挤同一个名额、互相误伤。
 // 取不到就返回 null，由 checkRateLimit 跳过限速并记 warn。
 function getClientIp(request) {
+  // 经缓存层回源时，真实访客 IP 在 eo-connecting-ip，仅当带对 X-Kyg-Shield 密钥才采用（见 shield.js）
+  const viaShield = shieldClientIp(request);
+  if (viaShield) return viaShield;
   const ip = request && request.eo && request.eo.clientIp;
   return typeof ip === 'string' && ip.trim() ? ip.trim() : null;
 }
@@ -844,6 +848,7 @@ async function kvPatch(kv, id, patch) {
 // --- 请求处理 ---
 
 export async function onRequestPost(context) {
+  bindShieldEnv(context);
   const headers = getCorsHeaders(context.request);
 
   try {
@@ -1182,6 +1187,7 @@ async function imageResponse(context, ref, headers) {
 }
 
 export async function onRequestGet(context) {
+  bindShieldEnv(context);
   const headers = getCorsHeaders(context.request);
 
   try {
@@ -1272,6 +1278,7 @@ function parseWindowHours(v) {
  * 故同样上闸，且与 action:'update' 用同一个 checkAdminAuth。
  */
 export async function onRequestPatch(context) {
+  bindShieldEnv(context);
   const headers = getCorsHeaders(context.request);
 
   try {

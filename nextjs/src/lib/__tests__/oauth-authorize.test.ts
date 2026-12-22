@@ -119,8 +119,8 @@ describe('未登录', () => {
     const res = await fn.onRequestGet(ctx(authorizeUrl(), env));
     expect(res.status).toBe(302);
     const loc = res.headers.get('Location') || '';
-    expect(loc).toContain('/oauth/login-required?');
-    const returnTo = new URL(loc).searchParams.get('return_to') || '';
+    expect(loc.startsWith('/oauth/login-required?')).toBe(true); // 相对地址：经缓存层回源时不暴露回源域名
+    const returnTo = new URL(loc, 'https://x.test').searchParams.get('return_to') || '';
     expect(returnTo.startsWith('/oauth/authorize?')).toBe(true);
     expect(returnTo).toContain(`client_id=${CLIENT_ID}`);
   });

@@ -9,6 +9,7 @@
 // 登录会员另外带上服务端从 session cookie 验出的会员号，前端传的 member 一律不认。回复的称呼：会员用昵称，匿名者自己填。
 // 站方回复（staff）：只按服务端验出的会员角色（reviewer／editor／admin）判，前端传的不算；公开读不返回凭据哈希。删＝Worker 硬删。读到不到回 503。
 
+import { bindShieldEnv } from './shield.js';
 import { getCorsHeaders, ALLOWED_ORIGINS, readWorkerGet, workerPost, memberFromRequest, getKV, hashEditKey } from './feedback.js';
 import { checkRateLimit } from './cellreview.js';
 
@@ -32,6 +33,7 @@ const cleanName = (v) => {
 };
 
 export async function onRequestGet(context) {
+  bindShieldEnv(context);
   const headers = getCorsHeaders(context.request);
   const sp = new URL(context.request.url).searchParams;
   const kind = sp.get('ref_kind') || '';
@@ -52,6 +54,7 @@ export async function onRequestGet(context) {
 }
 
 export async function onRequestPost(context) {
+  bindShieldEnv(context);
   const headers = getCorsHeaders(context.request);
   try {
     let b;

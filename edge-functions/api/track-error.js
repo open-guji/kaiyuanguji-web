@@ -6,6 +6,7 @@
 //   - 环境变量  ERROR_VIEW_TOKEN  —— 读侧与管理侧鉴权（错误日志含 stack/IP，不公开）
 //     **没配这个变量，读接口与 update 一律拒绝（503）**，见下面 checkViewAuth 的注释。
 //     只有 POST 上报是公开的——那是前端必须能匿名调的。
+import { bindShieldEnv, shieldClientIp } from './shield.js';
 import { d1Kv, sha256Hex, inboxBaseToken } from './feedback.js';
 import { memberStore } from './members-store.js';
 import { ratePass } from './ops-store.js';
@@ -204,6 +205,7 @@ function getClientMeta(request) {
   const h = request.headers;
   const xff = h.get('x-forwarded-for') || '';
   const ip =
+    shieldClientIp(request) || // 经缓存层回源：见 shield.js
     eo.clientIp ||
     h.get('eo-client-ip') ||
     (xff ? xff.split(',')[0].trim() : '') ||
@@ -217,6 +219,7 @@ function getClientMeta(request) {
 
 // --- 上报：写入一条错误记录 ---
 export async function onRequestPost(context) {
+  bindShieldEnv(context);
   const headers = getCorsHeaders(context.request);
 
   try {
@@ -308,6 +311,7 @@ export async function onRequestPost(context) {
 
 // --- 查询：管理端凭成员 cookie 或 Bearer token 列出最近错误 ---
 export async function onRequestGet(context) {
+  bindShieldEnv(context);
   const headers = getCorsHeaders(context.request);
 
   try {

@@ -12,6 +12,7 @@
 // 身份：会员号与角色只认 session cookie 验出的；匿名提交须带 editKey，只转它的 sha256 前 32 位。环境变量 META_TEAM_MEMBERS（逗号分隔会员号，可空）
 // 非空时，裁决／确认只许名单内的会员或 admin（目录团队名单；空＝只看角色）。公开读不返回提交人全号、联系方式、凭据。
 
+import { bindShieldEnv } from './shield.js';
 import { getCorsHeaders, ALLOWED_ORIGINS, inboxBaseToken, workerPost, memberFromRequest, getKV, hashEditKey } from './feedback.js';
 import { checkRateLimit } from './cellreview.js';
 
@@ -75,6 +76,7 @@ export function toPublic({ item, rows }, opts = {}) {
 }
 
 export async function onRequestGet(context) {
+  bindShieldEnv(context);
   const headers = getCorsHeaders(context.request);
   const sp = new URL(context.request.url).searchParams;
   const out = new URLSearchParams();
@@ -107,6 +109,7 @@ export async function onRequestGet(context) {
 }
 
 export async function onRequestPost(context) {
+  bindShieldEnv(context);
   const headers = getCorsHeaders(context.request);
   try {
     let b;

@@ -171,9 +171,10 @@ export async function onRequestGet(context) {
       return new Response(null, { status: 302, headers: { Location: back.toString(), ...noStore } });
     }
     const returnTo = `/oauth/authorize${url.search}`;
-    const loginPage = new URL('/oauth/login-required', url.origin);
+    // 相对地址：经缓存层回源时 url.origin 是回源域名（origin.openguji.com），不能写进给用户的跳转里
+    const loginPage = new URL('/oauth/login-required', 'https://placeholder.invalid');
     loginPage.searchParams.set('return_to', returnTo);
-    return new Response(null, { status: 302, headers: { Location: loginPage.toString(), ...noStore } });
+    return new Response(null, { status: 302, headers: { Location: loginPage.pathname + loginPage.search, ...noStore } });
   }
 
   // FX3b：验签通过的令牌还要对得上成员记录的 tokenVersion
