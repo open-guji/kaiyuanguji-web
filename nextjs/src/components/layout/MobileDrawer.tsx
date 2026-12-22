@@ -77,6 +77,7 @@ export default function MobileDrawer({ isOpen, onClose, returnFocusRef }: Mobile
     <Link
       key={l.href}
       href={l.href}
+      prefetch={false}
       onClick={onClose}
       aria-current={isCurrent(pathname, l.href) ? 'page' : undefined}
     >
@@ -96,7 +97,7 @@ export default function MobileDrawer({ isOpen, onClose, returnFocusRef }: Mobile
         aria-label={t('nav.drawer')}
       >
         <div className="og-drawer-head">
-          <Link href="/" onClick={onClose} className="og-brand">
+          <Link href="/" onClick={onClose} className="og-brand" prefetch={false}>
             <Image src="/images/logo-52.webp" alt={t('nav.logoAlt')} width={16} height={16} />
             <span>{t('nav.brand')}</span>
           </Link>
