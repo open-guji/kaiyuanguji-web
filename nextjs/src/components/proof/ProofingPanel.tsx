@@ -21,7 +21,8 @@ import {
     type Box, type CellContext, type CordIndex, type DoneMap, type PendingCell, type ReadSlot, type ReviewChoice, type ShownCand,
     loadProofIndexLive, canonicalProofVol, volTitle, proofState, versionKeys, chapterTitles, buildToc, isAllVol, mergedKey, rawA, type ProofingLoad, type TocEntry,
     ALT_SHOW, releasedGroup, type AltCand, pickFields, type Pick,
-    QUICK_GROUPS, quickPick, readDefer, writeDefer, type AiAnalysis,
+    QUICK_GROUPS, GROUP_CHARS, quickPick, readDefer, writeDefer, type AiAnalysis,
+    sameCharGroups, groupPick, submitReviewBatch, REVIEW_BATCH_MAX, type ReviewDraft, type SameCharGroup,
   type FrameGeom, type CellFmt,
 } from '@/lib/proofing';
 
@@ -671,6 +672,84 @@ function QuickReview({ groups, cropOf, onConfirm }: {
     );
 }
 
+const GROUP_PAGE = 40;
+
+/**
+ * 同字归并（Sheldon 12-22：待审页加批量确认）：建议是同一个字的格排成一组，一格一张裁图；
+ * 不是这个字的点一下「剔除」，剩下的一次确认。确认后每格各记一票（和逐格点那个字一样），只是一次发出。
+ * 剔除的格不动，仍在下面逐格细看。一组一次最多 GROUP_PAGE 格，确认完接着下一批。
+ */
+function SameCharReview({ groups, cropOf, onConfirm }: {
+    groups: SameCharGroup[];
+    cropOf: (cell: PendingCell) => { src: string; crop: { box: [number, number, number, number]; canvasWidth: number; estimated?: boolean } } | null;
+    /** 交这批（乐观，立刻返回）；返回交不了的格数 */
+    onConfirm: (items: { cell: PendingCell; char: string }[]) => number;
+}) {
+    const [gc, setGc] = useState<string | null>(null);
+    const [out, setOut] = useState<Set<string>>(new Set());      // 本批剔除的格
+    const [passed, setPassed] = useState<Set<string>>(new Set());   // 已剔除过、不再进归并的格（留在下面逐格看）
+    const [err, setErr] = useState<string | null>(null);
+    const live = groups.map(g => ({ ...g, items: g.items.filter(c => !passed.has(c.a)) })).filter(g => g.items.length >= 2);
+    if (!live.length) return null;
+    const g = live.find(x => x.char === gc) ?? live[0];
+    const page = g.items.slice(0, GROUP_PAGE);
+    const okItems = page.filter(c => !out.has(c.a));
+    const toggle = (a: string) => setOut(prev => { const n = new Set(prev); if (n.has(a)) n.delete(a); else n.add(a); return n; });
+    const confirm = () => {
+        const rejected = onConfirm(okItems.map(cell => ({ cell, char: g.char })));
+        setErr(rejected ? `有 ${rejected} 格交不了（缺條目編號或字格編號衝突），已留在下面逐格處理` : null);
+        setPassed(prev => new Set([...prev, ...page.filter(c => out.has(c.a)).map(c => c.a)]));
+        setOut(new Set());
+    };
+    return (
+        <section data-testid="same-char-review" style={{ border: '1px solid #e2d6bf', borderRadius: 8, padding: 12, marginBottom: 16, background: '#fffdf7' }}>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap' }}>
+                <b style={{ fontSize: 16 }}>同字歸並</b>
+                <span style={{ fontSize: 12, color: '#666' }}>建議是同一個字的格排在一起。對著圖看一遍，不是這個字的點一下剔除，其餘一次確認；剔除的格留在下面逐格細看。</span>
+            </div>
+            <div data-testid="same-char-groups" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
+                {live.map(x => (
+                    <button key={x.char} type="button" aria-pressed={x.char === g.char} onClick={() => { setGc(x.char); setOut(new Set()); setErr(null); }}
+                        className={BTN_CLASS} style={btnStyle('small', x.char === g.char)}>
+                        <span data-no-convert="" style={{ fontFamily: ZI_FONT, fontSize: 16 }}><Zi c={x.char} /></span> {x.items.length}
+                    </button>
+                ))}
+            </div>
+            <div style={{ fontSize: 12, color: '#7a3b1d', marginTop: 6 }}>
+                建議為「<span data-no-convert="" style={{ fontFamily: ZI_FONT }}>{zis(g.char)}</span>」的格共 {g.items.length} 個{g.items.length > GROUP_PAGE ? `，每次 ${GROUP_PAGE} 格` : ''}
+                {GROUP_CHARS.has(g.char) && <span data-testid="same-char-near" style={{ color: '#b23b1d' }}>　這個字有形近字或異體字，請逐格看圖，不是的務必剔除</span>}
+            </div>
+            <ul data-testid="same-char-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(76px, 1fr))', gap: 6, padding: 0, margin: '8px 0' }}>
+                {page.map(cell => {
+                    const on = out.has(cell.a);
+                    const cr = cropOf(cell);
+                    return (
+                        <li key={cell.a} style={{ listStyle: 'none' }}>
+                            <button type="button" data-testid="same-char-tile" aria-pressed={on} onClick={() => toggle(cell.a)}
+                                title={`${cellPlace(cell.a)}${on ? '（已剔除，再點取消）' : '（點一下剔除）'}`}
+                                style={{ width: '100%', padding: 3, borderRadius: 6, cursor: 'pointer', position: 'relative',
+                                    border: on ? '2px solid #d33' : '1px solid #ddd', background: on ? '#fdecec' : '#fff', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                                {cr
+                                    ? <CellCrop src={cr.src} crop={cr.crop} estimated={cr.crop.estimated} size={64} />
+                                    : <span style={{ width: 67, height: 67, fontSize: 11, color: '#999', display: 'flex', alignItems: 'center' }}>沒有圖</span>}
+                                <span style={{ fontSize: 10, lineHeight: 1.4, color: on ? '#c33' : '#8a7a66' }}>{rawA(cell.a)}</span>
+                                {on && <small style={{ position: 'absolute', top: 2, right: 2, fontSize: 10, lineHeight: 1.4, padding: '0 3px', borderRadius: 3, color: '#fff', background: '#d33' }}>剔除</small>}
+                            </button>
+                        </li>
+                    );
+                })}
+            </ul>
+            <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+                <button type="button" data-testid="same-char-confirm" disabled={!okItems.length} onClick={confirm} className={BTN_CLASS} style={btnStyle('primary', false, !okItems.length)}>
+                    {okItems.length ? <>確認這 {okItems.length} 格都是「<span data-no-convert="">{zis(g.char)}</span>」{out.size ? `，${out.size} 格剔除` : ''}</> : '這批全剔除了，點上面的格可以取消剔除'}
+                </button>
+                {!okItems.length && <button type="button" data-testid="same-char-skip" onClick={() => { setPassed(prev => new Set([...prev, ...page.map(c => c.a)])); setOut(new Set()); }} className={BTN_CLASS} style={btnStyle('small')}>這批都留給逐格細看</button>}
+                {err && <span role="alert" style={{ fontSize: 12, color: '#c33' }}>{err}</span>}
+            </div>
+        </section>
+    );
+}
+
 interface StackMember {
     cell: PendingCell;
     crop: CellRowProps['crop'];
@@ -1108,22 +1187,28 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
         if (nextDefer) writeDefer(book, v, nextDefer.filter(k => mine(k) && itemOf.has(k)).map(k => itemOf.get(k)!));
     }, [merged, book]);
 
-    const submitCell = useCallback((cell: PendingCell, fields: { choice: ReviewChoice; char?: string; alt?: string; note?: string; pick?: Pick; worn?: boolean; fmt?: CellFmt; t?: number }) => {
-        if (!cell.item) return Promise.resolve('这一格缺少条目编号，请刷新页面后再提交');
+    type SubmitFields = { choice: ReviewChoice; char?: string; alt?: string; note?: string; pick?: Pick; worn?: boolean; fmt?: CellFmt; t?: number; via?: 'group' };
+    /** 一格的提交内容；这格交不了（缺条目、字格编号与框冲突）返回错误文案 */
+    const buildDraft = useCallback((cell: PendingCell, fields: SubmitFields): { draft: ReviewDraft } | { error: string } => {
+        if (!cell.item) return { error: '这一格缺少条目编号，请刷新页面后再提交' };
         const info = loaded[volOf(cell)];
         const cut = info ? cutConflict(cell, info.order, info.pos) : { conflict: false };
-        if (cut.conflict) return Promise.resolve('这一格的字格编号与框不是同一次切分的，已标为冲突、没有提交，请告知整理组');
-        const { choice, char, alt, note, pick, worn, fmt, t } = fields;
+        if (cut.conflict) return { error: '这一格的字格编号与框不是同一次切分的，已标为冲突、没有提交，请告知整理组' };
+        const { choice, char, alt, note, pick, worn, fmt, t, via } = fields;
         // 点的 cands 候选当时是否外显（非折叠）：与卡片同口径（己已巳卡给全部组内字，其余取 shownCandidates 的 top）
         const hardChars = hardPairChoices(cell);
         const hardN = hardChars?.length;
         const shownN = hardN ?? shownCandidates(cell).top.length;
         const pickShown = pick?.rank !== undefined ? pick.rank <= shownN : undefined;
         const candsShown = candsShownOf(hardChars ?? shownCandidates(cell).top.map(x => x.c));
-        return submitReview({ book, vol: volOf(cell), a: rawA(cell.a), ...itemFields(cell), ...(cut.uBox ? { u_box: cut.uBox } : {}), choice, ...(char ? { char } : {}), ...(choice === 'figure' && alt ? { alt } : {}), ...(choice === 'unrec' && alt ? { unk: alt } : {}), ...(cell.c ? { shown: cell.c } : {}),
-            ...(t ? { t } : {}), ...(candsShown ? { cands_shown: candsShown } : {}),
-            ...(note ? { note } : {}), ...(worn ? { no_glyph_lib: true } : {}), ...(fmt ? { fmt } : {}), ...(char ? pickFields(pick, cell.cands?.by, pickShown) : {}) }, getAid(), undefined, undefined, 3000);
+        return { draft: { book, vol: volOf(cell), a: rawA(cell.a), ...itemFields(cell), ...(cut.uBox ? { u_box: cut.uBox } : {}), choice, ...(char ? { char } : {}), ...(choice === 'figure' && alt ? { alt } : {}), ...(choice === 'unrec' && alt ? { unk: alt } : {}), ...(cell.c ? { shown: cell.c } : {}),
+            ...(t ? { t } : {}), ...(candsShown ? { cands_shown: candsShown } : {}), ...(via ? { via } : {}),
+            ...(note ? { note } : {}), ...(worn ? { no_glyph_lib: true } : {}), ...(fmt ? { fmt } : {}), ...(char ? pickFields(pick, cell.cands?.by, pickShown) : {}) } };
     }, [book, volOf, loaded]);
+    const submitCell = useCallback((cell: PendingCell, fields: SubmitFields) => {
+        const b = buildDraft(cell, fields);
+        return 'error' in b ? Promise.resolve(b.error) : submitReview(b.draft, getAid(), undefined, undefined, 3000);
+    }, [buildDraft]);
 
     // 乐观提交：点完先在本地记下、马上收起这一格跳下一张，接口在后台排队慢慢发；最终失败再把这一格恢复为待审并报错。
     // 本机存档（localStorage）只记服务端已确认的，没发完就刷新的格回到待审，不会假装交过。
@@ -1141,17 +1226,15 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
     const doneRef = useRef(done);
     doneRef.current = done;
 
-    const submitOptimistic = useCallback((cell: PendingCell, fields: { choice: ReviewChoice; char?: string; alt?: string; note?: string; pick?: Pick; worn?: boolean; fmt?: CellFmt; t?: number }): string | null => {
+    /** 一格的乐观提交：先在本地记下，任务（单发或批量里的一格）在后台排队；最终失败再把这一格恢复为待审并报错 */
+    const enqueueCell = useCallback((cell: PendingCell, label: string, task: () => Promise<string | null>) => {
         const v = volOf(cell);
-        if (!cell.item) return '这一格缺少条目编号，请刷新页面后再提交';
-        const itemId = cell.item;
-        const label = doneLabel(fields.choice, fields.char);
+        const itemId = cell.item!;
         const q = queue.current!;
         if (!q.has(cell.a)) acked.current.set(cell.a, doneRef.current[cell.a] ?? null);
         setFailed(prev => { if (!(cell.a in prev)) return prev; const n = { ...prev }; delete n[cell.a]; return n; });
         setDone(prev => ({ ...prev, [cell.a]: label }));
-        const clickT = Date.now();   // 点选时刻：排队发送可能晚几秒到几分钟，以点下去的这一刻为准
-        void q.enqueue(cell.a, () => submitCell(cell, { ...fields, t: clickT })).then(({ err, latest, skipped }) => {
+        void q.enqueue(cell.a, task).then(({ err, latest, skipped }) => {
             if (skipped) return;
             if (!err) {
                 acked.current.set(cell.a, label);
@@ -1165,8 +1248,41 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
             setFailed(prev => ({ ...prev, [cell.a]: err }));
             setToast(prev => ({ n: (prev?.n ?? 0) + 1, msg: `没交上（${err}），已恢复为待审` }));
         });
+    }, [book, volOf]);
+
+    const submitOptimistic = useCallback((cell: PendingCell, fields: Omit<SubmitFields, 't' | 'via'>): string | null => {
+        if (!cell.item) return '这一格缺少条目编号，请刷新页面后再提交';
+        const clickT = Date.now();   // 点选时刻：排队发送可能晚几秒到几分钟，以点下去的这一刻为准
+        enqueueCell(cell, doneLabel(fields.choice, fields.char), () => submitCell(cell, { ...fields, t: clickT }));
         return null;
-    }, [submitCell, book, volOf]);
+    }, [submitCell, enqueueCell]);
+
+    /**
+     * 同字归并整组确认：每格一张普通的单字票（带各自候选名次、item、u、page_sha 与同一个点选时刻 t），打包成一个请求发出（最多 REVIEW_BATCH_MAX 票一批）。
+     * 乐观：先全部记为已确认，请求在后台发；某票失败只恢复那一格。返回已发出的格号与交不了的格数（缺条目、字格编号冲突）。
+     */
+    const submitGroupOptimistic = useCallback((items: { cell: PendingCell; char: string }[]): { sent: string[]; rejected: number } => {
+        const clickT = Date.now();
+        let rejected = 0;
+        const sent: string[] = [];
+        for (let from = 0; from < items.length; from += REVIEW_BATCH_MAX) {
+            const chunk = items.slice(from, from + REVIEW_BATCH_MAX);
+            const built = chunk.map(({ cell, char }) => buildDraft(cell, { choice: 'char', char, pick: groupPick(cell, char), t: clickT, via: 'group' }));
+            const drafts = built.flatMap(b => ('draft' in b ? [b.draft] : []));
+            // 整批只发一次：第一格的任务轮到时发请求，其余格等同一个结果
+            let req: Promise<(string | null)[]> | null = null;
+            const send = () => (req ??= submitReviewBatch(drafts, getAid()));
+            let k = 0;
+            chunk.forEach(({ cell, char }, i) => {
+                const b = built[i];
+                if ('error' in b) { rejected++; setFailed(prev => ({ ...prev, [cell.a]: b.error })); return; }
+                const mine = k++;
+                sent.push(cell.a);
+                enqueueCell(cell, doneLabel('char', char), async () => (await send())[mine]);
+            });
+        }
+        return { sent, rejected };
+    }, [buildDraft, enqueueCell]);
 
     // 离开页面前还有没发完的提交：浏览器弹确认
     useEffect(() => {
@@ -1201,6 +1317,11 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
         }) }));
     }, [cells, done, deferred]);
     const quickSet = useMemo(() => new Set(quickGroups.flatMap(g => g.items.map(it => it.cell.a))), [quickGroups]);
+    // 同字归并：还没回应、没挪去细看、不在快速确认里的格，按建议的字分组（≥2 格的组才有）；这些格仍照常出现在下面逐格卡片里
+    const sameGroups = useMemo(() => {
+        const defer = new Set(deferred);
+        return sameCharGroups(cells, c => !!done[c.a] || defer.has(c.a) || quickSet.has(c.a) || (!!clsFilter && actionGroupKey(c) !== clsFilter));
+    }, [cells, done, deferred, quickSet, clsFilter]);
     // 「只看未回应」：藏起 hiddenDone 里的格（关掉就回来）；存疑挪来的排在最后
     const shown = useMemo(() => {
         const defer = new Set(deferred);
@@ -1225,6 +1346,11 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
         onProgress(sent.length);
         return null;
     }, [submitOptimistic, persist, loaded, volOf, merged, vol]);
+    const onGroupConfirm = useCallback((items: { cell: PendingCell; char: string }[]): number => {
+        const { sent, rejected } = submitGroupOptimistic(items);
+        if (sent.length) setHiddenDone(prev => new Set([...prev, ...sent]));   // 确认过的收起，和快速确认一样
+        return rejected;
+    }, [submitGroupOptimistic]);
     const pages = Math.max(1, Math.ceil(shown.length / PAGE_SIZE));
     const cur = Math.min(page, pages - 1);
     const slice = useMemo(() => shown.slice(cur * PAGE_SIZE, (cur + 1) * PAGE_SIZE), [shown, cur]);
@@ -1255,7 +1381,7 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
     }, [cells, cord, selVol, volOf, selPageNo, selected]);
 
     // 书影按册懒取：选中格和当前页卡片所在的册
-    const needFacs = useMemo(() => [...new Set([selVol, ...slice.map(volOf), ...quickGroups.flatMap(g => g.items.slice(0, QUICK_PAGE).map(it => volOf(it.cell)))])].filter(v => loaded[v]), [selVol, slice, volOf, loaded, quickGroups]);
+    const needFacs = useMemo(() => [...new Set([selVol, ...slice.map(volOf), ...quickGroups.flatMap(g => g.items.slice(0, QUICK_PAGE).map(it => volOf(it.cell))), ...sameGroups.flatMap(g => g.items.slice(0, GROUP_PAGE).map(volOf))])].filter(v => loaded[v]), [selVol, slice, volOf, loaded, quickGroups, sameGroups]);
     useEffect(() => {
         if (state !== 'ok') return;
         let cancelled = false;
@@ -1425,6 +1551,7 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
                     </aside>
                     <div className="min-w-0 lg:flex-1">
                         <QuickReview groups={quickGroups} cropOf={cropOf} onConfirm={onQuickConfirm} />
+                        <SameCharReview groups={sameGroups} cropOf={cropOf} onConfirm={onGroupConfirm} />
                         <div style={{ display: 'flex', gap: '4px 16px', flexWrap: 'wrap', alignItems: 'center', marginBottom: 8, fontSize: 12.5, color: 'var(--color-ink-3)' }}>
                             <label style={{ display: 'inline-flex', gap: 4, alignItems: 'center', cursor: 'pointer', fontSize: 13, color: 'var(--color-ink-2)' }}>
                                 <input type="checkbox" checked={onlyOpen} onChange={e => { setOnlyOpen(e.target.checked); if (e.target.checked) setHiddenDone(new Set(Object.keys(done))); setPage(0); }} data-testid="only-open" />

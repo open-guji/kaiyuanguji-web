@@ -221,6 +221,8 @@ export function validateReview(body) {
     if (cs.length > 0 && cs.length <= CANDS_SHOWN_MAX && cs.every((c) => !/\s/.test(c))) candsShown = cs.join('');
   }
   const webVer = typeof body.web_ver === 'string' && WEB_VER_RE.test(body.web_ver) ? body.web_ver : '';
+  // via：这票怎么交的，只认 group（同字归并卡上整组确认，12-22）；别的值丢掉，不拒票
+  const via = body.via === 'group' ? 'group' : '';
   let shown = '';
   if (body.shown !== undefined && body.shown !== null) {
     if (typeof body.shown !== 'string' || [...body.shown].length > SHOWN_MAX) return { error: 'shown 无效' };
@@ -250,7 +252,7 @@ export function validateReview(body) {
       pick.pick_shown = body.pick_shown;
     }
   }
-  return { value: { book, vol: normalizeVol(vol), ...(a ? { a } : {}), ...(uv.value ? { u: uv.value } : {}), ...(unkDesc ? { kind: 'unk_desc' } : {}), ...itemF, choice, ...(char ? { char } : {}), ...(alt ? { alt } : {}), ...(unk ? { unk } : {}), ...(noGlyphLib ? { no_glyph_lib: true } : {}), ...(fmtv.value ? { fmt: fmtv.value } : {}), note, shown, ...(tClient !== undefined ? { t_client: tClient } : {}), ...(candsShown ? { cands_shown: candsShown } : {}), ...(webVer ? { web_ver: webVer } : {}), ...pick, aid: body.aid } };
+  return { value: { book, vol: normalizeVol(vol), ...(a ? { a } : {}), ...(uv.value ? { u: uv.value } : {}), ...(unkDesc ? { kind: 'unk_desc' } : {}), ...itemF, choice, ...(char ? { char } : {}), ...(alt ? { alt } : {}), ...(unk ? { unk } : {}), ...(noGlyphLib ? { no_glyph_lib: true } : {}), ...(fmtv.value ? { fmt: fmtv.value } : {}), note, shown, ...(tClient !== undefined ? { t_client: tClient } : {}), ...(candsShown ? { cands_shown: candsShown } : {}), ...(webVer ? { web_ver: webVer } : {}), ...(via ? { via } : {}), ...pick, aid: body.aid } };
 }
 
 /** 按 IP 的固定窗口限速；max／prefix 缺省是精校的口径，charfix 传自己的（互不占名额） */
@@ -272,7 +274,7 @@ export async function checkRateLimit(kv, request, { max = RATE_LIMIT_MAX, prefix
 // charfix／thread 仍用上面 KV 版的 checkRateLimit，不动。
 const memHits = new Map(); // ipHash → { start, count }
 const MEM_HITS_MAX = 5000;
-export function memRateLimit(request, { max = RATE_LIMIT_MAX, nowS = Math.floor(Date.now() / 1000) } = {}) {
+export function memRateLimit(request, { max = RATE_LIMIT_MAX, nowS = Math.floor(Date.now() / 1000), cost = 1 } = {}) {
   const ip = getClientIp(request);
   if (!ip) return { ok: true }; // 同上：取不到 IP 不限速
   let cur = memHits.get(ip);
@@ -284,8 +286,8 @@ export function memRateLimit(request, { max = RATE_LIMIT_MAX, nowS = Math.floor(
     cur = { start: nowS, count: 0 };
     memHits.set(ip, cur);
   }
-  if (cur.count >= max) return { ok: false, retryAfter: Math.max(1, cur.start + RATE_LIMIT_WINDOW_SECONDS - nowS) };
-  cur.count += 1;
+  if (cur.count + cost > max) return { ok: false, retryAfter: Math.max(1, cur.start + RATE_LIMIT_WINDOW_SECONDS - nowS) };
+  cur.count += cost;
   return { ok: true };
 }
 export function resetMemRateLimit() { memHits.clear(); }
@@ -319,6 +321,65 @@ function cellInfo(v) {
   return v ? { kind: v.kind || 'cellreview', book: v.book, vol: v.vol, a: v.a, u: v.u, item: v.item, ver: v.ver, choice: v.choice } : {};
 }
 
+/** 批量提交一次最多几票（同字归并整组确认；前端 REVIEW_BATCH_MAX 与此一致） */
+export const BATCH_MAX = 50;
+const BATCH_WRITE_CONCURRENCY = 5;
+
+/**
+ * 批量提交：POST { aid, votes: [票…] }，每票与单票同形（顶层 aid 可代每票的 aid）。一次函数调用、一次验身份、一次限速计数（按票数计），
+ * 逐票校验、逐票写库（Worker 仍是一票一行），结果按顺序回 { success, results: [{ ok } | { ok:false, error, conflict? }] }：
+ * 某票校验不过或写不成只影响它自己，success＝全部成功。补描述（unk_desc）不收批量。
+ */
+async function handleBatch(context, headers, body, rid, t0) {
+  const votes = body.votes;
+  if (!Array.isArray(votes) || votes.length < 1 || votes.length > BATCH_MAX) {
+    return json(headers, 400, { success: false, error: `votes 须为 1–${BATCH_MAX} 票` });
+  }
+  const checked = votes.map((raw) => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { error: '票须为 JSON 对象' };
+    if (raw.kind) return { error: '批量不收补描述等特殊票' };
+    return validateReview({ ...raw, aid: raw.aid ?? body.aid });
+  });
+  // 一批只属于一个人：各票 aid 须相同（投票人由 aid＋IP 或会员号定，不按票各算）
+  const aid0 = (checked.find((c) => !c.error) || {}).value?.aid;
+  checked.forEach((c, i) => { if (!c.error && c.value.aid !== aid0) checked[i] = { error: 'aid 须与同批其他票一致' }; });
+  const okCount = checked.filter((c) => !c.error).length;
+  const limited = memRateLimit(context.request, { cost: Math.max(1, okCount) });
+  if (!limited.ok) {
+    logLine('log', { rid, res: 429, batch: votes.length, ms: Date.now() - t0 });
+    return new Response(JSON.stringify({ success: false, error: '提交太频繁，请稍后再试' }), { status: 429, headers: { ...headers, 'Retry-After': String(limited.retryAfter) } });
+  }
+  const results = checked.map((c) => (c.error ? { ok: false, error: c.error, ...(c.conflict ? { conflict: true } : {}) } : null));
+  if (okCount) {
+    const ip = getClientIp(context.request) || '';
+    const first = checked.find((c) => !c.error).value;
+    const { voter, member } = await submitterVoter(context.request, context, first.aid, ip);
+    const iph = ip ? await ipHash(context, ip) : '';
+    const role = member ? String(member.role || 'reader') : 'anon';
+    const now = Date.now();
+    const todo = [];
+    checked.forEach((c, i) => { if (!c.error) todo.push(i); });
+    let next = 0;
+    const worker = async () => {
+      for (let k = next++; k < todo.length; k = next++) {
+        const i = todo[k];
+        const { aid, ...rest } = checked[i].value;
+        const ct = effectiveClickTime(rest.t_client, now);
+        // ts 每票错开 1ms（票 id 用它），t 仍按收到时刻压
+        const record = { v: 1, ...rest, voter, role, ...(iph ? { iph } : {}), ts: now + k, ...(ct ? { t: ct.t, ...(ct.clamped ? { t_clamped: true } : {}) } : {}) };
+        try { await writeBallotStrict(context, record); results[i] = { ok: true }; } catch (e) {
+          logLine('error', { rid, res: 500, stage: 'write', ...cellInfo(rest), err: String((e && e.message) || e).slice(0, 200) });
+          results[i] = { ok: false, error: '服务器错误' };
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(BATCH_WRITE_CONCURRENCY, todo.length) }, worker));
+  }
+  const failed = results.filter((r) => !r.ok).length;
+  logLine('log', { rid, res: 200, batch: votes.length, failed, ms: Date.now() - t0 });
+  return json(headers, 200, { success: failed === 0, results });
+}
+
 export async function onRequestPost(context) {
   bindShieldEnv(context);
   const headers = getCorsHeaders(context.request);
@@ -329,6 +390,10 @@ export async function onRequestPost(context) {
   try {
     let body;
     try { body = await context.request.json(); } catch { return json(headers, 400, { success: false, error: '请求体不是合法 JSON' }); }
+    if (body && typeof body === 'object' && !Array.isArray(body) && 'votes' in body) {
+      stage = 'batch';
+      return await handleBatch(context, headers, body, rid, t0);
+    }
     const v = validateReview(body);
     if (v.error) {
       logLine('log', { rid, res: v.conflict ? 409 : 400, err: v.error, book: body && body.book, vol: body && body.vol, item: body && body.item, ms: Date.now() - t0 });
