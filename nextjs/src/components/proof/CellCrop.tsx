@@ -54,12 +54,20 @@ function eraseFrame(g: CanvasRenderingContext2D, w: number, h: number, fr: Frame
     } catch { /* 跨域图读不回像素：保留框线 */ }
 }
 
+/** 大卡（size ≥ 120）：裁图四周多留一点（0.35→0.5），框外盖淡白；小缩略图不变 */
+export const BIG_CARD = 120;
+export const PAD_SMALL = 0.35;
+export const PAD_BIG = 0.5;
+export const OUTSIDE_DIM = 0.3;
+
 /** 只负责把整页图的一块画出来，不读回像素。裁图带四周方便认字，红框标出这一格实际识别的范围（用户 2026-10-20） */
 export default function CellCrop({ src, crop, estimated, size = 160 }: { src: string; crop: { box: [number, number, number, number]; canvasWidth: number; frame?: FrameGeom }; estimated?: boolean; size?: number }) {
     const [bx, by, bw, bh] = crop.box;
     const cw = crop.canvasWidth;
     const ref = useRef<HTMLCanvasElement>(null);
     const [failed, setFailed] = useState(false);
+    const big = size >= BIG_CARD;                       // 小缩略图（64）保持原样
+    const pad = big ? PAD_BIG : PAD_SMALL;
     useEffect(() => {
         let cancelled = false;
         loadPageImage(src).then(img => {
@@ -67,22 +75,29 @@ export default function CellCrop({ src, crop, estimated, size = 160 }: { src: st
             if (cancelled || !cv) return;
             if (!img) return setFailed(true);
             const c = { box: [bx, by, bw, bh] as [number, number, number, number], seq: '', canvasWidth: cw };
-            const [sx, sy, sw, sh] = cropRect(c, img.naturalWidth, img.naturalHeight);
+            const [sx, sy, sw, sh] = cropRect(c, img.naturalWidth, img.naturalHeight, pad);
             const scale = Math.min(2, size / Math.max(sw, sh));
             cv.width = Math.max(1, Math.round(sw * scale));
             cv.height = Math.max(1, Math.round(sh * scale));
             const g = cv.getContext('2d');
             if (!g) return;
             g.drawImage(img, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
-            const [ix, iy, iw, ih] = boxInCrop(c, img.naturalWidth, img.naturalHeight).map(n => n * scale);
+            const [ix, iy, iw, ih] = boxInCrop(c, img.naturalWidth, img.naturalHeight, pad).map(n => n * scale);
             if (crop.frame) eraseFrame(g, cv.width, cv.height, crop.frame, (img.naturalWidth / (cw > 0 ? cw : img.naturalWidth)), sx, sy, scale, [ix, iy, iw, ih]);
+            // 大卡（≥120）把框外盖一层淡白：眼睛落在要判的这一格上，框外的邻字、八角书名框的外沿退到背景里（12-22，康熙「框线看着像切坏」）
+            if (big && !estimated) {
+                g.save();
+                g.fillStyle = `rgba(255,255,255,${OUTSIDE_DIM})`;
+                g.beginPath(); g.rect(0, 0, cv.width, cv.height); g.rect(ix, iy, iw, ih); g.fill('evenodd');
+                g.restore();
+            }
             g.strokeStyle = estimated ? 'rgba(230,140,0,0.95)' : 'rgba(221,51,51,0.9)';
             if (estimated) g.setLineDash([5, 4]);   // 推算的位置画虚线，别当成实测框
             g.lineWidth = 2;
             g.strokeRect(ix - 1, iy - 1, iw + 2, ih + 2);
         });
         return () => { cancelled = true; };
-    }, [src, bx, by, bw, bh, cw, estimated, size, crop.frame]);
+    }, [src, bx, by, bw, bh, cw, estimated, size, crop.frame, big, pad]);
     if (failed) return <div style={{ color: '#999', fontSize: 12 }}>原图加载失败</div>;
     return <canvas ref={ref} aria-label="原页裁图（红框是这一格）" style={{ maxWidth: size, maxHeight: size, background: '#eee' }} />;
 }

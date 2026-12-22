@@ -71,7 +71,7 @@ const KIND_OPTS: KindOpt[] = [
     // 「非字」发的是 ai_confirm_none，不是已停用的 none（2026-12-12 起下游收到 none 就丢，条目永远结算不了）：
     // 下游落成人的 nochar_ack（level=human）——条目结案，不写 □、不删格；和下面「字框切分错误」（图上有字、切错了）是两回事（Sheldon 12-20）
     { choice: 'ai_confirm_none', label: '非字', title: '这一格是空白、污渍、框线或印章，不是字（快捷键 n）；图上其实有字、只是切错了，请选「字框切分错误」', key: 'n', legacy: ['图上没有字'] },
-    { choice: 'cut', label: '字框切分错误', title: '这一格切得不对：字只切到一半，或混进了别的字；看出是什么字可以同时选上（快捷键 c）', key: 'c', sub: true, legacy: ['切分错了'] },
+    { choice: 'cut', label: '字框切分错误', title: '这一格切得不对：字只切到一半，或混进了别的字；字外的框线（八角书名框、边栏、虚线）不算，字是完整的就选正常字符；看出是什么字可以同时选上（快捷键 c）', key: 'c', sub: true, legacy: ['切分错了'] },
     { choice: 'jiazhu', label: '小注或其他格式', title: '这里其实是双行小注（却被当成一个大字切了），或别的特殊版式（快捷键 z）', key: 'z', sub: true, legacy: ['小注被当成正文切了'] },
     // 图形（char v0.3 图片格，GUJI-742）：不是字、Unicode 也没有对应字的图形；选中后可写图形说明（可空）。不能和字同交
     { choice: 'figure', label: '符号、篆字等', title: '这一格刻的是个符号或篆字之类，没有对应的字（快捷键 g）；是字但认不出请选「认不出的字」', key: 'g', sub: true, legacy: ['是图形，不是字'] },
@@ -541,6 +541,7 @@ function CellRow({ cell, imageUrl, crop, pageOnly, done, failedErr, onSubmit, co
                                 style={{ ...btnStyle('primary', false, busy || [...custom].length !== 1), height: 40, borderRadius: 8 }}>{kind === 'char' ? '提交这个字' : '选这个字'}</button>
                         </span>
                     </div>
+                    {kind === 'cut' && <div data-testid="cut-hint" style={{ fontSize: 12, color: '#8a3d06' }}>提示：字外的框线（八角书名框、边栏、虚线）不算切坏；图上的字是完整的，就选「正常字符」。</div>}
                     {kind !== 'char' && shownChar && <div data-testid="kind-draft" style={{ fontSize: 13, color: '#44403c' }}>已选：{FLAG_OPTS.find(o => o.choice === kind)?.label} ＋ 字「{zis(shownChar)}」，点「确认提交」才交</div>}
                     {preCand && !done && (
                         <div data-testid="preselect" style={{ fontSize: 13 }}>
