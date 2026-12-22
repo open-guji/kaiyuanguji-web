@@ -354,6 +354,8 @@ describe('guji-proof/0.2 新字段（GUJI-557）', () => {
         expect(pickFields({ src: 'cand', rank: 2 }, 'cv0.9.12 fuse=f1')).toEqual({ pick_src: 'cand', pick_rank: 2, cands_by: 'cv0.9.12 fuse=f1' });
         expect(pickFields({ src: 'alt', rank: 2 }, 'x')).toEqual({ pick_src: 'alt', pick_rank: 2 });
         expect(pickFields({ src: 'cand', rank: 1 })).toEqual({ pick_src: 'cand', pick_rank: 1 });
+        expect(pickFields({ src: 'cand', rank: 4 }, undefined, false)).toEqual({ pick_src: 'cand', pick_rank: 4, pick_shown: false });
+        expect(pickFields({ src: 'alt', rank: 2 }, undefined, true)).toEqual({ pick_src: 'alt', pick_rank: 2 });
     });
 
     it('参校本字排第一、带来源，同字合并（GUJI-683）', () => {

@@ -1,8 +1,9 @@
 /**
- * verify-merge-redirects.mjs — 只读：合并墓碑的 308 跳转 ＋ keeper 的 Work 页版本数（GUJI-146）。
+ * verify-merge-redirects.mjs — 只读：合并墓碑的跳转（12-21 起是 200 提示页的 meta refresh，原为 308）＋ keeper 的 Work 页版本数（GUJI-146）。
  *
  * 做两件事（只发 GET，无任何写操作）：
- *  (1) 对每个墓碑 id 请求 <站点>/item/<id>（redirect:manual），要求状态 308 且 Location 指向 keeper（墓碑文件里的 merged_into）。
+ *  (1) 对每个墓碑 id 请求 <站点>/item/<id>（redirect:manual），要求状态 200 且页面 <meta http-equiv="refresh"> 指向 keeper（墓碑文件里的 merged_into）。
+ *      （12-21 前页面由中间件出 308＋Location，现在不再现查，页面自己跳；旧站点若仍出 308＋Location 也算通过。）
  *  (2) 对 keeper 对应的 Work 页（keeper 是 Work 就是它自己；是 Book 就取它的 work_id），
  *      从页面读版本数，与预期比：预期＝book-index 里 work_id 指向该 Work、且自己不是墓碑的 Book 数。
  *      页面版本数取两处并交叉：正文「本站收錄其版本 N 種」（缺省视为 0）和 JSON-LD workExample 里 Book 的个数。
@@ -87,6 +88,16 @@ export function parseVersionCount(html) {
 }
 
 /** Location 是否指向 keeper（接受相对或绝对，路径必须恰为 /item/<keeper>，允许末尾斜杠） */
+/** 提示页里 <meta http-equiv="refresh" content="0;url=/item/x"> 的目标；没有就是 null */
+export function refreshTarget(html) {
+    for (const tag of html.match(/<meta\b[^>]*>/gi) ?? []) {
+        if (!/\bhttp-equiv=["']refresh["']/i.test(tag)) continue;
+        const m = tag.match(/\bcontent=["']\s*\d+\s*;\s*url=([^"']*)["']/i);
+        if (m) return m[1];
+    }
+    return null;
+}
+
 export function locationIsKeeper(location, keeperId) {
     if (!location) return false;
     let p = location;
@@ -116,9 +127,10 @@ export async function checkRedirect(site, t) {
 async function checkRedirectOnce(site, t) {
     try {
         const res = await get(`${site}/item/${t.id}`);
-        const loc = res.headers.get('location');
-        const ok = res.status === 308 && locationIsKeeper(loc, t.merged_into);
-        return { id: t.id, keeper: t.merged_into, status: res.status, location: loc, reason: res.headers.get('x-kyg-item-redirect') || '', ok };
+        let loc = res.headers.get('location');
+        if (res.status === 200) loc = refreshTarget(await res.text());
+        const ok = (res.status === 308 || res.status === 200) && locationIsKeeper(loc, t.merged_into);
+        return { id: t.id, keeper: t.merged_into, status: res.status, location: loc, reason: '', ok };
     } catch (err) {
         return { id: t.id, keeper: t.merged_into, status: 0, location: null, ok: false, error: err.message };
     }

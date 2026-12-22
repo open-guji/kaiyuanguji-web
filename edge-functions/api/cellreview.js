@@ -217,6 +217,11 @@ export function validateReview(body) {
       if (typeof body.cands_by !== 'string' || [...body.cands_by].length > CANDS_BY_MAX || /[\u0000-\u001f\u007f]/.test(body.cands_by)) return { error: 'cands_by 无效' };
       pick.cands_by = body.cands_by;
     }
+    // pick_shown：点的候选按钮当时是否在卡上外显（非折叠），只作记录
+    if (body.pick_shown !== undefined && body.pick_shown !== null) {
+      if (typeof body.pick_shown !== 'boolean') return { error: 'pick_shown 须为布尔' };
+      pick.pick_shown = body.pick_shown;
+    }
   }
   return { value: { book, vol: normalizeVol(vol), ...(a ? { a } : {}), ...(uv.value ? { u: uv.value } : {}), ...(unkDesc ? { kind: 'unk_desc' } : {}), ...itemF, choice, ...(char ? { char } : {}), ...(alt ? { alt } : {}), ...(unk ? { unk } : {}), ...(noGlyphLib ? { no_glyph_lib: true } : {}), ...(fmtv.value ? { fmt: fmtv.value } : {}), note, shown, ...pick, aid: body.aid } };
 }

@@ -87,3 +87,25 @@ describe('条目页 generateMetadata（S4）', () => {
         expect(m.robots).toEqual({ index: false, follow: false });
     });
 });
+
+describe('被并条目（12-21：不抛 redirect、中间件也不现查，页面出提示页自己跳）', () => {
+    const MERGED = 'd59f2q8ge0ap';
+    const TARGET = 'd59f2evs8ni8';
+    beforeEach(() => {
+        mockGetItem.mockReset().mockResolvedValue({ entry: { id: MERGED, type: 'work', title: '史記', merged_into: TARGET }, source: 'h1', version: 'h1:r' });
+    });
+
+    it('页面渲染 RedirectNotice，目标是新条目页', async () => {
+        const { default: ItemPage } = await import('../page.ssr');
+        const el = (await ItemPage({ params: Promise.resolve({ id: MERGED }) })) as ReactElement<{ to: string }>;
+        expect(typeof el.type === 'function' ? el.type.name : '').toBe('RedirectNotice');
+        expect(el.props.to).toBe(`/item/${TARGET}`);
+    });
+
+    it('元数据 noindex、canonical 指向目标，搜索引擎据此归并', async () => {
+        const { generateMetadata } = await import('../page.ssr');
+        const m = await generateMetadata({ params: Promise.resolve({ id: MERGED }) });
+        expect(m.robots).toEqual({ index: false, follow: true });
+        expect(m.alternates?.canonical).toBe(`/item/${TARGET}`);
+    });
+});

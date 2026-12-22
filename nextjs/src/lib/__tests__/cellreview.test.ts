@@ -215,6 +215,14 @@ describe('POST 校验', () => {
         expect(JSON.parse(store.get(crKeys().find((k) => k.includes(itemFor('3:3:3')))!)!).cands_by).toBeUndefined();
     });
 
+    it('pick_shown：布尔原样存；非布尔 400；没带字的档不存', async () => {
+        const ok = await fn.onRequestPost(post({ ...base, choice: 'char', char: '弊', pick_src: 'cand', pick_rank: 4, pick_shown: false }));
+        expect(ok.status).toBe(200);
+        expect(JSON.parse(store.get(crKeys()[0])!)).toMatchObject({ pick_shown: false });
+        const bad = await fn.onRequestPost(post({ ...base, a: '4:4:4', choice: 'char', char: '弊', pick_src: 'cand', pick_rank: 1, pick_shown: 'yes' }));
+        expect(bad.status).toBe(400);
+    });
+
     it('选字来源 pick_src／pick_rank／pivot：合法的原样存；非法 400；没带字的档带了不存；不带照常收', async () => {
         const ok = await fn.onRequestPost(post({ ...base, choice: 'char', char: '弊', pick_src: 'alt', pick_rank: 3, pivot: '𡚁' }));
         expect(ok.status).toBe(200);

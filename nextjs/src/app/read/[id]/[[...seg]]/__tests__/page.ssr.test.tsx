@@ -65,7 +65,7 @@ describe('对读章 preload（GUJI-631）', () => {
         mockHead.mockClear();
         const tree = await pageTree(['002'], '96mid1ogzk');
         const kids = ([] as El[]).concat(tree.props.children).flat() as El[];
-        const links = kids.filter((k) => k?.type === 'link' && k.props.as === 'fetch').map((k) => k.props);
+        const links = kids.filter((k) => k?.type === 'link' && k.props.as === 'fetch' && !isProofPreload(k)).map((k) => k.props);
         expect(links.map((l) => l.href)).toEqual([
             'https://data.test/current/items/96mid1ogzk/default/002.char.json?v=k1',
             'https://data.test/current/items/96mid1ogzk/default/002.punct.json?v=k1',
@@ -109,7 +109,7 @@ describe('对读章 preload（GUJI-631）', () => {
         FILES['items/96mid1ogzk/default/index.json'] = { chapters: [{ n: 2, file: '002', title: '易類', char_file: '002.char.json', cord_file: '002.cord.json', punct_file: '002.punct.json', reader_cord_file: '002.cord.reader.json', reader_punct_file: '002.punct.reader.json' }] };
         try {
             const kids = ([] as El[]).concat((await pageTree(['002'], '96mid1ogzk')).props.children).flat() as El[];
-            const links = kids.filter((k) => k?.type === 'link' && k.props.as === 'fetch').map((k) => k.props);
+            const links = kids.filter((k) => k?.type === 'link' && k.props.as === 'fetch' && !isProofPreload(k)).map((k) => k.props);
             expect(links.map((l) => [l.href.replace('https://data.test/current/items/96mid1ogzk/default/', ''), l.media])).toEqual([
                 ['002.char.json?v=k1', undefined], ['002.punct.reader.json?v=k1', undefined], ['002.cord.reader.json?v=k1', '(min-width: 860px)'],
             ]);
@@ -123,7 +123,7 @@ describe('对读章 preload（GUJI-631）', () => {
         FILES['items/96mid1ogzk/default/index.json'] = { chapters: [{ n: 2, file: '002', title: '易類', char_file: '002.char.json', cord_file: '002.cord.json', pad }] };
         try {
             const kids = ([] as El[]).concat((await pageTree(['002'], '96mid1ogzk')).props.children).flat() as El[];
-            const links = kids.filter((k) => k?.type === 'link' && k.props.as === 'fetch').map((k) => k.props);
+            const links = kids.filter((k) => k?.type === 'link' && k.props.as === 'fetch' && !isProofPreload(k)).map((k) => k.props);
             expect(links.map((l) => l.href.replace('https://data.test/current/items/96mid1ogzk/default/', ''))).toEqual([
                 'index.json?v=k1', '002.char.json?v=k1', '002.cord.json?v=k1',
             ]);
@@ -137,7 +137,7 @@ describe('对读章 preload（GUJI-631）', () => {
     it('非对读章不出 preload', async () => {
         const tree = await pageTree(['002']);
         const kids = ([] as El[]).concat(tree.props.children).flat() as El[];
-        expect(kids.filter((k) => k?.type === 'link')).toHaveLength(0);
+        expect(kids.filter((k) => k?.type === 'link' && !isProofPreload(k))).toHaveLength(0);
     });
 });
 
@@ -146,6 +146,8 @@ async function meta(seg: string[] | undefined, id = ZHIZHAI) {
     return generateMetadata({ params: Promise.resolve({ id, seg }) });
 }
 type El = { type?: unknown; props: Record<string, any> };
+/** 待审单总表的 preload（「正在校对」提示条用，每个阅读页都带），与对读数据的 preload 分开数 */
+const isProofPreload = (k: El) => String(k.props.href).endsWith('/proof/index.json');
 /** 页面渲染出的整棵（ReaderClient ＋ 计时 script） */
 async function pageTree(seg: string[] | undefined, id = ZHIZHAI) {
     const { default: ReaderPage } = await import('../page.ssr');
@@ -360,7 +362,24 @@ describe('阅读页 page.ssr（路径式地址）', () => {
 
     it('被并条目：跳到目标的阅读页（同一版本与章）', async () => {
         mockGetItem.mockResolvedValueOnce({ entry: { id: ZHIZHAI, merged_into: 'd59f2evs8ni8' }, source: 'h1', version: 'h1:r' });
-        await expect(page(['wikisource', '002'])).rejects.toThrow('REDIRECT /read/d59f2evs8ni8/wikisource/002');
+        // 12-21：不抛 redirect（ISR 未命中会写双 Location，中间件现查又让命中也慢），出 200 的提示页，浏览器自己跳
+        const tree = await pageTree(['wikisource', '002']);
+        expect(tree.props.to).toBe('/read/d59f2evs8ni8/wikisource/002');
+        expect(typeof tree.type === 'function' ? tree.type.name : '').toBe('RedirectNotice');
+    });
+
+    it('每个阅读页都预载待审单总表（提示条晚到会把阅读器下推，CLS）', async () => {
+        const kids = ([] as El[]).concat((await pageTree(['002'])).props.children);
+        const proof = kids.filter((k) => k?.type === 'link' && isProofPreload(k));
+        expect(proof).toHaveLength(1);
+        expect(proof[0].props).toMatchObject({ rel: 'preload', as: 'fetch', crossOrigin: 'anonymous' });
+    });
+
+    it('被并条目：元数据 noindex、canonical 指向目标阅读页', async () => {
+        mockGetItem.mockResolvedValueOnce({ entry: { id: ZHIZHAI, merged_into: 'd59f2evs8ni8' }, source: 'h1', version: 'h1:r' });
+        const m = await meta(['wikisource', '002']);
+        expect(m.robots).toEqual({ index: false, follow: true });
+        expect(m.alternates?.canonical).toBe('/read/d59f2evs8ni8/wikisource/002');
     });
 
     it('overview#322 方案 D：首次渲染分段计时写进不渲染的 script（Server-Timing 语法），并打一行函数日志', async () => {

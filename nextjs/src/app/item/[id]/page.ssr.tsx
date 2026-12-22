@@ -6,13 +6,13 @@
 //
 // W2-1：服务端取数＋首屏摘要（书名／作者／卷数／简介）直接进 HTML，客户端详情组件照旧挂载。
 // W2-2：头部按 31 卡 §A.5 字段表出（title／description／canonical／OpenGraph／JSON-LD）；
-//   被并条目 308 到目标页；其余查不到的 id 真 404（noindex）。
+//   被并条目跳到目标页（12-21 起由页面出提示页自己跳，不再 308，见 RedirectNotice）；其余查不到的 id 真 404（noindex）。
 // PH：查不到的草稿 id 查 h1 升格对照表分片，升格了就一跳 308 到正式 id；对照表确定
 //   没有它就 404；查不了（旧 root、h1 故障）才照旧 307 回 /book-index 由客户端查表。/book-index?id= → /item/ 的 308 在 middleware.ssr.ts。
 // 按改动清缓存与 sitemap 归 W2-3。
 import '@/lib/server/local-public-data'; // 本地联调读 public/data/（KYG_LOCAL_PUBLIC_DATA=1）；正式构建不生效
 import type { Metadata } from 'next';
-import { notFound, permanentRedirect, redirect } from 'next/navigation';
+import { notFound } from 'next/navigation';
 import { SITE_NAME, SITE_URL } from '@/lib/constants';
 import { getItemServer, getPromotionServer, type ItemEntry } from '@/lib/server/item-data';
 import { summarizeItem, type ItemSummary } from '@/lib/server/item-summary';
@@ -21,6 +21,7 @@ import { resolveItemRedirect } from '@/lib/server/item-redirect';
 import { seedForItem } from '@/lib/server/item-seed';
 import ItemDetailClient from './ItemDetailClient';
 import ItemSummaryView from './ItemSummaryView';
+import RedirectNotice from '@/components/common/RedirectNotice';
 import { simplifyMetadata } from '@/lib/server/simplify';
 import { getSiteT } from '@/i18n/translate';
 
@@ -38,25 +39,30 @@ export async function generateStaticParams(): Promise<{ id: string }[]> {
 type Props = { params: Promise<{ id: string }> };
 
 type Loaded = ItemSummary & { source: 'h1' | 'current'; version: string; seo: ItemSeo; entry: ItemEntry };
+/** 被并条目、已升格草稿、对照表查不了：不抛 redirect，页面出提示页自己跳（见 RedirectNotice） */
+type Redirected = { redirectTo: string };
 
 /**
- * 取条目并处理跳转。generateMetadata 与页面各调一次，取数有进程内缓存，不会重复回源。
- * 返回 null ＝ 真 404。
+ * 取条目并判断跳转。generateMetadata 与页面各调一次，取数有进程内缓存，不会重复回源。
+ * 返回 null ＝ 真 404；Redirected ＝ 被并条目／已升格草稿（判断在 item-redirect.ts）。
+ * 12-21 起不在中间件、也不在这里抛 redirect：中间件现查条目让命中的页面也慢近 1 秒，页面抛 redirect 在 ISR 未命中时会把 Location 写两遍
+ * （见 item-redirect.ts 文件头），所以出 200 的提示页，浏览器自己跳。
  */
-async function load(id: string): Promise<Loaded | null> {
+async function load(id: string): Promise<Loaded | Redirected | null> {
     const hit = await getItemServer(id);
-    // 被并条目 308、草稿升格 308、对照表查不了 307——判断在 item-redirect.ts。整页导航由中间件
-    // 先跳（这里在 ISR 未命中时会把 Location 写两遍，见该文件头）；这里兜 RSC 导航与中间件放过的情况
     const r = await resolveItemRedirect(id, hit, getPromotionServer);
-    if (r) (r.permanent ? permanentRedirect : redirect)(r.to);
+    if (r) return { redirectTo: r.to };
     if (!hit) return null;
     return { ...summarizeItem(hit.entry, id), source: hit.source, version: hit.version, seo: buildItemSeo(hit.entry, id, SITE_URL), entry: hit.entry };
 }
+
+const isRedirected = (s: Loaded | Redirected): s is Redirected => 'redirectTo' in s;
 
 async function buildMetadata({ params }: Props): Promise<Metadata> {
     const { id } = await params;
     const s = await load(id);
     if (!s) return { title: getSiteT('zh-Hans')('seo.notFoundItem'), robots: { index: false, follow: false } };
+    if (isRedirected(s)) return { title: '頁面已遷移', robots: { index: false, follow: true }, alternates: { canonical: s.redirectTo } };
     const { seo } = s;
     // openGraph／twitter 是整块覆盖 layout 的，不是逐字段合并：siteName、locale、图片要在这里重新带上，
     // 否则条目页的分享卡片没有站名和图，twitter 卡片还停在全站默认文案
@@ -95,6 +101,7 @@ export default async function ItemPage({ params }: Props) {
     const { id } = await params;
     const s = await load(id);
     if (!s) notFound();
+    if (isRedirected(s)) return <RedirectNotice to={s.redirectTo} />;
     // 摘要只留那几个字段：s 里还带着 seo（JSON-LD 等），不该进 RSC 载荷。
     // 条目本身作 initialDetail 交给详情组件当首屏种子，客户端不再重取主条目（overview#458 批次 0.1）；
     // 条目太大（>48 KB）就不内嵌、回退客户端取数，原因与阈值见 item-seed.ts
