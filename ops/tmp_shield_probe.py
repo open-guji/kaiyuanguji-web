@@ -144,6 +144,29 @@ if mode == 'top-bot2':
         r = call('DescribeTopL7AnalysisData', StartTime=f(start), EndTime=f(end), MetricName=m, Limit=lim, ZoneIds=['zone-3l07bqnx3ems'])
         print('B', m, [(it['Key'][:200], it['Value']) for d in r.get('Data', []) for it in d.get('DetailData', [])] if 'error' not in r else r)
 
+if mode == 'top-bot3':
+    import datetime, collections
+    end = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
+    f = lambda d: d.strftime('%Y-%m-%dT%H:%M:%SZ')
+    start = end - datetime.timedelta(hours=1)
+    def agg(filters, label):
+        params = dict(StartTime=f(start), EndTime=f(end), MetricName='l7Flow_request_sip', Limit=1000, ZoneIds=['zone-3l07bqnx3ems'])
+        if filters: params['Filters'] = filters
+        r = call('DescribeTopL7AnalysisData', **params)
+        if 'error' in r: print(label, r); return
+        items = [(it['Key'], it['Value']) for d in r.get('Data', []) for it in d.get('DetailData', [])]
+        print(label, 'IP数', len(items), '合计', sum(v for _, v in items))
+        for n in (16, 24):
+            c = collections.Counter()
+            for k, v in items:
+                c['.'.join(k.split('.')[:n // 8])] += v
+            print('  /%d' % n, c.most_common(8))
+    agg(None, '全部')
+    for key in ('ua', 'userAgent'):
+        agg([{'Key': key, 'Operator': 'include', 'Value': ['Chrome/158']}], 'UA含Chrome/158(%s)' % key)
+    r = call('DescribeTopL7AnalysisData', StartTime=f(start), EndTime=f(end), MetricName='l7Flow_request_url', Limit=8, ZoneIds=['zone-3l07bqnx3ems'], Filters=[{'Key': 'country', 'Operator': 'equals', 'Value': ['SG']}])
+    print('SG URL', [(it['Key'][:60], it['Value']) for d in r.get('Data', []) for it in d.get('DetailData', [])] if 'error' not in r else r)
+
 STG = ('zone-3wfs8gj6odh7', 'staging.openguji.com', '双挂试验 staging')
 if mode in ('dual-stg', 'dual-stg-show', 'dual-stg-delete'):
     zone, dom, rname = STG
