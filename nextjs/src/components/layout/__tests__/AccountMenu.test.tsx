@@ -6,7 +6,9 @@ import { setLoginHint } from '../../../lib/member-hint';
 function mockMe(status: number, body: unknown) {
   (global as any).fetch = jest.fn(async () => ({ status, json: async () => body }));
 }
-beforeEach(() => __resetMemberCache());
+let mockPath = '/';
+jest.mock('next/navigation', () => ({ usePathname: () => mockPath }));
+beforeEach(() => { __resetMemberCache(); mockPath = '/'; });
 
 describe('AccountMenu（顶栏账号入口）', () => {
   it('未登录：显示「登录」按钮，点开在下方弹出邮箱框，Esc 关闭', async () => {
@@ -37,6 +39,14 @@ describe('AccountMenu（顶栏账号入口）', () => {
     const btn = await screen.findByRole('button', { name: '登录' });
     expect((global as any).fetch).not.toHaveBeenCalled();
     fireEvent.click(btn);
+    await waitFor(() => screen.getByRole('link', { name: '我的账号' }));
+    expect((global as any).fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('校对／讨论等页面：没有登录提示也核实一次，老成员直接显示登录态', async () => {
+    mockPath = '/proofing/96mid1ogzk';
+    mockMe(200, { success: true, email: 'a@b.c', role: 'reviewer' });
+    render(<AccountMenu />);
     await waitFor(() => screen.getByRole('link', { name: '我的账号' }));
     expect((global as any).fetch).toHaveBeenCalledTimes(1);
   });
