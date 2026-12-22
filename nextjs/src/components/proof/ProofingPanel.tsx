@@ -1330,10 +1330,10 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
     // 同字归并：还没回应、没挪去细看、不在快速确认里的格，按建议的字分组（≥2 格的组才有）；这些格仍照常出现在下面逐格卡片里
     const sameGroups = useMemo(() => {
         const defer = new Set(deferred);
-        // 没有自己的框（没有坐标、或只是按同列推算的位置）的格不进组：读者对着没有图或不准的图没法一眼核对
-        const hasBox = (c: PendingCell) => { const cr = resolveCrop(c, loaded[volOf(c)]?.cord ?? null); return !!cr && !cr.estimated; };
-        return sameCharGroups(cells, c => !!done[c.a] || defer.has(c.a) || quickSet.has(c.a) || (!!clsFilter && actionGroupKey(c) !== clsFilter) || !hasBox(c));
-    }, [cells, done, deferred, quickSet, clsFilter, loaded, volOf]);
+        // 没有自己的框（没有坐标、或只是按同列推算的位置）、或这页书影取不到的格不进组：读者对着没有图或不准的图没法一眼核对（书影还在取时组先不出现）
+        const viewable = (c: PendingCell) => { const v = volOf(c); const cr = resolveCrop(c, loaded[v]?.cord ?? null); return !!cr && !cr.estimated && !!images.get(imgKey(v, cr.seq))?.hires; };
+        return sameCharGroups(cells, c => !!done[c.a] || defer.has(c.a) || quickSet.has(c.a) || (!!clsFilter && actionGroupKey(c) !== clsFilter) || !viewable(c));
+    }, [cells, done, deferred, quickSet, clsFilter, loaded, volOf, images]);
     // 「只看未回应」：藏起 hiddenDone 里的格（关掉就回来）；存疑挪来的排在最后
     const shown = useMemo(() => {
         const defer = new Set(deferred);
