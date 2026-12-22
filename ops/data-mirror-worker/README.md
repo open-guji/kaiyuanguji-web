@@ -18,4 +18,4 @@ npx wrangler deploy        # 绑定 R2 桶 guji-bookdata、自定义域 bookdata
 
 ## 成本
 
-R2 存储 $0.0185/GB·月、出口免费；Worker 请求 10M 次/月已含在付费套餐里。镜像的对象数随被读到的条目增长（上限约 150 万个 ×约 2KB）。
+R2 存储 $0.0185/GB·月、出口免费；Worker 请求 10M 次/月已含在付费套餐里。12-22 起 h1/entry 不再写 R2（写一次 Class A $4.5/百万，对读一两次的长尾条目不划算；12-18~22 已因此多花约 $13），只放节点边缘缓存；manifest/roots/promotions 与 current/ 仍写 R2。已存进去的 entry 对象继续命中。
