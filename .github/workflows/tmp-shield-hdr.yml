@@ -1,0 +1,34 @@
+name: tmp shield hdr
+on:
+  push:
+    branches: [claude/project-thread-keu2uo]
+    paths: ['.github/workflows/tmp-shield-hdr.yml', 'ops/tmp_shield_hdr.py', 'ops/tmp_shield_hdr.mode']
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m pip install --user tencentcloud-sdk-python-teo -q
+      - name: 规则
+        env:
+          TENCENT_SECRET_ID: ${{ secrets.TENCENT_SECRET_ID }}
+          TENCENT_SECRET_KEY: ${{ secrets.TENCENT_SECRET_KEY }}
+          EDGEONE_API_TOKEN: ${{ secrets.EDGEONE_API_TOKEN }}
+        run: |
+          read -r MODE HOST PROJECT < ops/tmp_shield_hdr.mode
+          export MODE HOST PROJECT
+          python3 ops/tmp_shield_hdr.py
+      - name: 验证（debug=eo）
+        env:
+          T: ${{ secrets.ERROR_VIEW_TOKEN }}
+        run: |
+          read -r MODE HOST PROJECT < ops/tmp_shield_hdr.mode
+          echo "::add-mask::$T"
+          sleep 30
+          for h in $HOST origin-direct; do
+            [ $h = origin-direct ] && U=https://kyg-staging.edgeone.dev || U=https://$HOST
+            echo "== $U"; curl -sS -m 20 -H "Authorization: Bearer $T" -H "X-Kyg-Shield: guess" -H "eo-connecting-ip: 9.9.9.9" "$U/api/track-error?debug=eo" | python3 -c "import sys,json; d=json.load(sys.stdin); print({k:d.get(k) for k in ('resolvedIp','shield')}, (d.get('eo') or {}).get('clientIp'), d.get('headers',{}).get('eo-connecting-ip'))" || true
+          done
