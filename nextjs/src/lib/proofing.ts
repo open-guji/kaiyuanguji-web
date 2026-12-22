@@ -1250,7 +1250,21 @@ export interface ReviewDraft {
     cands_by?: string;
     /** 框所在切分里这格的 u（char 的 `a`→u）；与 u 不等服务端拒收，见 cutConflict */
     u_box?: number;
+    /** 读者点下去那一刻（毫秒时间戳，浏览器本机钟）。排队重发、失败重试都沿用同一个值；服务端把比它自己收到时刻晚的压回收到时刻（12-22，以时间最新的人裁为准） */
+    t?: number;
+    /** 提交时卡上外显的候选字（按卡上顺序拼成串，≤8 字；折进「更多」的不算）；用来知道「都不是」排除了哪些候选 */
+    cands_shown?: string;
+    /** 网站构建号（NEXT_PUBLIC_WEB_COMMIT 前 40 位）；页面模板改版后可追口径，submitReview 自动补 */
+    web_ver?: string;
 }
+
+/** 卡上外显的候选字拼成串（最多 8 字），没有候选返回 undefined */
+export function candsShownOf(chars: readonly string[]): string | undefined {
+    const out = chars.filter(c => [...c].length === 1).slice(0, 8).join('');
+    return out || undefined;
+}
+
+const WEB_VER = (process.env.NEXT_PUBLIC_WEB_COMMIT || '').slice(0, 40);
 
 /** 提交一条意见；失败返回错误文案，成功返回 null。不抛 */
 /** 单上这格的条目字段 → 提交字段（没有条目就空） */
@@ -1259,6 +1273,8 @@ export function itemFields(cell: { item?: string; itemVer?: number; pageSha?: st
 }
 
 export async function submitReview(draft: ReviewDraft, aid: string, fetchImpl: typeof fetch = fetch, retryDelayMs = 1500, timeoutMs?: number): Promise<string | null> {
+    // 点选时刻：调用方（排队提交）点下去时就带了；没带的这里取现在。重试沿用同一个值
+    const payload = { ...draft, t: draft.t ?? Date.now(), ...(draft.web_ver || !WEB_VER ? {} : { web_ver: WEB_VER }), aid };
     // 给了 timeoutMs（网页端 3 秒）：单次请求超时即算失败，不重试，由界面右下角提示
     const once = async (): Promise<{ err: string | null; retry: boolean }> => {
         const ctl = timeoutMs ? new AbortController() : null;
@@ -1267,7 +1283,7 @@ export async function submitReview(draft: ReviewDraft, aid: string, fetchImpl: t
             const res = await fetchImpl(CELLREVIEW_API, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ ...draft, aid }),
+                body: JSON.stringify(payload),
                 ...(ctl ? { signal: ctl.signal } : {}),
             });
             let body: { success?: boolean; error?: string } | null = null;

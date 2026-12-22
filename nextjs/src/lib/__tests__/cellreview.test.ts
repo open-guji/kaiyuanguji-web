@@ -436,6 +436,59 @@ describe('普通精校票存 text_decision（12-13）', () => {
     });
 });
 
+describe('点选时刻 t、cands_shown、web_ver（12-22，以时间最新的人裁为准）', () => {
+    const ITEM = 'pi_0123456789ab';
+    const sent = async (extra: Record<string, unknown>) => {
+        const res = await fn.onRequestPost(post({ ...base, item: ITEM, choice: 'char', char: '于', u: 969, ...extra }));
+        expect(res.status).toBe(200);
+        return inbox.ballots[inbox.ballots.length - 1].vote;
+    };
+    it('t 在合理范围：t_client 原样留，t＝点选时刻，ts＝收到时刻，t 不晚于 ts', async () => {
+        const tc = Date.now() - 90_000;
+        const v = await sent({ t: tc });
+        expect(v.t_client).toBe(tc);
+        expect(v.t).toBe(tc);
+        expect(v.ts).toBeGreaterThanOrEqual(v.t);
+        expect(v.t_clamped).toBeUndefined();
+    });
+    it('客户端钟快（t 比服务器收到时刻晚）：t 压回收到时刻，t_clamped=true，t_client 留原值', async () => {
+        const tc = Date.now() + 3_600_000;
+        const v = await sent({ t: tc });
+        expect(v.t_client).toBe(tc);
+        expect(v.t).toBe(v.ts);
+        expect(v.t_clamped).toBe(true);
+    });
+    it('t 比收到时刻早过 7 天、或不是毫秒整数：不带 t（下游用 ts），票照收', async () => {
+        for (const t of [Date.now() - 8 * 24 * 3600 * 1000, 12345, 'now', 1.5e12 + 0.5, null]) {
+            const v = await sent({ t });
+            expect(v.t).toBeUndefined();
+            expect(v.ts).toEqual(expect.any(Number));
+        }
+    });
+    it('旧页面不带 t、cands_shown、web_ver：照常收，也不凭空多出这些键', async () => {
+        const v = await sent({});
+        for (const k of ['t', 't_client', 'cands_shown', 'web_ver', 't_clamped']) expect(v[k]).toBeUndefined();
+    });
+    it('cands_shown（≤8 字、无空白）与 web_ver（字母数字._-、≤40）原样记；格式不对丢掉不拒票', async () => {
+        const ok = await sent({ cands_shown: '於于扵', web_ver: 'a1b2c3d4e5f6' });
+        expect(ok.cands_shown).toBe('於于扵');
+        expect(ok.web_ver).toBe('a1b2c3d4e5f6');
+        const bad = await sent({ cands_shown: '一二三四五六七八九', web_ver: 'has space' });
+        expect(bad.cands_shown).toBeUndefined();
+        expect(bad.web_ver).toBeUndefined();
+        const sp = await sent({ cands_shown: '於 于' });
+        expect(sp.cands_shown).toBeUndefined();
+    });
+    it('effectiveClickTime：边界', () => {
+        const now = 1_800_000_000_000;
+        expect(fn.effectiveClickTime(now - 1000, now)).toEqual({ t: now - 1000, clamped: false });
+        expect(fn.effectiveClickTime(now + 1, now)).toEqual({ t: now, clamped: true });
+        expect(fn.effectiveClickTime(now - fn.T_MAX_AGE_MS, now)).toEqual({ t: now - fn.T_MAX_AGE_MS, clamped: false });
+        expect(fn.effectiveClickTime(now - fn.T_MAX_AGE_MS - 1, now)).toBeNull();
+        expect(fn.effectiveClickTime(undefined, now)).toBeNull();
+    });
+});
+
 describe('限速', () => {
     it('同 IP 超过窗口上限回 429＋Retry-After；换 IP 不受影响；取不到 IP 不限速', async () => {
         for (let i = 0; i < 120; i += 1) {
