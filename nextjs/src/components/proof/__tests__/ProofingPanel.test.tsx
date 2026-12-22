@@ -799,6 +799,8 @@ describe('同字归并（12-22 批量确认）', () => {
         return { status: 'ok', pending: { cells: cs }, cord: { boxes, pages, iiifVol: null }, versionKey: 'default', pendingFile: '001.pending.json' };
     };
     const cd = (a: string, ...cs: string[]) => ({ a, c: cs[0], cands: { top: 3, list: cs.map(c => ({ c })) } });
+    // 每页都有书影（同字归并只收书影取得到的格）
+    beforeEach(() => { loadFacsimile.mockResolvedValue(Array.from({ length: 12 }, (_, i) => { const seq = String(i + 1).padStart(4, '0'); return { seq, url: `https://x/${seq}/1200.webp`, hiresUrl: `https://x/${seq}/1000.webp`, width: 1000, height: 1500 }; })); });
     const okBatch = (n: number) => ({ ok: true, status: 200, json: async () => ({ success: true, results: Array.from({ length: n }, () => ({ ok: true })) }) });
 
     it('建议同字的格排成一组（≥2 格才有）；剔除一格后确认：一个请求交其余各格，每票带 via=group、各自候选名次，剔除的留在下面逐格卡', async () => {
@@ -865,6 +867,15 @@ describe('同字归并（12-22 批量确认）', () => {
         expect(screen.getByTestId('same-char-review').textContent).toContain('共 44 個');
         fireEvent.click(screen.getByTestId('same-char-confirm'));
         await waitFor(() => expect(screen.getAllByTestId('same-char-tile')).toHaveLength(4));
+    });
+
+    it('书影取不到的页：这页的格不进组（没图读者没法核对）', async () => {
+        loadFacsimile.mockResolvedValue([]);
+        loadProofing.mockResolvedValue(okc([cd('3:1:1', '羨', '美'), cd('3:1:2', '羨', '美')]));
+        render(<ProofingClient book="b1" vol="vol01" />);
+        await screen.findAllByTestId('cell-card');
+        await waitFor(() => expect(loadFacsimile).toHaveBeenCalled());
+        expect(screen.queryByTestId('same-char-review')).toBeNull();
     });
 
     it('没有自己的框的格、占位符（〓）不进组；组多于 14 个时多的折起来', async () => {
