@@ -67,7 +67,9 @@ def main():
 
     with open(os.path.join(HERE, "edgeone-pages-usage-thresholds.json"), encoding="utf-8") as f:
         thresholds = json.load(f)
-    result = evaluate(data, thresholds, int(now.timestamp()))
+    # 套餐额度超标每天只提一次（UTC 3 点那一轮，或手动运行）；突增类每小时都判
+    plan_breach = now.hour == 3 or os.environ.get("PLAN_BREACH") == "1"
+    result = evaluate(data, thresholds, int(now.timestamp()), plan_breach)
     md = render_md(result, tops, errors, now.strftime("%Y-%m-%d %H:%M UTC"))
     print(md)
     for var, content in (("OUT_MD", md), ("OUT_BREACH", "\n".join(result["breaches"]))):

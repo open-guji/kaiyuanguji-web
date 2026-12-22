@@ -4,17 +4,23 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from edgeone_pages_usage_lib import billing_total, evaluate, series_from_timing, windows_24h  # noqa: E402
+from edgeone_pages_usage_lib import settled_end, billing_total, evaluate, series_from_timing, windows_24h  # noqa: E402
 
-TH = {"spike": {"factor": 3, "minRequests": 300000, "minFluxGB": 10},
+TH = {"hourly": {"factor": 3, "minRequests": 150000, "minFluxGB": 4}, "spike": {"factor": 3, "minRequests": 300000, "minFluxGB": 10},
       "plan": {"name": "P", "fluxGB": 200, "edgefnRequests": 10_000_000, "edgefnCpuMs": 10_000_000, "warnRatio": 0.7}}
 NOW = 1_766_300_000 - 1_766_300_000 % 3600 + 1800  # 某小时的半点
 BJ_NOW_DAY = 15  # 仅用于月进度，不影响断言
 
 
+def hours(per_hour):
+    """per_hour[i]：i=0 为最近一个已统计完整的整点小时。"""
+    end = settled_end(NOW)
+    return {end - (i + 1) * 3600: v for i, v in enumerate(per_hour)}
+
+
 def hourly(per_day):
     """per_day[i]：i=0 为最近一个整 24 小时，每小时平均摊。"""
-    end = NOW - NOW % 3600
+    end = settled_end(NOW)
     out = {}
     for i, v in enumerate(per_day):
         for h in range(24):
@@ -40,6 +46,12 @@ class WindowTests(unittest.TestCase):
 
 
 class EvaluateTests(unittest.TestCase):
+    def test_plan_breach_can_be_silenced_for_hourly_runs(self):
+        bill = {"acc_flux": {"Data": [{"Value": 150e9}]}}
+        r = evaluate({"hourly": {}, "billing": bill}, TH, NOW, plan_breach=False)
+        self.assertEqual(r["breaches"], [])
+        self.assertTrue(any("本月出流量" in n for n, _, _ in r["rows"]))
+
     def test_unreadable_is_not_a_breach(self):
         r = evaluate({"hourly": {}, "billing": {}}, TH, NOW)
         self.assertEqual(r["breaches"], [])
@@ -57,6 +69,22 @@ class EvaluateTests(unittest.TestCase):
         r = evaluate({"hourly": h, "billing": {}}, TH, NOW)
         self.assertEqual(r["breaches"], [])
         self.assertTrue(any("无法比较" in note for _, _, note in r["rows"]))
+
+    def test_hourly_spike_breach_within_two_hours(self):
+        h = hours([400_000, 60_000] + [50_000] * 30)
+        r = evaluate({"hourly": {"req": h}, "billing": {}}, TH, NOW)
+        self.assertTrue(any("这一小时请求数" in b for b in r["breaches"]))
+
+    def test_hourly_normal_traffic_quiet(self):
+        h = hours([60_000] * 32)
+        r = evaluate({"hourly": {"req": h}, "billing": {}}, TH, NOW)
+        self.assertFalse(any("这一小时" in b for b in r["breaches"]))
+
+    def test_unsettled_current_hour_ignored(self):
+        h = hours([50_000] * 32)
+        h[settled_end(NOW)] = 9_999_999  # 还没统计完的整点桶（时间在 settled_end 之后）不参与判断
+        r = evaluate({"hourly": {"req": h}, "billing": {}}, TH, NOW)
+        self.assertFalse(any("这一小时" in b for b in r["breaches"]))
 
     def test_small_spike_below_floor_is_quiet(self):
         h = {"req": hourly([100_000, 10_000, 10_000, 10_000, 10_000, 10_000, 10_000]), "flux": hourly([1e9] + [1e8] * 6)}
