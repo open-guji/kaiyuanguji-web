@@ -190,7 +190,7 @@ if mode == 'static-share':
             for t in d.get('TypeValue', []):
                 sums[t['MetricName']] = sums.get(t['MetricName'], 0) + sum(x['Value'] for x in t.get('Detail', []))
         print('==', label, '总请求', sums.get('l7Flow_request'), '总出流量GB', round((sums.get('l7Flow_outFlux') or 0) / 1e9, 2))
-        for m, nm in (('l7Flow_request_url', '请求'), ('l7Flow_flux_url', '流量')):
+        for m, nm in (('l7Flow_request_url', '请求'), ('l7Flow_outFlux_url', '流量')):
             r = call('DescribeTopL7AnalysisData', StartTime=a, EndTime=b, MetricName=m, Limit=1000, ZoneIds=Z)
             if 'error' in r: print('  ', nm, r); continue
             c = {}
@@ -223,3 +223,4 @@ if mode == 'delete-oj':
         import time; time.sleep(5)
         print(json.dumps(call('DeleteAccelerationDomains', ZoneId=zone, DomainNames=[dom], Force=True))[:300])
     show(OJ)
+# retry
