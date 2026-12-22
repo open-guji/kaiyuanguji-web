@@ -54,6 +54,23 @@ const CANDS_BY_MAX = 120;
 const NOTE_MAX = 500;
 const ALT_MAX = 60;
 const SHOWN_MAX = 8;
+const CANDS_SHOWN_MAX = 8;
+const WEB_VER_RE = /^[A-Za-z0-9._-]{1,40}$/;
+/** 点选时刻（t）最多比服务器收到时刻早多久；更早的当没带，用收到时刻 */
+export const T_MAX_AGE_MS = 7 * 24 * 3600 * 1000;
+
+/**
+ * 客户端点选时刻 → 记入账的点选时刻（12-22 Sheldon：以时间最新的人裁为准）。
+ * 比服务器收到的时刻晚的（电脑钟快）按收到时刻算，免得钟快的票永远最新；比收到时刻早过 7 天、或不是毫秒时间戳的，当没带（返回 null，调用方用收到时刻）。
+ * 返回 { t, clamped }：t 是有效点选时刻（≤ now），clamped 表示客户端报的比服务器晚、被压到了 now。
+ */
+export function effectiveClickTime(tClient, now) {
+  if (!Number.isInteger(tClient) || tClient < 1e12 || tClient > 4e12) return null;
+  const clamped = tClient > now;
+  const t = clamped ? now : tClient;
+  if (t < now - T_MAX_AGE_MS) return null;
+  return { t, clamped };
+}
 const LIST_MAX = 256; // 与 feedback.js 的 kv.list 同一页大小
 
 const RE_BOOK = /^[0-9a-z]{4,24}$/;
@@ -196,6 +213,14 @@ export function validateReview(body) {
   }
   const fmtv = validateFmt(body.fmt, choice);
   if (fmtv.error) return { error: fmtv.error };
+  // t（客户端点选时刻，毫秒）、cands_shown（卡上外显的候选字）、web_ver（网站构建号）都只作记录：格式不对就丢掉，不拒票（旧页面不带，照常收）
+  const tClient = Number.isInteger(body.t) && body.t >= 1e12 && body.t <= 4e12 ? body.t : undefined;
+  let candsShown = '';
+  if (typeof body.cands_shown === 'string') {
+    const cs = [...body.cands_shown];
+    if (cs.length > 0 && cs.length <= CANDS_SHOWN_MAX && cs.every((c) => !/\s/.test(c))) candsShown = cs.join('');
+  }
+  const webVer = typeof body.web_ver === 'string' && WEB_VER_RE.test(body.web_ver) ? body.web_ver : '';
   let shown = '';
   if (body.shown !== undefined && body.shown !== null) {
     if (typeof body.shown !== 'string' || [...body.shown].length > SHOWN_MAX) return { error: 'shown 无效' };
@@ -225,7 +250,7 @@ export function validateReview(body) {
       pick.pick_shown = body.pick_shown;
     }
   }
-  return { value: { book, vol: normalizeVol(vol), ...(a ? { a } : {}), ...(uv.value ? { u: uv.value } : {}), ...(unkDesc ? { kind: 'unk_desc' } : {}), ...itemF, choice, ...(char ? { char } : {}), ...(alt ? { alt } : {}), ...(unk ? { unk } : {}), ...(noGlyphLib ? { no_glyph_lib: true } : {}), ...(fmtv.value ? { fmt: fmtv.value } : {}), note, shown, ...pick, aid: body.aid } };
+  return { value: { book, vol: normalizeVol(vol), ...(a ? { a } : {}), ...(uv.value ? { u: uv.value } : {}), ...(unkDesc ? { kind: 'unk_desc' } : {}), ...itemF, choice, ...(char ? { char } : {}), ...(alt ? { alt } : {}), ...(unk ? { unk } : {}), ...(noGlyphLib ? { no_glyph_lib: true } : {}), ...(fmtv.value ? { fmt: fmtv.value } : {}), note, shown, ...(tClient !== undefined ? { t_client: tClient } : {}), ...(candsShown ? { cands_shown: candsShown } : {}), ...(webVer ? { web_ver: webVer } : {}), ...pick, aid: body.aid } };
 }
 
 /** 按 IP 的固定窗口限速；max／prefix 缺省是精校的口径，charfix 传自己的（互不占名额） */
@@ -329,7 +354,11 @@ export async function onRequestPost(context) {
     const iph = ip ? await ipHash(context, ip) : '';
     // role＝投票人当时的会员角色（匿名写 'anon'），由 session cookie 验出、不采信请求体。manager 凭它定票能不能直接落字：
     // 12-12 Sheldon 定「匿名、reader 的票不自动落字，reviewer／editor／admin 才自动落」（guji-manager voter.may_land）。
-    const record = { v: 1, ...rest, voter, role: member ? String(member.role || 'reader') : 'anon', ...(iph ? { iph } : {}), ts: Date.now() };
+    // ts＝服务器收到的时刻（票 id 用它）；t＝有效点选时刻（客户端 t_client 压到不晚于 ts，且不早于 7 天前，见 effectiveClickTime）。
+    // 判先后（人裁以最新为准）的下游一律用 t，没有 t 的旧票退回 ts。
+    const now = Date.now();
+    const ct = effectiveClickTime(rest.t_client, now);
+    const record = { v: 1, ...rest, voter, role: member ? String(member.role || 'reader') : 'anon', ...(iph ? { iph } : {}), ts: now, ...(ct ? { t: ct.t, ...(ct.clamped ? { t_clamped: true } : {}) } : {}) };
     // D1 是真源：写不成回 500，读者端会排队重试（同键同值幂等）
     stage = 'write';
     const tw = Date.now();

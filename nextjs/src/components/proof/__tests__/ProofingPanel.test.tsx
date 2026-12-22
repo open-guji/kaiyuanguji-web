@@ -361,6 +361,7 @@ describe('精校页显示（GUJI-557）', () => {
     it('提交带上选字来源：候选按钮第几个、机器读字、自己写；「其他」带上已选的字和来源', async () => {
         const fetchSpy = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ success: true }) });
         (global as { fetch?: unknown }).fetch = fetchSpy;
+        const clickFrom = Date.now();
         loadProofing.mockResolvedValue(ok([{ a: '1:1:1', c: '未', cand: [{ c: '己' }, { c: '已' }] }]));
         render(<ProofingClient book="b9" vol="vol01" />);
         fireEvent.click(await screen.findByTestId('only-open'));      // 取消「只看还没回应的」：这条用例要在交过的卡上接着点
@@ -368,6 +369,9 @@ describe('精校页显示（GUJI-557）', () => {
         fireEvent.click(await screen.findByRole('button', { name: '已' }));
         await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
         expect(body(0)).toMatchObject({ char: '已', pick_src: 'cand', pick_rank: 2 });
+        // 12-22：点选时刻 t（点下去那一刻，不晚于现在）、卡上外显的候选字（cands_shown，不含机器字和自己写的）随票
+        expect(Number.isInteger(body(0).t) && body(0).t >= clickFrom && body(0).t <= Date.now()).toBe(true);
+        expect(body(0).cands_shown).toBe('己已');
         await screen.findByTestId('done-badge');                       // 提交完成（按钮不再忙）再点下一个
         await waitFor(() => expect(screen.getByRole('button', { name: '未' })).not.toBeDisabled());
         fireEvent.click(screen.getByRole('button', { name: '未' }));

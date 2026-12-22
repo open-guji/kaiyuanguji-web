@@ -17,7 +17,7 @@ import CellCrop, { readingTierOf } from '@/components/proof/CellCrop';
 import { canShow, cpLabel, puaShown, shownZi } from '@/lib/zi-display';
 import {
     isPlaceholder, isSegDefect, reasonGroupKey, reasonGroupLabel, actionGroupKey, actionGroupLabel, loadPendingDoc, contextAround, getAid, loadProofing, pageColOf, positionIndex, preselect, readDone, resolvePage, alignFacsToCord,
-    refOpLabel, resolveCrop, cutConflict, type PendingSent, type SentMark, shownCandidates, candSourceWord, hardPairChoices, ctxWorthShowing, isDianHint, submitReview, itemFields, whyLabels, writeDone,
+    refOpLabel, resolveCrop, cutConflict, type PendingSent, type SentMark, shownCandidates, candSourceWord, hardPairChoices, candsShownOf, ctxWorthShowing, isDianHint, submitReview, itemFields, whyLabels, writeDone,
     type Box, type CellContext, type CordIndex, type DoneMap, type PendingCell, type ReadSlot, type ReviewChoice, type ShownCand,
     loadProofIndexLive, canonicalProofVol, volTitle, proofState, versionKeys, chapterTitles, buildToc, isAllVol, mergedKey, rawA, type ProofingLoad, type TocEntry,
     ALT_SHOW, releasedGroup, type AltCand, pickFields, type Pick,
@@ -1107,17 +1107,20 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
         if (nextDefer) writeDefer(book, v, nextDefer.filter(k => mine(k) && itemOf.has(k)).map(k => itemOf.get(k)!));
     }, [merged, book]);
 
-    const submitCell = useCallback((cell: PendingCell, fields: { choice: ReviewChoice; char?: string; alt?: string; note?: string; pick?: Pick; worn?: boolean; fmt?: CellFmt }) => {
+    const submitCell = useCallback((cell: PendingCell, fields: { choice: ReviewChoice; char?: string; alt?: string; note?: string; pick?: Pick; worn?: boolean; fmt?: CellFmt; t?: number }) => {
         if (!cell.item) return Promise.resolve('这一格缺少条目编号，请刷新页面后再提交');
         const info = loaded[volOf(cell)];
         const cut = info ? cutConflict(cell, info.order, info.pos) : { conflict: false };
         if (cut.conflict) return Promise.resolve('这一格的字格编号与框不是同一次切分的，已标为冲突、没有提交，请告知整理组');
-        const { choice, char, alt, note, pick, worn, fmt } = fields;
+        const { choice, char, alt, note, pick, worn, fmt, t } = fields;
         // 点的 cands 候选当时是否外显（非折叠）：与卡片同口径（己已巳卡给全部组内字，其余取 shownCandidates 的 top）
-        const hardN = hardPairChoices(cell)?.length;
+        const hardChars = hardPairChoices(cell);
+        const hardN = hardChars?.length;
         const shownN = hardN ?? shownCandidates(cell).top.length;
         const pickShown = pick?.rank !== undefined ? pick.rank <= shownN : undefined;
+        const candsShown = candsShownOf(hardChars ?? shownCandidates(cell).top.map(x => x.c));
         return submitReview({ book, vol: volOf(cell), a: rawA(cell.a), ...itemFields(cell), ...(cut.uBox ? { u_box: cut.uBox } : {}), choice, ...(char ? { char } : {}), ...(choice === 'figure' && alt ? { alt } : {}), ...(choice === 'unrec' && alt ? { unk: alt } : {}), ...(cell.c ? { shown: cell.c } : {}),
+            ...(t ? { t } : {}), ...(candsShown ? { cands_shown: candsShown } : {}),
             ...(note ? { note } : {}), ...(worn ? { no_glyph_lib: true } : {}), ...(fmt ? { fmt } : {}), ...(char ? pickFields(pick, cell.cands?.by, pickShown) : {}) }, getAid(), undefined, undefined, 3000);
     }, [book, volOf, loaded]);
 
@@ -1137,7 +1140,7 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
     const doneRef = useRef(done);
     doneRef.current = done;
 
-    const submitOptimistic = useCallback((cell: PendingCell, fields: { choice: ReviewChoice; char?: string; alt?: string; note?: string; pick?: Pick; worn?: boolean; fmt?: CellFmt }): string | null => {
+    const submitOptimistic = useCallback((cell: PendingCell, fields: { choice: ReviewChoice; char?: string; alt?: string; note?: string; pick?: Pick; worn?: boolean; fmt?: CellFmt; t?: number }): string | null => {
         const v = volOf(cell);
         if (!cell.item) return '这一格缺少条目编号，请刷新页面后再提交';
         const itemId = cell.item;
@@ -1146,7 +1149,8 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
         if (!q.has(cell.a)) acked.current.set(cell.a, doneRef.current[cell.a] ?? null);
         setFailed(prev => { if (!(cell.a in prev)) return prev; const n = { ...prev }; delete n[cell.a]; return n; });
         setDone(prev => ({ ...prev, [cell.a]: label }));
-        void q.enqueue(cell.a, () => submitCell(cell, fields)).then(({ err, latest, skipped }) => {
+        const clickT = Date.now();   // 点选时刻：排队发送可能晚几秒到几分钟，以点下去的这一刻为准
+        void q.enqueue(cell.a, () => submitCell(cell, { ...fields, t: clickT })).then(({ err, latest, skipped }) => {
             if (skipped) return;
             if (!err) {
                 acked.current.set(cell.a, label);

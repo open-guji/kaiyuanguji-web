@@ -2,7 +2,7 @@
  * @jest-environment node
  */
 import {
-    itemFields, parsePending, parseCord, alignFacsToCord, resolveCrop, estimateBox, resolvePage, cropRect, versionKeys, pickProofingChapter, loadProofing, submitReview,
+    itemFields, parsePending, parseCord, alignFacsToCord, resolveCrop, estimateBox, resolvePage, cropRect, versionKeys, pickProofingChapter, loadProofing, submitReview, candsShownOf,
     parseExtras, parseCands, pickFields, candSourceWord, hardPairChoices, parsePending, whyLabel, whyLabels, boxInCrop, shownCandidates, preselect, ctxWorthShowing, proofInvite,
     readingOrder, cutConflict, chapterFileVariants, contextAround, attachPunct, positionIndex, pageColOf, classLabel, refOpLabel,
     parseProofIndex, proofState, loadProofIndex, loadLiveCounts, applyLiveCounts, loadProofIndexLive, resetProofIndexCache, loadPendingDoc, pickChapterByStem, canonicalProofVol, ALT_MAX,
@@ -205,6 +205,28 @@ describe('submitReview', () => {
         const f = jest.fn(async () => new Response(JSON.stringify({ success: true }), { status: 200 }));
         expect(await submitReview(draft, 'aid1', f as unknown as typeof fetch)).toBeNull();
         expect(JSON.parse((f.mock.calls[0] as unknown as [string, RequestInit])[1].body as string).aid).toBe('aid1');
+    });
+    it('带点选时刻 t：调用方给了就原样发、重试沿用同一个；没给就取调用时刻；cands_shown 随票', async () => {
+        const f = jest.fn()
+            .mockImplementationOnce(async () => new Response('{}', { status: 500 }))
+            .mockImplementationOnce(async () => new Response(JSON.stringify({ success: true }), { status: 200 }));
+        const t = Date.now() - 5000;
+        expect(await submitReview({ ...draft, t, cands_shown: '於于' }, 'a', f as unknown as typeof fetch, 0)).toBeNull();
+        const bodies = f.mock.calls.map(c => JSON.parse((c as unknown as [string, RequestInit])[1].body as string));
+        expect(bodies).toHaveLength(2);
+        expect(bodies.map(b => b.t)).toEqual([t, t]);
+        expect(bodies[0].cands_shown).toBe('於于');
+        const g = jest.fn(async () => new Response(JSON.stringify({ success: true }), { status: 200 }));
+        const before = Date.now();
+        await submitReview(draft, 'a', g as unknown as typeof fetch);
+        const sentT = JSON.parse((g.mock.calls[0] as unknown as [string, RequestInit])[1].body as string).t;
+        expect(sentT).toBeGreaterThanOrEqual(before);
+        expect(sentT).toBeLessThanOrEqual(Date.now());
+    });
+    it('candsShownOf：只留单字、最多 8 个、没有返回 undefined', () => {
+        expect(candsShownOf(['於', '于', '扵'])).toBe('於于扵');
+        expect(candsShownOf(['一', '二二', '三', '四', '五', '六', '七', '八', '九', '十'])).toBe('一三四五六七八九');
+        expect(candsShownOf([])).toBeUndefined();
     });
     it('429／错误体／网络错给文案，不抛', async () => {
         expect(await submitReview(draft, 'a', (async () => new Response('{}', { status: 429 })) as unknown as typeof fetch)).toMatch(/频繁/);
