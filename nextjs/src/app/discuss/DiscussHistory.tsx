@@ -37,7 +37,7 @@ function useTitles(books: string[]) {
 
 export default function DiscussHistory() {
     useDiscussTitle(['討論歷史']);
-    const { state } = useMember();
+    const { state } = useMember({ verify: true });
     const { convert } = useConvert();
     const [items, setItems] = useState<HistoryItem[]>([]);
     const [total, setTotal] = useState(0);

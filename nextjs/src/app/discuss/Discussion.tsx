@@ -13,7 +13,7 @@ const readStance = (id: string): Stance | null => { try { const v = localStorage
 
 /** 條目下的討論：同意／有不同看法（一人一票可改，數字當場變；`hideStance` 時不顯示，改由 SpanVote 表態）與回覆；回覆匿名讀者填稱呼，登錄會員用暱稱。 */
 export function Discussion({ id, vol, target, th, book, rn = 0, hideStance = false }: { id: string; vol: string; target: string; th?: { agree: number; disagree: number; replies: { name: string; text: string }[] }; book: string; rn?: number; hideStance?: boolean }) {
-    const { state } = useMember();
+    const { state } = useMember({ verify: true });
     const memberName = state.status === 'member' ? (state.member.nickname || state.member.code || '') : '';
     const [stance, setStance] = useState<Stance | null>(null);
     const [counts, setCounts] = useState({ a: th?.agree ?? 0, d: th?.disagree ?? 0 });

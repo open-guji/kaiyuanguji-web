@@ -9,10 +9,11 @@ import { useSiteT } from '@/i18n/use-site-t';
 /**
  * 顶栏右侧账号入口：未登录是「登录」按钮，点开在下方弹出邮箱登录框；
  * 登录后换成人形图标，点它进 /account（基本信息与登出）。
+ * 顶栏默认不查 /api/auth/me（没有登录提示就当匿名）；点「登录」前先核实一次，12-22 前登录过的老成员在这里恢复。
  */
 export default function AccountMenu() {
   const t = useSiteT();
-  const { state } = useMember();
+  const { state, recheck } = useMember();
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLSpanElement>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
@@ -61,7 +62,7 @@ export default function AccountMenu() {
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
         aria-haspopup="dialog"
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => { if (!open) void recheck(); setOpen((o) => !o); }}
       >
         {t('nav.account.login')}
       </button>

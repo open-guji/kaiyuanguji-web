@@ -69,7 +69,7 @@ function NicknameForm({ current, save }: { current: string; save: (n: string) =>
 export default function AccountClient() {
   const t = useSiteT();
   const router = useRouter();
-  const { state, logout, setNickname } = useMember();
+  const { state, logout, setNickname } = useMember({ verify: true });
 
   if (state.status === 'loading') return <div className="og-account"><p className="og-login-note">{t('nav.account.loading')}</p></div>;
 

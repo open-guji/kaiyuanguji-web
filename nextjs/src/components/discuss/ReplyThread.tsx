@@ -22,7 +22,7 @@ export function formatReplyTime(ms: number, now = new Date()): string {
 }
 
 export default function ReplyThread({ refKind, refId, book = '', volume = '', onCount }: { refKind: RefKind; refId: string; book?: string; volume?: string; onCount?: (n: number) => void }) {
-    const { state } = useMember();
+    const { state } = useMember({ verify: true });
     const memberName = state.status === 'member' ? (state.member.nickname || state.member.code || '') : '';
     const [rows, setRows] = useState<ReplyRow[] | null>(null);
     const [failed, setFailed] = useState(false);
