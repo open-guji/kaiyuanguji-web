@@ -1584,6 +1584,20 @@ jobs:
               req_site.Targets = ['${HOST_LEGACY_APEX#https://}']
               resp_site = client.CreatePurgeTask(req_site)
               print('✅ EdgeOne cache purged:', resp_site.to_json_string())
+
+          # 免费 EdgeOne 站点（缓存层，zone＝EDGEONE_DATA_ZONE_ID）挡在 Pages 前面：www／staging 的页面 HTML 先在这里缓存，
+          # Pages 自己的按需失效到不了这一层。新版本上线后整站清掉（purge_host），否则旧 HTML 会引用已不存在的新旧资源。
+          # 不拦发布：清失败就打警告，页面最迟按缓存规则里的 TTL 自然过期。
+          edge_host = '${HOST_STAGING#https://}' if staging else '${HOST_SITE#https://}'
+          try:
+              req_edge = models.CreatePurgeTaskRequest()
+              req_edge.ZoneId = os.environ['EDGEONE_DATA_ZONE_ID']
+              req_edge.Type = 'purge_host'
+              req_edge.Targets = [edge_host]
+              resp_edge = client.CreatePurgeTask(req_edge)
+              print('✅ 缓存层已清整站', edge_host, resp_edge.to_json_string())
+          except Exception as e:
+              print('⚠️ 缓存层整站清除没成功（页面会按 TTL 自然过期）：', edge_host, str(e)[:300])
           "
 
       # --- W2-3：条目页按改动失效、实测（31 卡 §A.6）---
