@@ -147,6 +147,17 @@ describe('POST 校验', () => {
         }
     });
 
+    it('page_sha（条目出卡时的页状态戳）：形状对就原样存进票；形状不对当没带，不拒票', async () => {
+        const sha = '3f9a0c11+@alt7+77ab';
+        expect((await fn.onRequestPost(post({ ...base, a: '5:1:1', choice: 'char', char: '于', page_sha: sha }))).status).toBe(200);
+        expect(JSON.parse(store.get(crKeys()[0])!).page_sha).toBe(sha);
+        for (const [i, bad] of ['', ' ', 'x'.repeat(201), '带中文', 7, { a: 1 }].entries()) {
+            const a = `6:1:${i + 1}`;
+            expect((await fn.onRequestPost(post({ ...base, a, choice: 'char', char: '于', page_sha: bad }))).status).toBe(200);
+            expect(JSON.parse(store.get(crKeys().find((k) => k.includes(itemFor(a)))!)!).page_sha).toBeUndefined();
+        }
+    });
+
     it('choice=unrec（认不出的字，char v0.5 unk）：不带字、可带 unk（trim、空不存）；带了 char 也丢掉；unk 太长或不是字符串 400', async () => {
         const ok = await fn.onRequestPost(post({ ...base, a: '77:9:15', choice: 'unrec', unk: ' 左王右旦 ', char: '旦', pick_src: 'cand' }));
         expect(ok.status).toBe(200);

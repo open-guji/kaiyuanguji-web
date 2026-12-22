@@ -138,6 +138,8 @@ export interface PendingExtras {
     /** 待审条目 id（`pi_` + 12 位十六进制）与版本（待审条目化，sheldon 11-10）：带了就按条目记票，换单不丢票 */
     item?: string;
     itemVer?: number;
+    /** 条目出卡时那一页的页状态戳（cv 写进待审条目 `page_sha`，12-22 CV4）：随票原样送回，不在网页端改、不用现取的补。没有就不带 */
+    pageSha?: string;
     /** 这格的字格永久编号（guji-char v0.6；待审单 T2 起带）；有就随票提交 */
     u?: number;
 }
@@ -231,6 +233,9 @@ export function parseCands(raw: unknown): CandsField | undefined {
     return { ...(str(o.by) ? { by: (str(o.by) as string).slice(0, 120) } : {}), top, list };
 }
 
+/** 页状态戳的形状（cv page_cells_sha：切分 sha＋可选 `@alt…`＋`+`字块 sha）：可见 ASCII、≤200，不合就当没有（宁缺勿错） */
+export const PAGE_SHA_RE = /^[\x21-\x7e]{1,200}$/;
+
 export function parseExtras(raw: unknown): PendingExtras {
     const it = asObject(raw);
     const out: PendingExtras = {};
@@ -245,6 +250,7 @@ export function parseExtras(raw: unknown): PendingExtras {
         out.item = it.id;
         if (Number.isInteger(it.ver) && (it.ver as number) > 0) out.itemVer = it.ver as number;
     }
+    if (typeof it.page_sha === 'string' && PAGE_SHA_RE.test(it.page_sha)) out.pageSha = it.page_sha;
     if (isU(it.u)) out.u = it.u;
     {   // grp＝{id, m:[字…]}、dout＝[字…]：都只收单字、去重
         const one = (raw: unknown): string[] => [...new Set((Array.isArray(raw) ? raw : typeof raw === 'string' ? [...raw] : []).filter((c): c is string => typeof c === 'string' && [...c].length === 1))];
@@ -1219,6 +1225,8 @@ export interface ReviewDraft {
     kind?: 'released_wrong' | 'unk_desc';
     item?: string;
     ver?: number;
+    /** 条目出卡时的页状态戳（单上有就原样带；见 PendingExtras.pageSha） */
+    page_sha?: string;
     /** 字格永久编号（单上有就带；键不变，只进值） */
     u?: number;
     choice: ReviewChoice;
@@ -1246,8 +1254,8 @@ export interface ReviewDraft {
 
 /** 提交一条意见；失败返回错误文案，成功返回 null。不抛 */
 /** 单上这格的条目字段 → 提交字段（没有条目就空） */
-export function itemFields(cell: { item?: string; itemVer?: number; u?: number }): { item?: string; ver?: number; u?: number } {
-    return { ...(cell.item ? { item: cell.item, ...(cell.itemVer ? { ver: cell.itemVer } : {}) } : {}), ...uField(cell.u) };
+export function itemFields(cell: { item?: string; itemVer?: number; pageSha?: string; u?: number }): { item?: string; ver?: number; page_sha?: string; u?: number } {
+    return { ...(cell.item ? { item: cell.item, ...(cell.itemVer ? { ver: cell.itemVer } : {}), ...(cell.pageSha ? { page_sha: cell.pageSha } : {}) } : {}), ...uField(cell.u) };
 }
 
 export async function submitReview(draft: ReviewDraft, aid: string, fetchImpl: typeof fetch = fetch, retryDelayMs = 1500, timeoutMs?: number): Promise<string | null> {
