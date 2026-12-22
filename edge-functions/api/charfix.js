@@ -21,6 +21,7 @@
 // 字格永久编号（guji-char v0.6，可选）：改字带 `u`，一段与专名带 `u_start`／`u_end`（两个一起给）。
 // 双写期键仍按格位，u 只进值；格没有 u（已作废格、老条目）的不带，照收。
 
+import { bindShieldEnv } from './shield.js';
 import {
   getCorsHeaders, ALLOWED_ORIGINS, checkAdminAuth, checkMemberCookie, bearerToken, getKV, getClientIp, submitterVoter, writeInboxStrict, writeInboxStrictMany, readInboxPage,
 } from './feedback.js';
@@ -269,6 +270,7 @@ async function postEdit(context, headers, body) {
 }
 
 export async function onRequestPost(context) {
+  bindShieldEnv(context);
   const headers = getCorsHeaders(context.request);
   try {
     let body;
@@ -303,6 +305,7 @@ const KIND_PREFIX = { char: 'cf', entity: 'ce', span: 'cs' };
 
 /** 管理读：?book=<book>[&kind=char|entity|span][&volume=<册>[&text_version=<版>]][&limit=<=256>][&cursor=] */
 export async function onRequestGet(context) {
+  bindShieldEnv(context);
   const headers = { ...getCorsHeaders(context.request), 'Cache-Control': 'no-store' };
   try {
     let authed = checkAdminAuth(bearerToken(context.request), context);

@@ -28,6 +28,7 @@
 // 后几档也能带一个字（用户 2026-10-21）：切分错了／小注切错了也先把字给上，格子先过、切分另修；
 // 看不清带字下游挂起交人看。只有 char 会被下游自动落裁决，其余进异常清单。damaged 2026-10-25 起随单选组开放给公众。
 
+import { bindShieldEnv } from './shield.js';
 import {
   getCorsHeaders, ALLOWED_ORIGINS, checkAdminAuth, checkMemberCookie, bearerToken, getClientIp, sha256Hex, submitterVoter, writeInboxStrict, readInboxPage,
   optU, optUPair, U_MAX, getLastWriteDiag, writeBallotStrict,
@@ -287,6 +288,7 @@ function cellInfo(v) {
 }
 
 export async function onRequestPost(context) {
+  bindShieldEnv(context);
   const headers = getCorsHeaders(context.request);
   const rid = Math.random().toString(36).slice(2, 10);
   const t0 = Date.now();
@@ -345,6 +347,7 @@ export async function onRequestPost(context) {
 
 /** 管理读：?rev=<rev>[&book=<book>][&limit=<=500>][&cursor=<上页返回的 cursor>]；按条目记的票：?items=1&book=<book>[&limit][&cursor] */
 export async function onRequestGet(context) {
+  bindShieldEnv(context);
   const headers = { ...getCorsHeaders(context.request), 'Cache-Control': 'no-store' };
   try {
     let authed = checkAdminAuth(bearerToken(context.request), context);

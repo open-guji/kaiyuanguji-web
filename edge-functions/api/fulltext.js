@@ -57,6 +57,7 @@
 //   FULLTEXT_ENABLED      '0' ＝ 硬关；其余值不起作用
 //   FULLTEXT_SWITCH_URL   开关文件地址（不配用 DEFAULT_SWITCH_URL）
 
+import { bindShieldEnv, shieldClientIp } from './shield.js';
 import { DATA_ORIGIN } from './hosts.js';
 
 // 请求数据域名时带 UA：EdgeOne 规则「无 UA 请求引到 GitHub 提示页」会拦空 UA（ops/edgeone_rule_noua.py）。
@@ -396,6 +397,8 @@ function rateCheck(ip, now = Date.now()) {
 }
 
 function getClientIp(request) {
+  const viaShield = shieldClientIp(request); // 经缓存层回源：见 shield.js
+  if (viaShield) return viaShield;
   const ip = request && request.eo && request.eo.clientIp;
   return typeof ip === 'string' && ip.trim() ? ip.trim() : null;
 }
@@ -709,6 +712,7 @@ async function withCompression(res) {
 }
 
 export async function onRequestGet(context) {
+  bindShieldEnv(context);
   const op = new URL(context.request.url).searchParams.get('op');
   // status 探活不计；搜索与取段都计（metric 分开）。结果为空＝total.passages 为 0
   const res = op === 'status' || op === 'health' ? await handle(context) : await observe(op === 'fetch' ? 'fulltext_fetch' : 'fulltext', context, handle, {

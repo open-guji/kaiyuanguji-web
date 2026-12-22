@@ -12,6 +12,7 @@
 //   回复  `tm:<book>:<volume>:<target>:<ts36>-<voter>`（追加；按 IP 限速）
 // voter＝sha256(aid|ip) 前 16 位，与改字、精校同一规则；值只存 voter，不存 aid、不存 IP。
 
+import { bindShieldEnv } from './shield.js';
 import {
   getCorsHeaders, ALLOWED_ORIGINS, checkAdminAuth, checkMemberCookie, bearerToken, getKV, getClientIp, submitterVoter, writeInboxStrict, readInboxPage,
 } from './feedback.js';
@@ -64,6 +65,7 @@ export function validateThread(body) {
 }
 
 export async function onRequestPost(context) {
+  bindShieldEnv(context);
   const headers = getCorsHeaders(context.request);
   try {
     let body;
@@ -95,6 +97,7 @@ export async function onRequestPost(context) {
 
 /** 管理读：?book=<book>&kind=vote|reply[&volume=<册>][&limit=<=256>][&cursor=] */
 export async function onRequestGet(context) {
+  bindShieldEnv(context);
   const headers = { ...getCorsHeaders(context.request), 'Cache-Control': 'no-store' };
   try {
     let authed = checkAdminAuth(bearerToken(context.request), context);

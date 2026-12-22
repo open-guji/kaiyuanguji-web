@@ -7,6 +7,7 @@
 // 票存 Worker text_decision（unit=span，未确定的读者意见，规则在 Worker service/webvote.ts）：这里验参数、验身份（会员号与角色只认 session cookie）、限速，
 // 再整张票交 Worker POST /v1/web/vote。u、u2 是意见组的首末字格永久编号（没有 u 的老意见不能投）。
 
+import { bindShieldEnv } from './shield.js';
 import { getCorsHeaders, ALLOWED_ORIGINS, getClientIp, submitterVoter, writeBallotStrict, readWorkerGet, optUPair, getLastWriteDiag } from './feedback.js';
 import { memRateLimit, normalizeVol } from './cellreview.js';
 
@@ -50,6 +51,7 @@ export function validateSpanVote(body) {
 }
 
 export async function onRequestPost(context) {
+  bindShieldEnv(context);
   const headers = getCorsHeaders(context.request);
   try {
     let body;
@@ -74,6 +76,7 @@ export async function onRequestPost(context) {
 }
 
 export async function onRequestGet(context) {
+  bindShieldEnv(context);
   const headers = { ...getCorsHeaders(context.request), 'Content-Type': 'application/json; charset=utf-8' };
   const sp = new URL(context.request.url).searchParams;
   const book = sp.get('book') || '', vol = sp.get('vol') || '';
