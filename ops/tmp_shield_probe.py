@@ -204,11 +204,8 @@ if mode == 'cpu-hour':
     out = {}
     for m in ('edgefunction_request', 'edgefunction_cpu_time'):
         r = call('DescribeBillingData', StartTime='2026-12-21T12:00:00Z', EndTime='2026-12-22T02:00:00Z', ZoneIds=Z, MetricName=m, Interval='hour')
-        if 'error' in r: print(m, r); continue
-        for d in r.get('Data', []):
-            for x in d.get('Data', d.get('Detail', [])) if isinstance(d, dict) else []:
-                out.setdefault(x.get('Time', '')[11:16] if isinstance(x.get('Time'), str) else x.get('Time'), {})[m] = x.get('Value')
-        if not out: print(m, json.dumps(r)[:600])
+        for x in r.get('Data', []):
+            out.setdefault(x['Time'][5:13], {})[m] = x['Value']
     for t, v in sorted(out.items()):
         rq, cp = v.get('edgefunction_request'), v.get('edgefunction_cpu_time')
         print('H', t, 'req', rq, 'cpu_ms', cp, 'ms/次', round(cp / rq, 1) if rq and cp else '-')
@@ -238,3 +235,4 @@ if mode == 'delete-oj':
         print(json.dumps(call('DeleteAccelerationDomains', ZoneId=zone, DomainNames=[dom], Force=True))[:300])
     show(OJ)
 # retry
+# r2
