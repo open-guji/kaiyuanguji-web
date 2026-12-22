@@ -199,6 +199,20 @@ if mode == 'static-share':
                     c[cat(it['Key'])] = c.get(cat(it['Key']), 0) + it['Value']
             print('  ', nm, '前1000 URL 分类:', c, '合计', sum(c.values()))
 
+if mode == 'cpu-hour':
+    Z = ['zone-3l07bqnx3ems']
+    out = {}
+    for m in ('edgefunction_request', 'edgefunction_cpu_time'):
+        r = call('DescribeBillingData', StartTime='2026-12-21T12:00:00Z', EndTime='2026-12-22T02:00:00Z', ZoneIds=Z, MetricName=m, Interval='hour')
+        if 'error' in r: print(m, r); continue
+        for d in r.get('Data', []):
+            for x in d.get('Data', d.get('Detail', [])) if isinstance(d, dict) else []:
+                out.setdefault(x.get('Time', '')[11:16] if isinstance(x.get('Time'), str) else x.get('Time'), {})[m] = x.get('Value')
+        if not out: print(m, json.dumps(r)[:600])
+    for t, v in sorted(out.items()):
+        rq, cp = v.get('edgefunction_request'), v.get('edgefunction_cpu_time')
+        print('H', t, 'req', rq, 'cpu_ms', cp, 'ms/次', round(cp / rq, 1) if rq and cp else '-')
+
 STG = ('zone-3wfs8gj6odh7', 'staging.openguji.com', '双挂试验 staging')
 if mode in ('dual-stg', 'dual-stg-show', 'dual-stg-delete'):
     zone, dom, rname = STG
