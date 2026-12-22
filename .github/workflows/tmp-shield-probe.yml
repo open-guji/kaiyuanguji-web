@@ -22,4 +22,4 @@ jobs:
           sleep 20
           for i in 1 2; do curl -sS -m 20 -o /dev/null -w "shield-test /about %{http_code} %{time_starttransfer}s\n" https://shield-test.openguji.com/about; done
           curl -sS -m 20 https://shield-test.openguji.com/api/version | cut -c1-400; echo
-          curl -sS -m 20 https://staging.openguji.com/api/version | cut -c1-200; echo
+          for i in 1 2 3; do curl -sS -m 20 -o /dev/null -w "staging.openguji.com /about %{http_code} %{time_starttransfer}s\n" "https://staging.openguji.com/about?r=$RANDOM"; done

@@ -222,6 +222,12 @@ if mode == 'origin-prod-oj':
           OriginInfo={'OriginType': 'IP_DOMAIN', 'Origin': ORIGIN, 'HostHeader': HOST}))[:300])
     show(OJ)
 
+if mode == 'origin-stg-preset':
+    for zone, dom in (('zone-3wfs8gj6odh7', 'shield-test.openguji.com'), ('zone-3wfs8gj6odh7', 'staging.openguji.com')):
+        print(dom, '回源改为 kyg-staging.edgeone.dev:', json.dumps(call('ModifyAccelerationDomain', ZoneId=zone, DomainName=dom, OriginProtocol='HTTPS', HttpsOriginPort=443,
+              OriginInfo={'OriginType': 'IP_DOMAIN', 'Origin': 'kyg-staging.edgeone.dev', 'HostHeader': 'kyg-staging.edgeone.dev'}))[:200])
+    show(OJ); show(('zone-3wfs8gj6odh7', 'staging.openguji.com', '演练 staging 缓存'))
+
 STG = ('zone-3wfs8gj6odh7', 'staging.openguji.com', '双挂试验 staging')
 if mode in ('dual-stg', 'dual-stg-show', 'dual-stg-delete'):
     zone, dom, rname = STG
@@ -249,3 +255,4 @@ if mode == 'delete-oj':
 # retry
 # r2
 # r3
+# r4
