@@ -102,8 +102,9 @@ def evaluate(data, thresholds, now_ts, plan_breach=True):
             v = h[t0]
             med = statistics.median(base) if len(base) >= 12 else None
             rows.append((f"{_hh(t0)} UTC 整点{label}", fmt(v), f"此前 24 小时中位 {fmt(med)}" if med is not None else "此前历史不足"))
-            if v > floor and (med is None or v > med * hr["factor"]):
-                breaches.append(f"{_hh(t0)}–{_hh(t0 + 3600)} UTC 这一小时{label} {fmt(v)}（下限 {fmt(floor)}" + (f"，此前 24 小时中位 {fmt(med)} 的 {v / med:.1f} 倍" if med else "") + "）")
+            # 下限本身已远高于正常水平（爬虫前约 3–4 万请求/小时、1GB/小时），超过就告警；此前中位数只写进说明（持续被抓时中位数会被抬高，不能当门槛）
+            if v > floor:
+                breaches.append(f"{_hh(t0)}–{_hh(t0 + 3600)} UTC 这一小时{label} {fmt(v)}（下限 {fmt(floor)}" + (f"，此前 24 小时中位 {fmt(med)}" if med else "") + "）")
 
     plan = thresholds["plan"]
     mdays = calendar.monthrange(*_ym(now_ts))[1]

@@ -6,7 +6,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from edgeone_pages_usage_lib import settled_end, billing_total, evaluate, series_from_timing, windows_24h  # noqa: E402
 
-TH = {"hourly": {"factor": 3, "minRequests": 150000, "minFluxGB": 4}, "spike": {"factor": 3, "minRequests": 300000, "minFluxGB": 10},
+TH = {"hourly": {"minRequests": 150000, "minFluxGB": 4}, "spike": {"factor": 3, "minRequests": 300000, "minFluxGB": 10},
       "plan": {"name": "P", "fluxGB": 200, "edgefnRequests": 10_000_000, "edgefnCpuMs": 10_000_000, "warnRatio": 0.7}}
 NOW = 1_766_300_000 - 1_766_300_000 % 3600 + 1800  # 某小时的半点
 BJ_NOW_DAY = 15  # 仅用于月进度，不影响断言
@@ -72,6 +72,11 @@ class EvaluateTests(unittest.TestCase):
 
     def test_hourly_spike_breach_within_two_hours(self):
         h = hours([400_000, 60_000] + [50_000] * 30)
+        r = evaluate({"hourly": {"req": h}, "billing": {}}, TH, NOW)
+        self.assertTrue(any("这一小时请求数" in b for b in r["breaches"]))
+
+    def test_hourly_sustained_high_level_still_alerts(self):
+        h = hours([400_000] * 32)  # 持续被抓：中位数被抬高，也要告警
         r = evaluate({"hourly": {"req": h}, "billing": {}}, TH, NOW)
         self.assertTrue(any("这一小时请求数" in b for b in r["breaches"]))
 

@@ -1,7 +1,6 @@
 {
-  "_说明": "Pages 站点（default-pages-zone）用量门槛。hourly：最近两个已统计完整的整点小时，超过下限且超过此前 24 小时中位数的 factor 倍就告警（每小时跑一次，抓爬虫换马甲）；spike：最近 24 小时对比此前几天；plan：当前套餐的月内含额度，本月已用或按当前速率月底预计超过 额度×warnRatio 就告警。换套餐（例如退回免费）要同步改 plan。",
+  "_说明": "Pages 站点（default-pages-zone）用量门槛。hourly：最近两个已统计完整的整点小时，超过下限就告警（下限远高于爬虫前的正常水平；factor 只用于 spike 的 24 小时对比，hourly 里不再用）；spike：最近 24 小时对比此前几天；plan：当前套餐的月内含额度，本月已用或按当前速率月底预计超过 额度×warnRatio 就告警。换套餐（例如退回免费）要同步改 plan。",
   "hourly": {
-    "factor": 3,
     "minRequests": 150000,
     "minFluxGB": 4
   },
