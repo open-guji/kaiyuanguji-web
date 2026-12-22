@@ -35,3 +35,17 @@ describe('startVitals 的闸', () => {
     expect(on.ev._bufferForTest()).toHaveLength(0);
   });
 });
+
+describe('gateTtfb', () => {
+  it('没有 FCP 就不报 TTFB；有了 FCP 一并补报；FCP 之后的 TTFB 直接报', async () => {
+    const { vitals } = await load('https://w/ev');
+    const out: string[] = [];
+    const g = vitals.gateTtfb((m) => out.push(m.name));
+    g.onTTFB({ name: 'TTFB', value: 500 });
+    expect(out).toEqual([]);
+    g.onFCP({ name: 'FCP', value: 900 });
+    expect(out).toEqual(['FCP', 'TTFB']);
+    g.onTTFB({ name: 'TTFB', value: 400 });
+    expect(out).toEqual(['FCP', 'TTFB', 'TTFB']);
+  });
+});
