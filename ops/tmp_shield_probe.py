@@ -101,6 +101,19 @@ if mode == 'tune-oj':
         body = rule_body(dom, rname); body['RuleId'] = rule[0]['RuleId']
         print(dom, '改规则:', json.dumps(call('ModifyL7AccRule', ZoneId=zone, RuleId=rule[0]['RuleId'], Rule=body))[:200])
 
+STG = ('zone-3wfs8gj6odh7', 'staging.openguji.com', '双挂试验 staging')
+if mode in ('dual-stg', 'dual-stg-show', 'dual-stg-delete'):
+    zone, dom, rname = STG
+    d, rr = show(STG)
+    if mode == 'dual-stg' and not d:
+        print('创建同名加速域名:', json.dumps(call('CreateAccelerationDomain', ZoneId=zone, DomainName=dom, OriginInfo={'OriginType': 'IP_DOMAIN', 'Origin': 'staging.openguji.com.pages.dnsoe8.com', 'HostHeader': dom},
+                                           OriginProtocol='HTTPS', HttpsOriginPort=443), ensure_ascii=False)[:800])
+    if mode == 'dual-stg-delete' and d:
+        call('ModifyAccelerationDomainStatuses', ZoneId=zone, DomainNames=[dom], Status='offline')
+        import time; time.sleep(5)
+        print(json.dumps(call('DeleteAccelerationDomains', ZoneId=zone, DomainNames=[dom], Force=True))[:300])
+    show(STG)
+
 if mode == 'delete-oj':
     zone, dom, rname = OJ
     d, rr = show(OJ)

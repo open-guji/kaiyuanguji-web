@@ -16,3 +16,9 @@ jobs:
           TENCENT_SECRET_ID: ${{ secrets.TENCENT_SECRET_ID }}
           TENCENT_SECRET_KEY: ${{ secrets.TENCENT_SECRET_KEY }}
         run: MODE=$(cat ops/tmp_shield.mode) python3 ops/tmp_shield_probe.py
+      - name: staging 公网探测（前后对照）
+        if: always()
+        run: |
+          for i in 1 2; do curl -sS -m 20 -o /dev/null -w "staging / %{http_code} %{time_starttransfer}s\n" https://staging.openguji.com/about; done
+          curl -sSv -m 20 -o /dev/null https://staging.openguji.com/api/version 2>&1 | grep -E "subject:|issuer:|expire date|HTTP/" | head
+          curl -sS -m 20 https://staging.openguji.com/api/version; echo
