@@ -254,7 +254,10 @@ if mode == 'origin-origin':
 
 if mode == 'waf-show':
     r = call('DescribeSecurityPolicy', ZoneId='zone-3wfs8gj6odh7', Entity='ZoneDefaultPolicy')
-    print('WAF:', json.dumps(strip(r), ensure_ascii=False)[:2500])
+    sp = strip(r.get('SecurityPolicy', {}))
+    print('WAF 顶层键:', list(sp.keys()), r.get('error', ''))
+    for k in ('CustomRules', 'RateLimitingRules', 'HttpDDoSProtection', 'BotManagement', 'IPTableRules', 'ExceptionRules'):
+        if k in sp: print('WAF', k, json.dumps(sp[k], ensure_ascii=False)[:1500])
 
 STG = ('zone-3wfs8gj6odh7', 'staging.openguji.com', '双挂试验 staging')
 if mode in ('dual-stg', 'dual-stg-show', 'dual-stg-delete'):
@@ -286,3 +289,4 @@ if mode == 'delete-oj':
 # r4
 # r5
 # r6
+# r7
