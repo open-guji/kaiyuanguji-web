@@ -44,7 +44,13 @@ if (!/^[0-9a-f]{40}$/.test(NEW_TEXT_COMMIT) || !/^[0-9a-f]{40}$/.test(BASE_TEXT_
 const [listFile, resultFile] = process.argv.slice(2);
 if (!listFile || !resultFile) { console.error('用法：node scripts/sync-items-fast-to-cos.mjs <变动清单.json> <bundle 输出.json>'); process.exit(2); }
 const { written, absent } = JSON.parse(readFileSync(resultFile, 'utf-8'));
-void listFile;
+// 保险（12-22 漏书事故后加）：计划里的每一本书都必须被重做（written）或确认已不存在（absent），差一本就不动 COS、不翻指针，交给全量
+{
+    const planned = JSON.parse(readFileSync(listFile, 'utf-8')).map((x) => x.id);
+    const done = new Set([...written, ...absent]);
+    const missing = planned.filter((id) => !done.has(id));
+    if (missing.length) { console.error(`↩ 走全量：计划里的 ${planned.length} 本书有 ${missing.length} 本没有重做：${missing.join(',')}（没动 COS）`); process.exit(3); }
+}
 
 const COS = require('cos-nodejs-sdk-v5');
 const cos = new COS({ SecretId: COS_SECRET_ID, SecretKey: COS_SECRET_KEY, FileParallelLimit: 8, ChunkParallelLimit: 8, Timeout: 60 * 1000, ...cosUploadClientOptions() });
