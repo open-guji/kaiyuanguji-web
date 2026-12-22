@@ -21,7 +21,7 @@ Edge Functions CPU 倍数最大。账单合计 57.49 美元（含套餐费）；
 1. **12-18 前后第一波**：谷歌云 35.208.x.x 的 Linux Chrome/156，一天约 390 万次、53GB，抓首页、/about、/discuss、/zi、/read（全站 JS 都拉）。约 12-19 后基本停。
 2. **12-19 起第二波（主因）**：`ExaSearchBot`（crawler.exa.ai，IP 198.15.137.0/24）渲染页面并反复拉全部 `_next/static` JS。近 7 天 1413 万次请求（占一半），12-21 一天 605 万次、约 110GB，仍在涨。
 3. **日流量**（GB）：12-16 2.3 → 12-17 18.7 → 12-18 73.7 → 12-19 61.1 → 12-20 175.7 → 12-21（到 21 点）126.7。
-4. **Edge Functions 近似每个请求计一次**：计费口径日次数（北京日）12-19 起 475 万 → 728 万 → 819 万，与每天请求数接近 1:1（含静态 JS，由此推断；中间件 matcher 已排除 `_next/`，所以是平台口径或 `missing host` 条件没生效，待验证）。
+4. **Edge Functions 近似每个请求计一次（12-22 查明原因）**：计费口径日次数（北京日）12-19 起 475 万 → 728 万 → 819 万，与每天请求数接近 1:1（含静态 JS）。原因：EdgeOne 的 Next 适配器把 `middleware.ssr.ts` 的 matcher 转成平台层触发规则（产物 `.edgeone/edge-functions/config.json` 的 `middleware.matcher`），**含正则或 has／missing 的项转不了，整个退成 `/:path*`**。我们 matcher 的末项（`/((?!api/|oauth/|…|_next/).*)` ＋ `missing host`）就是这样让每个请求，包括 `_next/static` 的 JS 和图片，都进一次边缘函数（平均 9 毫秒 CPU）。三种写法的构建对照：只留字面量项 → 平台 matcher 只剩这些字面量；字面量＋无 missing 的正则 → 仍是 `/:path*`；只留条目与阅读 → 只剩这两项。修法：matcher 只写字面量路径（旧域名对其他页面的跳转改交 EdgeOne 站点规则）。
 5. **页面没被边缘缓存**：`/about` 等页是 `Cache-Control: public,max-age=0,must-revalidate`，实测 `EO-Cache-Status: Cache Miss`，每次都进函数现渲染。
 6. robots.txt 12-08 禁了 GPTBot、ClaudeBot 等，漏了 Exa。
 

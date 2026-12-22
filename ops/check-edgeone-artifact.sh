@@ -36,6 +36,9 @@ grep -qx 'Allow: /' "$A/robots.txt" || { echo "❌ robots.txt 不是正式站口
 grep -q '"\^/item/' "$CF" || { echo "❌ 云函数路由里没有 /item/[id]"; exit 1; }
 grep -q '"\^/internal/revalidate' "$CF" || { echo "❌ 云函数路由里没有 /internal/revalidate"; exit 1; }
 test -f "$E/edge-functions/config.json" || { echo "❌ 全栈产物里没有 edge-functions"; exit 1; }
+# 平台层中间件触发规则不得是「全部路径」：matcher 里混进正则或 has／missing，适配器会整条退成 /:path*，
+# 静态文件也进边缘函数（12-22 查明：函数次数因此≈请求数，每次约 9ms CPU）。见 middleware.ssr.ts 末尾 config 的注释
+! grep -Eq '"source"[[:space:]]*:[[:space:]]*"/:path\*"' "$E/edge-functions/config.json" || { echo "❌ 中间件平台层 matcher 是 /:path*（全部路径）：middleware.ssr.ts 的 matcher 只许写字面量路径与 :param／:path*（不含正则、has、missing）"; exit 1; }
 if [ "$SITEMAP" = proxy ]; then
   test ! -e "$A/sitemap-index.xml" || { echo "❌ sitemap 走路由代理，产物里不该有静态 sitemap-index.xml"; exit 1; }
   grep -Eq '"\^/sitemap(\\\\)?-proxy/' "$CF" || { echo "❌ 云函数路由里没有 /sitemap-proxy"; exit 1; }
