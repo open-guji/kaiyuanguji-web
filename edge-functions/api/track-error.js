@@ -344,9 +344,15 @@ export async function onRequestGet(context) {
           status: 403, headers,
         });
       }
+      // X-Kyg-Shield 是缓存层回源密钥，不回显；resolvedIp 是限速等处实际采用的客户端 IP，shield 标明是否走了缓存层密钥
+      const echoed = Object.fromEntries(context.request.headers);
+      const shielded = Boolean(shieldClientIp(context.request));
+      if ('x-kyg-shield' in echoed) echoed['x-kyg-shield'] = '(已隐藏)';
       return new Response(JSON.stringify({
         eo: context.request.eo || null,
-        headers: Object.fromEntries(context.request.headers),
+        resolvedIp: getClientMeta(context.request).ip,
+        shield: shielded,
+        headers: echoed,
       }, null, 2), { status: 200, headers });
     }
 
