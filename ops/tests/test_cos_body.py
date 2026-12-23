@@ -45,6 +45,22 @@ class Rebody(unittest.TestCase):
         self.assertEqual(item['selector']['value'], 'xywh=800,0,400,600')
         self.assertEqual(new['items'][0]['bim:leaf'], {'leaf': 3, 'part': 'b'})   # 已有不动
 
+    def test_dead_thumbnail_dropped(self):
+        # 旧 300 宽缩略档已删：去掉 thumbnail；主图已指 srcbw 的册也要去（幂等地只剩这一处改动）；没有 thumbnail 的不动
+        cos = pm.bim_cos_page('0002', 4296, 6065, PUB, 'bk', '05')
+        c = canvas('0002', 4296, 6065, cos)
+        c['thumbnail'] = [{'id': 'https://d/iiif/bk/05/0002/full/300,/0/default.webp', 'type': 'Image'}]
+        new, st = B.rebody({'items': [c]})
+        self.assertNotIn('thumbnail', new['items'][0])
+        self.assertEqual(st['thumb'], 1)
+        again, st2 = B.rebody(new)
+        self.assertEqual((again, st2['thumb'], st2['already']), (new, 0, 1))
+        # 主图早已改过、只剩死缩略图
+        done = dict(new['items'][0], thumbnail=c['thumbnail'])
+        fixed, st3 = B.rebody({'items': [done]})
+        self.assertNotIn('thumbnail', fixed['items'][0])
+        self.assertEqual((st3['thumb'], st3['already']), (1, 1))
+
     def test_no_cos_untouched(self):
         c = canvas('0002', 100, 100, None)
         del c['bim:cos']

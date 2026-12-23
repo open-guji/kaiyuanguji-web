@@ -7,7 +7,9 @@
   · 整页图就是这一页（矩阵＝等比缩放、无偏移，单页扫描书）：主图＝Image（COS 整页图，宽高照实写）；
   · 整页图含好几个半叶（合扫页，四庫總目、史記等）：主图＝SpecificResource，source＝COS 整页图，
     selector＝FragmentSelector `xywh=`（canvas 四角按矩阵逆映射到整页图后取外接框，取整、夹在图内）；
-  · 去掉旧主图的 ImageService（info.json 已删）。
+  · 去掉旧主图的 ImageService（info.json 已删）；
+  · 去掉 canvas 的 `thumbnail`（指向旧 300 宽缩略档，同批已删，读出来是 404；站内不读它，外部查看器读到死链）。
+    不换成 1600 宽整页——缩略图字段为的是小，指大图没意义，没有缩略图 IIIF 也合法。
 幂等：主图已指 srcbw 的 canvas 不动。旧 manifest 备份到 <out>/backup/。
 
 用法：
@@ -75,13 +77,17 @@ def body_item(cos, cw, ch):
 def rebody(man):
     """manifest → (新 manifest, 统计)。"""
     new = json.loads(json.dumps(man))
-    st = {'canvases': 0, 'cos': 0, 'already': 0, 'image': 0, 'region': 0, 'no_leaf': 0}
+    st = {'canvases': 0, 'cos': 0, 'already': 0, 'image': 0, 'region': 0, 'no_leaf': 0, 'thumb': 0}
     for c in new.get('items') or []:
         st['canvases'] += 1
         cos = c.get('bim:cos')
         if not cos:
             continue
         st['cos'] += 1
+        # 旧缩略档已删：缩略图不指向 srcbw（只有 1600 一档）的一律去掉
+        if any('/srcbw/' not in (t.get('id') or '') for t in c.get('thumbnail') or []):
+            del c['thumbnail']
+            st['thumb'] += 1
         try:
             anno = c['items'][0]['items'][0]
             body = anno['body']
@@ -143,7 +149,7 @@ def main(argv=None):
             print(f'  ✗ 第 {v} 册：{e}', flush=True)
             continue
         rows.append((v, st))
-        n = st['image'] + st['region']
+        n = st['image'] + st['region'] + st['thumb']
         print(f'  {"✓" if n else "·"} 第 {v} 册：{json.dumps(st, ensure_ascii=False)}', flush=True)
         if not n:
             continue
@@ -160,9 +166,9 @@ def main(argv=None):
     summary = os.environ.get('GITHUB_STEP_SUMMARY')
     if summary:
         with open(summary, 'a', encoding='utf-8') as f:
-            f.write(f'### {a.book}：主图改指 COS 黑白整页\n\n| 册 | canvas | 有 bim:cos | 已改过 | 整页 | 区域 |\n|---|---|---|---|---|---|\n')
+            f.write(f'### {a.book}：主图改指 COS 黑白整页\n\n| 册 | canvas | 有 bim:cos | 已改过 | 整页 | 区域 | 去缩略图 |\n|---|---|---|---|---|---|---|\n')
             for v, st in rows:
-                f.write(f'| {v} | {st["canvases"]} | {st["cos"]} | {st["already"]} | {st["image"]} | {st["region"]} |\n')
+                f.write(f'| {v} | {st["canvases"]} | {st["cos"]} | {st["already"]} | {st["image"]} | {st["region"]} | {st["thumb"]} |\n')
     if a.upload and changed:
         cos = S.Cos()
         for v in changed:
