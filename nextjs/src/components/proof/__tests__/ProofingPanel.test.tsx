@@ -878,6 +878,25 @@ describe('同字归并（12-22 批量确认）', () => {
         expect(screen.queryByTestId('same-char-review')).toBeNull();
     });
 
+    it('建议從的格整个不进组（字表）；字形有争议（建议爾、候选里也有尔）的格不进组；建议字另有简体写法的组加红字提醒刻作简体的剔除，没有简体写法的不加', async () => {
+        loadProofing.mockResolvedValue(okc([
+            cd('3:1:1', '從', '久'), cd('3:1:2', '從', '久'), cd('3:1:3', '從'),         // 字表挡住
+            cd('3:4:1', '爾', '尔'), cd('3:4:2', '爾', '尔'), cd('3:4:3', '爾', '尔'),   // 都有争议：不成组
+            cd('3:2:1', '欽', '美'), cd('3:2:2', '欽', '美'), cd('3:2:3', '欽'),         // 欽：候选里没有钦，成组，加红字
+            cd('3:3:1', '天', '夭'), cd('3:3:2', '天', '夭'),                             // 天：没有简体写法
+        ]));
+        render(<ProofingClient book="b1" vol="vol01" />);
+        await screen.findByTestId('same-char-review');
+        const btns = () => [...screen.getByTestId('same-char-groups').querySelectorAll('button:not([data-testid])')] as HTMLElement[];
+        const text = btns().map(b => b.textContent).join(',');
+        expect(text).not.toContain('從');
+        expect(text).not.toContain('爾');
+        fireEvent.click(btns().find(b => (b.textContent ?? '').includes('欽'))!);
+        expect(screen.getByTestId('same-char-simp').textContent).toContain('簡體');
+        fireEvent.click(btns().find(b => (b.textContent ?? '').includes('天'))!);
+        expect(screen.queryByTestId('same-char-simp')).toBeNull();
+    });
+
     it('没有自己的框的格、占位符（〓）不进组；组多于 14 个时多的折起来', async () => {
         (global as { fetch?: unknown }).fetch = jest.fn().mockResolvedValue(okBatch(2));
         const base = [cd('3:1:1', '羨', '美'), cd('3:1:2', '羨', '美'), cd('3:1:3', '〓'), cd('3:1:4', '〓')];

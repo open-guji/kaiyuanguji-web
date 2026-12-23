@@ -3,7 +3,7 @@
  */
 import {
     itemFields, parsePending, parseCord, alignFacsToCord, resolveCrop, estimateBox, resolvePage, cropRect, versionKeys, pickProofingChapter, loadProofing, submitReview, candsShownOf,
-    proposedChar, groupable, sameCharGroups, groupPick, submitReviewBatch,
+    proposedChar, groupable, sameCharGroups, groupPick, submitReviewBatch, variantDisputed, GROUP_EXCLUDED_CHARS,
     parseExtras, parseCands, pickFields, candSourceWord, hardPairChoices, parsePending, whyLabel, whyLabels, boxInCrop, shownCandidates, preselect, ctxWorthShowing, proofInvite,
     readingOrder, cutConflict, chapterFileVariants, contextAround, attachPunct, positionIndex, pageColOf, classLabel, refOpLabel,
     parseProofIndex, proofState, loadProofIndex, loadLiveCounts, applyLiveCounts, loadProofIndexLive, resetProofIndexCache, loadPendingDoc, pickChapterByStem, canonicalProofVol, ALT_MAX,
@@ -282,6 +282,24 @@ describe('同字归并（12-22 批量确认）', () => {
         expect(groups.map(g => [g.char, g.items.map(c => c.a)])).toEqual([['曰', ['1:1:2', '1:1:3', '1:1:4']], ['羨', ['1:1:1', '1:1:5']]]);
         const skipped = sameCharGroups(cells as never, c => c.a === '1:1:4' || c.a === '1:1:5');
         expect(skipped.map(g => [g.char, g.items.length])).toEqual([['曰', 2]]);
+    });
+
+    it('variantDisputed：建议字另有简体写法、且这格候选里也有它（爾／尔）才算字形有争议；没有简体写法或候选里没有的不算', () => {
+        const simp = (t: string) => t.replace(/爾/g, '尔').replace(/欽/g, '钦');
+        expect(variantDisputed(withCands('1:1:1', '爾', '尔', '久') as never, simp)).toBe(true);
+        expect(variantDisputed(withCands('1:1:2', '爾', '久') as never, simp)).toBe(false);          // 候选里没有尔
+        expect(variantDisputed(withCands('1:1:3', '羨', '美') as never, simp)).toBe(false);          // 没有简体写法
+        expect(variantDisputed(cell('1:1:4', { c: '爾', libTop: [{ c: '尔', s: 0.8 }] }) as never, simp)).toBe(true);   // 字形库前几名里有也算
+        const cells = [withCands('1:1:1', '爾', '尔'), withCands('1:1:2', '爾', '尔'), withCands('1:1:3', '爾'), withCands('1:1:4', '爾')];
+        expect(sameCharGroups(cells as never, () => false).map(g => g.items.length)).toEqual([4]);
+        expect(sameCharGroups(cells as never, () => false, simp).map(g => g.items.map(c => c.a))).toEqual([['1:1:3', '1:1:4']]);
+    });
+
+    it('字表 GROUP_EXCLUDED_CHARS：建议字是「從」的格整个不进组，不管候选里有没有「从」', () => {
+        expect(GROUP_EXCLUDED_CHARS.has('從')).toBe(true);
+        expect(groupable(withCands('1:1:1', '從', '久') as never)).toBe(false);
+        expect(sameCharGroups([withCands('1:1:1', '從'), withCands('1:1:2', '從')] as never, () => false)).toEqual([]);
+        expect(groupable(withCands('1:1:1', '爾') as never)).toBe(true);
     });
 
     it('groupPick：字在这格候选里排第几就是第几名；不在候选里的看是不是机器读字；己已巳卡取组内字的序', () => {

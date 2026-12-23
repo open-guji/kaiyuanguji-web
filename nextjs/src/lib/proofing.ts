@@ -1354,22 +1354,53 @@ export function proposedChar(cell: PendingCell): string | null {
     return one(cell.cands?.list[0]?.c) ?? one(cell.ref?.c) ?? one(cell.c) ?? null;
 }
 
+/**
+ * 建议字在这张表里的格整个不进同字归并，仍逐格看（口径没定的简繁字对，先收紧；口径定了在这里增删）。
+ * 從：图上刻「从」还是「從」没有统一口径、也没有字对清单（GM4 12-23 查：康熙书文多照刻形录，03 册 从 99／從 9，04 册 从 96／從 36），
+ * 整组确认会把刻作「从」的格误并成「從」。
+ */
+export const GROUP_EXCLUDED_CHARS: ReadonlySet<string> = new Set(['從']);
+
 /** 这一格能不能进同字归并：要有条目、有建议的字（不是〓□之类占位）；复审格（再看一次／已有判断）、以前判过又切动了的格（stale）、切坏格都要读者逐格看，不收 */
 export function groupable(cell: PendingCell): boolean {
     const c = proposedChar(cell);
-    return !!cell.item && !cell.prior && !cell.note && !cell.stale && !isSegDefect(cell) && c !== null && !isPlaceholder(c);
+    return !!cell.item && !cell.prior && !cell.note && !cell.stale && !isSegDefect(cell) && c !== null && !isPlaceholder(c) && !GROUP_EXCLUDED_CHARS.has(c);
 }
 
 export interface SameCharGroup { char: string; items: PendingCell[] }
 
+/** 这格卡上出现过的所有单字（候选、参校本字、字形库前几名、机器读字）；判断「建议字的简体写法也在候选里」用 */
+function candChars(cell: PendingCell): Set<string> {
+    const out = new Set<string>();
+    const add = (c?: string) => { if (c && [...c].length === 1) out.add(c); };
+    for (const x of cell.cands?.list ?? []) add(x.c);
+    for (const x of cell.cand ?? []) add(x.c);
+    for (const x of cell.libTop ?? []) add(x.c);
+    add(cell.ref?.c);
+    add(cell.c);
+    return out;
+}
+
+/**
+ * 字形有争议：建议字另有简体（或常见俗写）写法，而这格的候选里同时有那个写法（如建议「從」、候选里也有「从」）。
+ * 这种格图上刻的多半就是简体写法，整组确认会把它们误并成繁体字，所以不进归并、仍逐格看。
+ * simp 是繁→简的转换（lib/server/simplify 的 toSimplified，转换前后等长）。
+ */
+export function variantDisputed(cell: PendingCell, simp: (text: string) => string): boolean {
+    const p = proposedChar(cell);
+    if (!p) return false;
+    const s = simp(p);
+    return s !== p && [...s].length === 1 && candChars(cell).has(s);
+}
+
 /**
  * 把能进归并的格按建议的字分组：只留 ≥2 格的组（一格的组没有「归并」可言），格数多的在前、同数按先出现的字排；组内保持原顺序。
- * skip 决定哪些格不参与（已回应、已挪去细看、已在快速确认里的）。
+ * skip 决定哪些格不参与（已回应、已挪去细看、已在快速确认里的）；给了 simp 就再挡掉字形有争议的格（variantDisputed）。
  */
-export function sameCharGroups(cells: PendingCell[], skip: (cell: PendingCell) => boolean): SameCharGroup[] {
+export function sameCharGroups(cells: PendingCell[], skip: (cell: PendingCell) => boolean, simp?: (text: string) => string): SameCharGroup[] {
     const m = new Map<string, PendingCell[]>();
     for (const cell of cells) {
-        if (skip(cell) || !groupable(cell)) continue;
+        if (skip(cell) || !groupable(cell) || (simp && variantDisputed(cell, simp))) continue;
         const c = proposedChar(cell)!;
         const arr = m.get(c);
         if (arr) arr.push(cell); else m.set(c, [cell]);
