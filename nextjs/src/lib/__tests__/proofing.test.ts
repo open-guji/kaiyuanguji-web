@@ -127,6 +127,27 @@ describe('cord / 裁剪', () => {
         expect(resolveCrop({ a: '11:1:3' } as PendingCell, c)?.box).toEqual([30, 30, 5, 5]);           // 没有 u：按格号
         expect(resolveCrop({ a: '11:1:1', u: 843, box: [1, 2, 3, 4] } as PendingCell, c)?.box).toEqual([1, 2, 3, 4]);   // 条目自带 box 最优先
     });
+    it('条目自带框 cutbox：右上原点 bbox 换成左上 xywh；wh 与 cord canvas 不等不用；cells_sha 对不上才 stale', () => {
+        const c = parseCord({ pages: [{ page: 11, cells_sha: 'S1@alt6,12+9f', canvas: { seq: '0011', width: 2532, height: 4084 },
+            cells: [{ a: '11:1:1', box: [2198, 699, 171, 163] }] }] });
+        expect(c.pageSha?.get(11)).toBe('S1@alt6,12+9f');
+        const cut = (o: Record<string, unknown>) => ({ a: '11:1:1', cutbox: { space: 'raw_page_px@top-right', bbox: [163, 699, 334, 862], wh: [2532, 4084], ...o } }) as unknown as PendingCell;
+        const r = resolveCrop(cut({ cells_sha: 'S1@alt6,12+9f' }), c)!;
+        expect(r.box).toEqual([2198, 699, 171, 163]);                  // W−x1＝2532−334，宽＝334−163
+        expect(r.stale).toBeUndefined();
+        expect(resolveCrop(cut({ cells_sha: 'OLD' }), c)?.stale).toBe(true);
+        expect(resolveCrop(cut({ wh: [2000, 4084] }), c)?.box).toEqual([2198, 699, 171, 163]);   // wh 对不上：不用条目框，退回 cord（同值）
+        expect(resolveCrop(cut({ wh: [2000, 4084] }), c)?.stale).toBe(true);                    // 退回按格号取、该页有 @alt：提示
+        const tl = resolveCrop({ a: '11:1:1', cutbox: { space: 'page_px@top-left', bbox: [10, 20, 30, 40] } } as unknown as PendingCell, c)!;
+        expect(tl.box).toEqual([10, 20, 30, 40]);
+        expect(resolveCrop({ a: '11:1:1', cutbox: { space: 'weird', bbox: [1, 2, 3, 4] } } as unknown as PendingCell, c)?.box).toEqual([2198, 699, 171, 163]);
+    });
+    it('parseExtras 收 cutbox，形状不对不收；旧 cord（没有 cells_sha）不提示', () => {
+        expect(parseExtras({ cutbox: { space: 'page_px@top-left', bbox: [1, 2, 3, 4], cells_sha: 'x' } }).cutbox).toEqual({ space: 'page_px@top-left', bbox: [1, 2, 3, 4], cells_sha: 'x' });
+        expect(parseExtras({ cutbox: { space: 'page_px@top-left', bbox: [1, 2, 3] } }).cutbox).toBeUndefined();
+        const old = parseCord({ pages: [{ page: 3, canvas: { seq: '0003', width: 1000, height: 1500 }, cells: [{ a: '3:1:1', box: [1, 2, 3, 4] }] }] });
+        expect(resolveCrop({ a: '3:1:1', cutbox: { space: 'page_px@top-left', bbox: [5, 6, 7, 8], cells_sha: 'z' } } as unknown as PendingCell, old)?.stale).toBeUndefined();
+    });
     it('cord 坏数据不抛', () => {
         expect(() => parseCord({ pages: [null, { page: 'x' }, { page: 1, cells: 3 }] })).not.toThrow();
         expect(() => parseCord(null)).not.toThrow();
