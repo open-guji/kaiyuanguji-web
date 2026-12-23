@@ -80,6 +80,7 @@ jobs:
           RUN_ID: ${{ github.run_id }}
           IN_HEAD: ${{ inputs.head_text }}
           REPAIR_SINCE: ${{ inputs.repair_since }}
+          DRY_RUN_IN: ${{ inputs.dry_run }}
         run: |
           set -u
           PREFIX=''; [ "$TARGET" = staging ] && PREFIX=staging
@@ -88,7 +89,7 @@ jobs:
           # 全量在跑或排队：让路
           BUSY=$(gh run list --workflow data.yml --limit 20 --json databaseId,status \
                    --jq '[.[] | select(.status == "in_progress" or .status == "queued" or .status == "waiting" or .status == "pending")] | length' 2>/dev/null || echo 0)
-          if [ "${BUSY:-0}" -gt 0 ] && [ "$TARGET" != staging ]; then echo "· data.yml 有 $BUSY 个 run 在跑或排队：让路"; exit 0; fi
+          if [ "${BUSY:-0}" -gt 0 ] && [ "$TARGET" != staging ] && [ "$DRY_RUN_IN" != true ]; then echo "· data.yml 有 $BUSY 个 run 在跑或排队：让路"; exit 0; fi
           DATA_ORIGIN=$(node -e "import('./config/hosts.mjs').then(m=>console.log(m.DATA_ORIGIN))")
           P="${PREFIX:+$PREFIX/}"
           BASE=$(curl -sf --max-time 30 "$DATA_ORIGIN/${P}latest.json?cb=$(date +%s)" | python3 -c "import json,sys; print(json.load(sys.stdin).get('textCommitId',''))" 2>/dev/null || true)
