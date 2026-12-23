@@ -10,8 +10,9 @@
  *   { schema:1, createdAt, indexerVersion, renderRunId, commits:{draft,prod,text,derived},
  *     counts:{idx:n}, sha256:{idx:hex}, editionStats:{total,present,positive}, partial:bool }
  *   renderRunId＝GITHUB_RUN_ID：下一次增量靠它找到这一代的哈希（diff-docs.mjs）。
- * 退出码：1 参数／环境错误；5 派生产物缺失或与源仓 commit 不符（同 full-reindex）。
+ * 退出码：1 参数／环境错误；5 派生产物缺失或与源仓 commit 不符（同 full-reindex）；6 暂缓表写坏了或取不到线上 latest.json。
  */
+import { holdView } from '../ops/apply-hold.mjs';
 import { createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { createGzip } from 'node:zlib';
 import { createHash } from 'node:crypto';
@@ -197,6 +198,16 @@ if (import.meta.url === `file://${process.argv[1]}`) {
         });
         if (problem && process.env.ALLOW_NO_DERIVED !== '1') { console.error(`❌ 产物准入失败：${problem}`); process.exit(5); }
     }
-    const m = await renderDocs({ draftDir, prodDir, textDir, derivedDir, outDir, limit, only });
+    // 按册暂缓表（GUJI-856，docs/publish-hold.md）：book-text 根的 publish-hold.json 有行时，暂缓的册读钉住的旧版（与线上数据一致），
+    // 新册不索引、也不删旧册；表空或没有这张表＝原目录。表写坏了／线上取不到＝整趟停下（退出 6），不悄悄退回读 main。
+    let hold = { dir: textDir, cleanup() {}, held: [] };
+    if (textDir && existsSync(textDir)) {
+        try { hold = await holdView(textDir, { latestUrl: process.env.HOLD_LATEST_URL || undefined }); }
+        catch (e) { console.error(`❌ 暂缓表：${e.message}`); process.exit(6); }
+        if (hold.held.length) console.log(`⏸  暂缓 ${hold.held.length} 册（读钉住的旧版）：${hold.held.map((h) => `${h.book}/${h.vol}`).join('、')}`);
+    }
+    let m;
+    try { m = await renderDocs({ draftDir, prodDir, textDir: hold.dir, derivedDir, outDir, limit, only }); }
+    finally { hold.cleanup(); }
     console.log(`✅ render-docs 完成：${JSON.stringify(m.counts)}  indexerVersion=${m.indexerVersion}`);
 }

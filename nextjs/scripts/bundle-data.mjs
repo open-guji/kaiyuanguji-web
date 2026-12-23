@@ -641,6 +641,9 @@ function bundleVersion() {
         productionCommitId,
         textCommitId,
         bundleDate: version.bundleDate,
+        // 按册暂缓表（ops/apply-hold.mjs 写的状态文件）：这趟实际钉住旧版的册。下一趟发布靠它认出「表里删了＝已解除」要补发。
+        // 没跑暂缓逻辑（本地打包等）就不写这个字段。
+        ...(process.env.HOLD_STATE_FILE ? { heldVolumes: JSON.parse(readFileSync(process.env.HOLD_STATE_FILE, 'utf-8')).held } : {}),
         // 首屏种子开关：只在 bundleL1 的 seed 循环全部跑完（无抛错）后才写，见 lib/read-seed.mjs、src/lib/server/read-seed.ts
         ...(readSeedReady ? { readSeed: READ_SEED_VERSION } : {}),
         // 有文本但没生成种子的条目 id（有上限，超了就不写，网页退回「取不到记 1 小时」）

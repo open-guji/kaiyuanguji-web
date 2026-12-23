@@ -429,10 +429,25 @@ class DataWorkflowCheckOnly(unittest.TestCase):
             perms = job.get('permissions') or {}
             if name == 'check':
                 self.assertEqual(perms, {'contents': 'read', 'issues': 'write', 'actions': 'read'}, name)
-            elif name == 'alert-data':
+            elif name in ('alert-data', 'hold-remind'):
                 self.assertEqual(perms, {'contents': 'read', 'issues': 'write'}, name)
             else:
                 self.assertNotIn('issues', perms, name)
+
+    def test_publish_hold_applied_after_clone_and_before_bundle(self):
+        # 按册暂缓表（GUJI-856）：book-text 克隆后、任何读它的步骤（build_derived／入库／打包）之前，把暂缓的册换回钉住的旧版
+        names = [s.get('name') for s in self.wf['jobs']['package']['steps']]
+        i = names.index('Apply publish hold')
+        self.assertGreater(i, names.index('Clone index data repos'))
+        self.assertLess(i, names.index('Bundle data'))
+        for n in names[names.index('Clone index data repos') + 1:i]:
+            self.assertNotIn('Bundle', n)
+            self.assertNotIn('Build derived', n)
+        hold = self.wf['jobs']['package']['steps'][i]
+        self.assertNotIn('secrets.', str(hold))
+        self.assertIn('--from-live', hold['run'])   # flow=index 钉住旧提交时按线上记的
+        self.assertIn('HOLD_STATE_FILE', hold['run'])
+        self.assertEqual(self.wf['jobs']['package']['outputs']['hold_stale'], '${{ steps.hold.outputs.stale }}')
 
     def test_refresh_job_runs_no_data_repo_code_and_scopes_secrets(self):
         steps = self.wf['jobs']['refresh']['steps']

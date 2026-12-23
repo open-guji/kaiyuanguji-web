@@ -58,6 +58,18 @@ class DataFastWorkflow(unittest.TestCase):
         self.assertIn('-eq 3', sync)
         self.assertIn('published=false', sync)
 
+    def test_publish_hold_applied_between_clone_and_bundle_and_recorded_on_sync(self):
+        names = [s.get('name') for s in self.steps]
+        self.assertGreater(names.index('Apply publish hold'), names.index('Clone book-text'))
+        self.assertLess(names.index('Apply publish hold'), names.index('Bundle changed items only'))
+        hold = [s for s in self.steps if s.get('name') == 'Apply publish hold'][0]
+        self.assertNotIn('secrets.', str(hold))
+        self.assertIn('--fast-list', hold['run'])
+        sync = [s for s in self.steps if s.get('name') == 'Sync changed items to Tencent COS'][0]
+        self.assertIn('HOLD_STATE_FILE', sync['env'])
+        # 表写坏了：整趟停下，兜底不再派一次必然同样失败的全量
+        self.assertIn("hold_error != 'true'", self.wf['jobs']['fallback']['if'])
+
     def test_refresh_only_after_publish(self):
         r = self.wf['jobs']['refresh']
         self.assertIn("needs.fast.outputs.published == 'true'", r['if'])
