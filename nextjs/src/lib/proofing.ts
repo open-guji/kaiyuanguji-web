@@ -1354,10 +1354,24 @@ export async function submitReviewBatch(drafts: ReviewDraft[], aid: string, fetc
 // ---- 同字归并（Sheldon 12-22：待审页加批量确认）----
 // 同一个字的格排成一组，读者看每格裁图、剔除不对的，一次确认；确认后拆成每格一张普通票（choice=char、带各格自己的候选名次与 item／u／page_sha），后端不用懂「组」。
 
-/** 一格「建议的字」：候选名次第一的字，没有候选取参校本字，再没有取机器读字（都只收单字） */
+/** 参校本（整理本）给这一格的字：`ref.c`，没有取候选里带 ref 来源的那个字；只收单字。与候选先后无关 */
+export function refCharOf(cell: PendingCell): string | null {
+    const one = (c?: string): string | null => (c && [...c].length === 1 ? c : null);
+    return one(cell.ref?.c) ?? one(cell.cands?.list.find(x => x.src?.includes('ref'))?.c) ?? null;
+}
+
+/** 这一格的候选带不带单字识别（glyph_ocr）名次：带了才说明识别那一路参与过 */
+export function hasOcr(cell: PendingCell): boolean {
+    return !!cell.cands?.list.some(x => x.ocr);
+}
+
+/**
+ * 一格「建议的字」：有参校本字就取参校本字（不看候选先后，12-23 manager 要调候选顺序、识别首选可能排到第一，不能让建议字跟着变）；
+ * 没有参校本字取候选名次第一的字，再没有取机器读字（都只收单字）
+ */
 export function proposedChar(cell: PendingCell): string | null {
     const one = (c?: string): string | null => (c && [...c].length === 1 ? c : null);
-    return one(cell.cands?.list[0]?.c) ?? one(cell.ref?.c) ?? one(cell.c) ?? null;
+    return refCharOf(cell) ?? one(cell.cands?.list[0]?.c) ?? one(cell.c) ?? null;
 }
 
 /**
@@ -1370,7 +1384,7 @@ export const GROUP_EXCLUDED_CHARS: ReadonlySet<string> = new Set(['從']);
 /** 这一格能不能进同字归并：要有条目、有建议的字（不是〓□之类占位、不在字表、机器证据不与建议字打架）；复审格（再看一次／已有判断）、以前判过又切动了的格（stale）、切坏格都要读者逐格看，不收 */
 export function groupable(cell: PendingCell): boolean {
     const c = proposedChar(cell);
-    return !!cell.item && !cell.prior && !cell.note && !cell.stale && !isSegDefect(cell) && c !== null && !isPlaceholder(c) && !GROUP_EXCLUDED_CHARS.has(c) && !evidenceDisputed(cell);
+    return !!cell.item && !cell.prior && !cell.note && !cell.stale && !isSegDefect(cell) && c !== null && !isPlaceholder(c) && !GROUP_EXCLUDED_CHARS.has(c) && !ocrUnbacked(cell) && !evidenceDisputed(cell);
 }
 
 export interface SameCharGroup { char: string; items: PendingCell[] }
@@ -1390,9 +1404,19 @@ export function evidenceDisputed(cell: PendingCell): boolean {
     const list = cell.cands?.list;
     const p = proposedChar(cell);
     if (!list || !p) return false;
+    // 有参校本字时，识别首选（rank 1，不论把握多少）必须就是它：不同就逐格看（从／從 这类即使识别排第一、参校本排别处，也不整组确认）
+    if (refCharOf(cell) && hasOcr(cell) && list.find(x => x.c === p)?.ocr?.rank !== 1) return true;
     if (list.some(x => x.c !== p && x.ocr?.rank === 1 && x.ocr.s >= GROUP_OCR_MIN)) return true;
     const mine = list.find(x => x.c === p)?.a;
     return list.some(x => x.c !== p && x.a !== undefined && x.a >= GROUP_LIB_MIN && (mine === undefined || mine < x.a - GROUP_LIB_GAP));
+}
+
+/**
+ * 有识别（glyph_ocr）名次、却没有参校本字：建议字只剩候选首位，而候选首位会被调成识别首选，整组就等于「全按识别确认」，没有第二路证据，不进归并。
+ * 没有识别名次的书（汉书等）照旧按候选首位。
+ */
+export function ocrUnbacked(cell: PendingCell): boolean {
+    return hasOcr(cell) && !refCharOf(cell);
 }
 
 /**
