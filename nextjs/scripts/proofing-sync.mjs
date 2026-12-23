@@ -19,6 +19,7 @@
  *   PROOF_WS_AUTO（同上；工作流按 book-text 的 is_original 书自动推出，并入 PROOF_WS）。有待审条目但不在这两项里的工作区只记问题、不发
  *   opinions：SITE_BASE（默认正式站 SITE_ORIGIN；旧域名 www.kaiyuanguji.com 的 /api/* 在国内 404，GUJI-706）、FEEDBACK_ADMIN_TOKEN
  *   publish ：COS_SECRET_ID／COS_SECRET_KEY／COS_BUCKET、COS_REGION（默认 ap-shanghai）、COS_PATH_PREFIX（staging 演练）
+ *   TABLE_TODO_WS（表册页待录清单再收这几个工作区，逗号分隔；并上 PROOF_WS）
  *   FIX_BOOKS（收改字意见的书，逗号分隔，默认 96mid1ogzk；快照写在 FIX_WS 工作区，缺省＝FIX_BOOKS 第一本书的 id）
  *   ONLY：只发这几本书或这几章（`96mid1ogzk` 或 `96mid1ogzk/006`，逗号分隔）。opinions 只拉这几本书的票，publish 只改这几章在 index.json 里的条目；
  *         改字意见、处理结论两项跳过（它们按书每日跑）。`guji land` 对账后用，一两分钟上线
@@ -26,6 +27,7 @@
  */
 import { appendFileSync, writeFileSync } from 'node:fs';
 import { collectPendings, onlyFilter, syncOpinions, publishPendings, syncStatus, syncFixes, publishFixes, summarize } from './lib/proofing-sync-run.mjs';
+import { publishTableTodo } from './lib/table-todo-sync.mjs';
 import { SITE_ORIGIN, DATA_ORIGIN } from '../../config/hosts.mjs';
 
 const PARTS = process.env.PARTS || 'all';
@@ -35,6 +37,8 @@ const csv = (v) => String(v || '').split(',').map((s) => s.trim()).filter(Boolea
 // 基础清单 PROOF_WS ＋ 自动清单 PROOF_WS_AUTO（工作流从 book-text 里 is_original 的书推出，ops/iiif/original_books.py）
 const BASE_WS = csv(process.env.PROOF_WS || 'beixing-guben');
 const WS = [...new Set([...BASE_WS, ...csv(process.env.PROOF_WS_AUTO)])];
+// 表册页「待录」清单（GUJI-836）：中心库 feedback/lists/table_todo/<书>.json → COS proof/table_todo/<书>.json。收哪几本书：PROOF_WS ∪ TABLE_TODO_WS（逗号分隔）
+const TABLE_TODO_WS = [...new Set([...WS, ...csv(process.env.TABLE_TODO_WS)])];
 const FIX_BOOKS = (process.env.FIX_BOOKS || '96mid1ogzk').split(',').map((s) => s.trim()).filter(Boolean);
 // 改字意见／处理结论的快照写在哪个工作区：缺省＝FIX_BOOKS 第一本书的工作区（2026-10-28 起工作区 id＝书 id；四庫總目已从 siku-zongmu 改名）
 const FIX_WS = process.env.FIX_WS || FIX_BOOKS[0];
@@ -171,17 +175,19 @@ const status = doOpinions && !ONLY ? await syncStatus({ worker, site, ws: FIX_WS
 const fixes = doOpinions && !ONLY ? await syncFixes({ worker, kv, ws: FIX_WS, books: FIX_BOOKS, dryRun: DRY_RUN }) : null;
 const fixesPublish = doPublish && !ONLY ? await publishFixes({ worker, cos: cosOps, ws: FIX_WS, books: FIX_BOOKS, proofPrefix: PROOF_PREFIX, dryRun: DRY_RUN }) : null;
 
-let md = summarize({ ws: WS, proofPrefix: PROOF_PREFIX, dryRun: DRY_RUN, entries, collectProblems: problems, opinions, publish, fixes, fixesPublish, status });
+const tableTodo = doPublish && !ONLY ? await publishTableTodo({ worker, cos: cosOps, wsList: TABLE_TODO_WS, proofPrefix: PROOF_PREFIX, dryRun: DRY_RUN }) : null;
+
+let md = summarize({ ws: WS, proofPrefix: PROOF_PREFIX, dryRun: DRY_RUN, entries, collectProblems: problems, opinions, publish, fixes, fixesPublish, status, tableTodo });
 console.log(md);
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, md);
 // 这次传了的文件逐行写成完整地址，给工作流下一步清 CDN 用：数据域名的节点不认源站 max-age=300（10-21 实测旧单缓存了 14 小时）
 if (process.env.PURGE_URLS_OUT) {
     // 只发某几章（重出单）时，COS 上已有的图也清一遍：图可能先于单子上传、刚上传时被探测过，CDN 缓存了 403（10-25 vol11–13 实测 50 分钟没好）
     // 但这次一个文件都没上传时不清：否则重复触发会白烧 EdgeOne purge_url 日配额（1000/天，11-25 烧光导致发站失败）
-    const keys = DRY_RUN ? [] : [...(publish?.put || []), ...(fixesPublish?.put || [])];
+    const keys = DRY_RUN ? [] : [...(publish?.put || []), ...(fixesPublish?.put || []), ...(tableTodo?.put || [])];
     writeFileSync(process.env.PURGE_URLS_OUT, keys.map((k) => `${DATA_ORIGIN}/${PROOF_PREFIX}${k}\n`).join(''));
 }
 for (const p of problems) console.log(`::warning::${p}`);
-const errors = [...(opinions?.problems || []), ...(publish?.failed || []), ...(status?.problems || []), ...(fixes?.problems || []), ...(fixesPublish?.failed || [])];
+const errors = [...(opinions?.problems || []), ...(publish?.failed || []), ...(status?.problems || []), ...(fixes?.problems || []), ...(fixesPublish?.failed || []), ...(tableTodo?.failed || [])];
 for (const e of errors) console.log(`::error::${e}`);
 process.exit(errors.length ? 1 : 0);
