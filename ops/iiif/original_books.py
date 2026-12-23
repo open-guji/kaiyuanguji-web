@@ -16,8 +16,9 @@ import os
 import re
 import sys
 
-# 旧工作区名：这两本的中心库工作区不叫书 id（历史原因），改名前照旧
-WS_ALIAS = {'96mid1ogzk': 'siku-zongmu', '988g7gsqhd': 'beixing-guben'}
+# 旧工作区名：这一本的中心库工作区不叫书 id（历史原因），改名前照旧。
+# 四庫總目 96mid1ogzk 的工作区已从 siku-zongmu 改名为书 id（中心库 12-23 查 workspaces 表：只有 96mid1ogzk，没有 siku-zongmu），别再映射
+WS_ALIAS = {'988g7gsqhd': 'beixing-guben'}
 PREFIX = re.compile(r'^開源古籍\s*CV\s*整理\s*[（(](.*)[）)]\s*$')
 
 
@@ -59,7 +60,7 @@ def scan(root):
 
 
 def proof_ws(books):
-    """中心库工作区 id 列表（每本自做书一个；旧的两本用旧名）。"""
+    """中心库工作区 id 列表（每本自做书一个；北行日錄用旧名）。"""
     return [WS_ALIAS.get(b, b) for b in books]
 
 
