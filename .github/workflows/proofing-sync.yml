@@ -8,6 +8,7 @@ name: proofing-sync
 #   publish 步把它发成公开清单 proof/fixes/<书>.json（讨论区读者意见区读，原整册意见页 /feedback/text）。收哪几部书见 FIX_BOOKS。
 # 另（M11 B2，GUJI-714）：opinions 步读中心库 feedback/lists/web/<书>/status.jsonl（cv `guji opinions publish-status` 写的处理结论），
 #   与 KV 现状比，不同的才 POST /api/fixes（状态＋整理组回复）；publish 步把状态并进公开清单。
+# 另（GUJI-836）：publish 步把中心库 feedback/lists/table_todo/<书>.json 发成 proof/table_todo/<书>.json（阅读页把清单里全空页的占位换成「待錄」）。
 # 两步各自只拿自己要的密钥；COS 密钥只在 publish 步骤的 step 级 env。
 # 中心库用的就是网站管理令牌 FEEDBACK_ADMIN_TOKEN（用户 10-19 定复用，Worker TOKENS_WEB_JSON 里登记为 web 角色），不另设 secret。
 # 10-19 staging 真跑通过（11 票进中心库、staging/proof/ 可读）后直接开定时，不再要仓库变量。
@@ -52,6 +53,8 @@ jobs:
       # 仓库变量 PROOF_WS 管基础清单；新书的工作区不再手工登记：下面「自做书名单」一步从 book-text 里 is_original 的书推出，
       # 写进 PROOF_WS_AUTO（脚本去重；自动推出的工作区列不出来只记警告）。新书进了 book-text（dev 或 main）就自动入列
       FIX_BOOKS: ${{ vars.FIX_BOOKS || '96mid1ogzk' }}
+      # 表册页「待录」清单（GUJI-836）：中心库 feedback/lists/table_todo/<书>.json 发成 proof/table_todo/<书>.json；除 PROOF_WS 外再收这几个（汉书、史記）
+      TABLE_TODO_WS: ${{ vars.TABLE_TODO_WS || '988g89tszv,988g3f0wsu' }}
       DRY_RUN: ${{ (github.event_name == 'workflow_dispatch' && inputs.dry_run) && '1' || '0' }}
       ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.only || '' }}
     steps:
@@ -76,7 +79,7 @@ jobs:
       - name: Unit tests (proofing-sync)
         id: tests
         working-directory: nextjs
-        run: node --test scripts/lib/proofing-sync.test.mjs scripts/lib/fixes-sync.test.mjs scripts/lib/proofing-smoke.test.mjs
+        run: node --test scripts/lib/proofing-sync.test.mjs scripts/lib/fixes-sync.test.mjs scripts/lib/table-todo-sync.test.mjs scripts/lib/proofing-smoke.test.mjs
       - name: Opinions → central DB
         id: opinions
         if: github.event_name == 'schedule' || inputs.parts != 'publish'

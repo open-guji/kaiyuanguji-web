@@ -230,7 +230,7 @@ export async function publishFixes({ worker, cos, ws, books, proofPrefix, dryRun
 }
 
 /** run 摘要（markdown），只有计数 */
-export function summarize({ ws, proofPrefix, dryRun, entries, collectProblems, opinions, publish, fixes, fixesPublish, status }) {
+export function summarize({ ws, proofPrefix, dryRun, entries, collectProblems, opinions, publish, fixes, fixesPublish, status, tableTodo }) {
     const L = [];
     L.push(`### proofing-sync（工作区 ${ws.join('、')}${dryRun ? '，演练：不写' : ''}）`);
     L.push(`待审条目 ${entries.length} 章，开着的条目合计 ${entries.reduce((s, e) => s + e.n, 0)}`);
@@ -260,6 +260,11 @@ export function summarize({ ws, proofPrefix, dryRun, entries, collectProblems, o
     if (fixesPublish) {
         L.push('', `#### 意见清单 → COS \`${proofPrefix}fixes/\``, `上传 ${fixesPublish.put.length} · 相同跳过 ${fixesPublish.same.length} · 失败 ${fixesPublish.failed.length}`);
         for (const p of fixesPublish.failed) L.push(`- ❌ ${p}`);
+    }
+    if (tableTodo) {
+        L.push('', `#### 表册页待录清单 → COS \`${proofPrefix}table_todo/\``, `上传 ${tableTodo.put.length} · 相同跳过 ${tableTodo.same.length} · 失败 ${tableTodo.failed.length}`);
+        for (const [ws, n] of Object.entries(tableTodo.pages || {})) L.push(`- ${ws}：${n} 页`);
+        for (const p of tableTodo.failed) L.push(`- ❌ ${p}`);
     }
     return L.join('\n') + '\n';
 }

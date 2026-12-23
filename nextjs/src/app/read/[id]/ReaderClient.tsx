@@ -29,6 +29,7 @@ import { cellLinkPlugin } from './plugins/cell-link-plugin';
 import { anchorToU, EMPTY_U_INDEX, type UIndex } from '@/lib/cell-u';
 import { fulltextPlugin } from './plugins/fulltext-plugin';
 import { siteVersionPlugin } from './plugins/site-version-plugin';
+import { tableTodoPlugin } from './plugins/table-todo-plugin';
 import { createSourceStore, sourcePlugin } from './plugins/source-plugin';
 import type { ReaderPlugin } from 'book-index-ui';
 import { createCompareStore, useComparePlugin } from '@/components/compare/compare-plugin';
@@ -330,7 +331,7 @@ function Reader({ id, initial, bookTitle, edition, sources, seed, lead }: Reader
     useEffect(() => { sourceStore.set(sourceState); });
     const sourcePlg = useMemo(() => sourcePlugin(sourceStore), [sourceStore]);
     const plugins = useMemo<ReaderPlugin[]>(
-        () => [sourcePlg, downloadPlg, versionChipPlugin, fontPlugin, reportPlg, cellLinkPlg, fulltextPlugin, siteVersionPlugin, ...(proof.on !== null ? [proofPlg] : []), ...(comparePlugin ? [comparePlugin] : [])],
+        () => [sourcePlg, downloadPlg, versionChipPlugin, fontPlugin, reportPlg, cellLinkPlg, fulltextPlugin, siteVersionPlugin, tableTodoPlugin, ...(proof.on !== null ? [proofPlg] : []), ...(comparePlugin ? [comparePlugin] : [])],
         [sourcePlg, downloadPlg, reportPlg, cellLinkPlg, proofPlg, comparePlugin, proof.on !== null], // eslint-disable-line react-hooks/exhaustive-deps
     );
 
