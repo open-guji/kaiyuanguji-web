@@ -27,7 +27,7 @@
 import '@/lib/server/local-public-data'; // 本地联调读 public/data/（KYG_LOCAL_PUBLIC_DATA=1）；正式构建不生效
 import { cache } from 'react';
 import type { Metadata } from 'next';
-import { notFound, permanentRedirect } from 'next/navigation';
+import { notFound } from 'next/navigation';
 import RedirectNotice from '@/components/common/RedirectNotice';
 import { PROOF_BASE } from '@/lib/proofing';
 import { getBookVersionServer, getCurrentJsonServer, getCurrentTextHeadServer, getCurrentTextServer, getCurrentUrlServer, getItemServer, getLatestServer, getPromotionServer } from '@/lib/server/item-data';
@@ -38,6 +38,7 @@ import { resolveItemRedirect } from '@/lib/server/item-redirect';
 import { legacyMarkdownName, markdownPagePath } from '@/lib/markdown-pages';
 import { chapterFallbackLabel, dedupeChapterLabel, parseReaderSegments, readerPath, readerTitle, readerVersionName, type ReaderSel } from '@/lib/reader-route';
 import ReaderClient from '../ReaderClient';
+import LegacyReaderQuery from '../LegacyReaderQuery';
 import { preloadReader, SEED_INDEX_MAX, SEED_TEXT_MAX } from '../preload';
 import { seedCallKey, type ReaderSeed } from '../reader-seed';
 import { leadParagraphs, leadText } from '@/lib/reader-lead';
@@ -89,7 +90,8 @@ const PRELOAD_BUDGET_MS = 4000;
 async function loadUncached(id: string, seg: string[] | undefined): Promise<Loaded | null> {
     const parsed = parseReaderSegments(id, seg);
     if (!parsed) return null;
-    if ('redirect' in parsed) permanentRedirect(parsed.redirect);
+    // 写了 default 的旧形式在 legacyRedirectTarget 里先处理（页面出提示页），到不了这里
+    if ('redirect' in parsed) return null;
     const { sel } = parsed;
 
     // overview#322 方案 D：分段计时（只记录，见 lib/server/render-timing.ts）
@@ -166,16 +168,25 @@ async function preloadUncached(id: string, s: Loaded): Promise<ReaderSeed> {
     }
 }
 
-/** 旧的说明页地址（/read/assistant 等）落到这里：308 到 /read/md/<名> */
-function redirectLegacyMarkdown(id: string, seg: string[] | undefined) {
-    if (seg && seg.length > 0) return;
-    const name = legacyMarkdownName(id);
-    if (name) permanentRedirect(markdownPagePath(name));
+/**
+ * 旧地址的新位置（不查数据，字符串换算）：
+ *   - 旧的说明页 /read/assistant、/read/assistant.md → /read/md/<名>
+ *   - /read/<id>/default[/章] → 不带 default 的形式
+ * 12-23 起不再由中间件 308（/read 退出中间件），也不在这里抛 redirect（ISR 里抛会把 Location 写两遍）：页面出提示页自己跳。
+ */
+function legacyRedirectTarget(id: string, seg: string[] | undefined): string | null {
+    if (!seg || seg.length === 0) {
+        const name = legacyMarkdownName(id);
+        return name ? markdownPagePath(name) : null;
+    }
+    const parsed = parseReaderSegments(id, seg);
+    return parsed && 'redirect' in parsed ? parsed.redirect : null;
 }
 
 async function buildMetadata({ params }: Props): Promise<Metadata> {
     const { id, seg } = await params;
-    redirectLegacyMarkdown(id, seg);
+    const moved = legacyRedirectTarget(id, seg);
+    if (moved) return { title: '頁面已遷移', robots: { index: false, follow: true }, alternates: { canonical: moved } };
     const s = await load(id, seg);
     if (!s) return { title: getSiteT('zh-Hans')('seo.notFound'), robots: { index: false, follow: false } };
     if (s.redirectTo) return { title: '頁面已遷移', robots: { index: false, follow: true }, alternates: { canonical: s.redirectTo } };
@@ -323,7 +334,8 @@ function NoSiteText({ id, title }: { id: string; title: string }) {
 
 export default async function ReaderPage({ params }: Props) {
     const { id, seg } = await params;
-    redirectLegacyMarkdown(id, seg);
+    const moved = legacyRedirectTarget(id, seg);
+    if (moved) return <RedirectNotice to={moved} />;
     const s = await load(id, seg);
     if (!s) notFound();
     if (s.redirectTo) return <RedirectNotice to={s.redirectTo} />;
@@ -355,6 +367,8 @@ export default async function ReaderPage({ params }: Props) {
             {font && <style id="kyg-chapter-font" dangerouslySetInnerHTML={{ __html: chapterFontCss(font) }} />}
             {/* overview#322 方案 D：首次渲染的分段计时（Server-Timing 语法），不渲染、不参与交互 */}
             <script type="application/json" id="kyg-render-timing" dangerouslySetInnerHTML={{ __html: JSON.stringify(timing) }} />
+            {/* 旧地址 /read/<id>?kind=…&key=…&juan=…（原由中间件 308，12-23 起页面里自己跳；没有旧参数时什么都不做） */}
+            {s.checked.manifest?.versions && <LegacyReaderQuery id={id} versions={s.checked.manifest.versions.map(({ key, kind, source }) => ({ key, kind, source }))} />}
         </>
     );
 }

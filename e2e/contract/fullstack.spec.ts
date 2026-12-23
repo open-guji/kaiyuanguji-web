@@ -395,23 +395,24 @@ test.describe('新架构：阅读页 /read/<id>[/<key>][/<章>]（overview#307�
         expect(canonicalHref(await short.text()), '短地址的 canonical 指向第一章的完整形式').toMatch(new RegExp(`/read/${C.id}/\\d+$`));
     });
 
-    test('/read/<id>/default/… 308 到不带 default 的形式', async ({ request }) => {
+    // 12-23 起 /read、/item 退出中间件（每个请求少一次边缘函数调用）：旧形式不再 308，页面出 200 的提示页自己跳
+    test('/read/<id>/default/… 出 200 提示页，meta refresh 指向不带 default 的形式', async ({ request }) => {
         await requireNewTextData(request, C.id, 'default 重定向');
         for (const [from, to] of [
             [`/read/${C.id}/default`, `/read/${C.id}`],
             [`/read/${C.id}/default/${chapter}`, `/read/${C.id}/${chapter}`],
         ]) {
             const res = await request.get(`${TARGET}${from}`, noFollow);
-            expect(res.status(), `${from} 应 308`).toBe(308);
-            expect(locationOf(res), `${from}（Location 只有一个值）`).toEqual([to]);
+            expect(res.status(), `${from} 应 200 提示页`).toBe(200);
+            expect(locationOf(res), `${from} 不该有 Location`).toEqual([]);
+            expect(refreshTarget(await res.text()), `${from} 的 meta refresh`).toBe(to);
         }
     });
 
-    test('旧入口 ?tab=collated 一步 308 到新地址，保留章号，不先跳 /item/<id>/read', async ({ request }) => {
+    test('旧入口 /book-index?…&tab=collated 一步 308 到新地址，保留章号，不先跳 /item/<id>/read', async ({ request }) => {
         await requireNewTextData(request, C.id, '旧入口重定向');
         const cases: [string, string][] = [
             [`/book-index?id=${C.id}&tab=collated&juan=${encodeURIComponent(juan)}`, `/read/${C.id}/${chapter}`],
-            [`/item/${C.id}?tab=collated`, `/read/${C.id}`],
         ];
         for (const [from, to] of cases) {
             const res = await request.get(`${TARGET}${from}`, noFollow);
@@ -420,13 +421,11 @@ test.describe('新架构：阅读页 /read/<id>[/<key>][/<章>]（overview#307�
         }
     });
 
-    test('旧阅读页地址 /item/<id>/read 与 /read/<id>?kind=… 308 到新路径，一步到位', async ({ request }) => {
+    test('旧阅读页地址 /item/<id>/read 308 到新路径，一步到位（页面级，动态页只出一个 Location）', async ({ request }) => {
         await requireNewTextData(request, C.id, '旧阅读页地址重定向');
         const cases: [string, string][] = [
             [`/item/${C.id}/read?kind=collated&juan=${chapter}`, `/read/${C.id}/${chapter}`],
             [`/item/${C.id}/read?kind=collated&juan=${encodeURIComponent(juan)}`, `/read/${C.id}/${chapter}`],
-            [`/read/${C.id}?kind=collated&juan=${chapter}`, `/read/${C.id}/${chapter}`],
-            [`/read/${C.id}?kind=collated&juan=${encodeURIComponent(juan)}`, `/read/${C.id}/${chapter}`],
             [`/item/${C.id}/read`, `/read/${C.id}`],
         ];
         for (const [from, to] of cases) {
@@ -436,11 +435,26 @@ test.describe('新架构：阅读页 /read/<id>[/<key>][/<章>]（overview#307�
         }
     });
 
-    test('旧的说明页 /read/<名>（含 .md）308 到 /read/md/<名>，新地址能打开', async ({ request }) => {
+    test('旧阅读页地址 /read/<id>?kind=…（原中间件 308）：服务端 200，浏览器里自己换算跳到新路径', async ({ page }) => {
+        await requireNewTextData(page.request, C.id, '旧阅读页查询串');
+        for (const from of [`/read/${C.id}?kind=collated&juan=${chapter}`, `/read/${C.id}?kind=collated&juan=${encodeURIComponent(juan)}`]) {
+            await page.goto(`${TARGET}${from}`);
+            await page.waitForURL(new RegExp(`/read/${C.id}/${chapter}$`), { timeout: 20_000 });
+        }
+    });
+
+    test('/item/<id>?tab=collated 不再 308：条目页 200（旧页签地址由条目页自己处理）', async ({ request }) => {
+        const res = await request.get(`${TARGET}/item/${C.id}?tab=collated`, noFollow);
+        expect(res.status()).toBe(200);
+        expect(locationOf(res)).toEqual([]);
+    });
+
+    test('旧的说明页 /read/<名>（含 .md）出 200 提示页指向 /read/md/<名>，新地址能打开', async ({ request }) => {
         for (const from of ['/read/assistant', '/read/assistant.md', '/read/roadmap_overview.md']) {
             const res = await request.get(`${TARGET}${from}`, noFollow);
-            expect(res.status(), `${from} 应 308`).toBe(308);
-            expect(locationOf(res)).toEqual([`/read/md/${from.replace(/^\/read\//, '').replace(/\.md$/, '')}`]);
+            expect(res.status(), `${from} 应 200 提示页`).toBe(200);
+            expect(locationOf(res)).toEqual([]);
+            expect(refreshTarget(await res.text())).toBe(`/read/md/${from.replace(/^\/read\//, '').replace(/\.md$/, '')}`);
         }
         const page = await request.get(`${TARGET}/read/md/assistant`, noFollow);
         expect(page.status(), '说明页新地址应 200').toBe(200);
@@ -451,13 +465,13 @@ test.describe('新架构：阅读页 /read/<id>[/<key>][/<章>]（overview#307�
         const res = await request.get(`${TARGET}/read/${ANCHORS.entity.id}`, noFollow);
         expect(res.status(), '人物条目没有阅读页').toBe(404);
         // 旧形式的 juan 先 308 到新地址（章号 999），再 404
-        const legacyBad = await request.get(`${TARGET}/read/${C.id}?kind=collated&juan=juan%2F999.json`, noFollow);
+        const legacyBad = await request.get(`${TARGET}/item/${C.id}/read?kind=collated&juan=juan%2F999.json`, noFollow);
         expect(legacyBad.status(), '旧形式先 308').toBe(308);
         expect(locationOf(legacyBad)).toEqual([`/read/${C.id}/999`]);
         for (const [what, r] of [
             ['不存在的章', await request.get(`${TARGET}/read/${C.id}/999`, noFollow)],
             ['不存在的版本', await request.get(`${TARGET}/read/${C.id}/nosuchkey/001`, noFollow)],
-            ['旧形式跟随跳转后', await request.get(`${TARGET}/read/${C.id}?kind=collated&juan=juan%2F999.json`)],
+            ['旧形式跟随跳转后', await request.get(`${TARGET}/item/${C.id}/read?kind=collated&juan=juan%2F999.json`)],
         ] as const) {
             expect(r.status(), `乱填的地址（${what}）应 404`).toBe(404);
             expect(metaContent(await r.text(), 'robots') ?? '', '404 页必须 noindex').toMatch(/noindex/);
@@ -541,7 +555,6 @@ test.describe('QA 回归 P2（overview#267）：条目页直出简体、旧入�
     for (const [from, to] of [
         [`/book-index?id=${NO_CONTENT}&tab=collated`, `/item/${NO_CONTENT}`],
         [`/book-index?id=${NO_CONTENT}&tab=fulltext`, `/item/${NO_CONTENT}`],
-        [`/item/${NO_CONTENT}?tab=fulltext`, `/item/${NO_CONTENT}`],
     ]) {
         test(`条目没有这类内容：${from} → 308 ${to}（不跳只会 404 的阅读页）`, async ({ request }) => {
             const res = await request.get(`${TARGET}${from}`, noFollow);
@@ -575,24 +588,20 @@ test.describe('阅读首页 /read（overview#267 第 16 项）', () => {
     });
 });
 
-test.describe('条目页多余查询参数 308 到干净地址（overview#280 S1）', () => {
+test.describe('条目页多余查询参数（12-23 起不再 308：条目页退出中间件）', () => {
     const ID = ANCHORS.work.id;
 
-    test('utm／fbclid 等多余参数 → 一个 Location 的 308，指向 /item/<id>', async ({ request }) => {
+    test('utm／fbclid 等多余参数：200，canonical 仍指向干净地址（缓存层按 canonical 之外的查询串各缓存一份，不影响内容）', async ({ request }) => {
         for (const q of ['utm_source=x&utm_medium=y', 'fbclid=abc', 'spm=1.2.3']) {
             const res = await request.get(`${TARGET}/item/${ID}?${q}`, noFollow);
-            expect(res.status(), q).toBe(308);
-            const loc = res.headers()['location'] ?? '';
-            expect(loc.includes(','), `Location 有两个值：${loc}`).toBe(false);
-            expect(new URL(loc, TARGET).pathname + new URL(loc, TARGET).search, q).toBe(`/item/${ID}`);
+            expect(res.status(), q).toBe(200);
+            expect(locationOf(res), q).toEqual([]);
+            const href = canonicalHref(await res.text()) ?? '';
+            expect(new URL(href, TARGET).search, `${q} 的 canonical 不该带参数`).toBe('');
         }
     });
 
-    test('白名单参数保留，多余的去掉；干净地址与只带白名单参数的地址不跳', async ({ request }) => {
-        const mixed = await request.get(`${TARGET}/item/${ID}?utm_source=x&tab=lineage&page=2`, noFollow);
-        expect(mixed.status()).toBe(308);
-        const to = new URL(mixed.headers()['location'] ?? '', TARGET);
-        expect(to.pathname + to.search).toBe(`/item/${ID}?tab=lineage&page=2`);
+    test('干净地址与只带白名单参数的地址 200', async ({ request }) => {
         for (const q of ['', '?tab=lineage']) {
             const r = await request.get(`${TARGET}/item/${ID}${q}`, noFollow);
             expect(r.status(), q).toBe(200);

@@ -294,3 +294,16 @@ PR：book-index-manager#229（ui 0.61.0）、#230（ui 0.61.1 首帧）；kaiyua
 - 版面跳动（已修，ui 0.66.35／0.66.36）：对读章书影栏在对读数据到之前先占位；目录比对读数据晚到时，阅读器曾先取一次空数据并记成已完成、占位失效（0.66.36 修，等 `chapterMeta` 到手再取）；/index 分区未到前不画「数据与授权」（网站传 `loading`）。测试站实测 /index CLS 0.80→0，阅读页书影栏 0.58→0.04。「正在校对」提示条要等待审单总表，晚到会把阅读器下推 60px（CLS 0.47），现在页面 head 预载 `proof/index.json`（`page.ssr.tsx`）。
 - 条目页／阅读页首字节：中间件在 CDN 缓存之前现查条目（Server-Timing 实测 `mw;dur=` 0.88–1.05 秒，占命中请求首字节六七成，且每次都这么慢）。12-21 Sheldon 定「页面自己跳」：中间件不再查数据（只留旧查询串、旧阅读入口等不查数据的换算）；被并条目／已升格草稿由页面出 200 提示页（`components/common/RedirectNotice`：meta refresh＋客户端 replace，noindex，canonical 指向目标），不再 308。原先不能让页面抛 redirect 的原因是 ISR 未命中会把 Location 写两遍（vercel/next.js#82117），提示页没有这个问题。代价：被并条目的旧链接不再是 308，搜索引擎靠 canonical 归并。
 - 未做：早发 latest.json／清单片（不等水合）。
+
+## 12-23：/read、/item 退出中间件（少一次边缘函数调用）
+
+Sheldon 12-23「尽量减少对边缘函数的调用，非必要不调用」。中间件 matcher 只剩 `/book-index`、`/index`、`/sitemap-index.xml`、`/sitemaps/:name`；`/read/*`、`/item/*` 的每个请求（占回源一半以上）不再进边缘函数。原中间件对这两类路径做的事改由页面承担：
+
+- `/read/<id>/default[/章]`、旧说明页 `/read/assistant(.md)`：页面出 200 提示页（RedirectNotice），不再 308。
+- `/read/<id>?kind=&key=&juan=`（旧阅读页查询串）：阅读页是 ISR 不读查询串，带一个小客户端组件 `LegacyReaderQuery`，浏览器里按 manifest 的版本清单换算后 `router.replace`。
+- `/item/<id>/read?…`：本来就有页面级 permanentRedirect（动态页，只出一个 Location），保留。
+- `/item/<id>` 多余查询参数不再 308 到干净地址：页面照常 200，canonical 指向干净地址；缓存层多缓存几份变体。
+- `/item/<id>?tab=collated|fulltext` 旧页签不再 308 到阅读页：落在条目页。`/book-index?id=…&tab=…` 仍由中间件一步跳阅读页。
+- 旧域名 www.kaiyuanguji.com 的 `/item`、`/read` 不再 301 到新域名（页面 canonical 已指向 www.openguji.com）。
+- 去掉 `Server-Timing: mw`（不再有中间件耗时可量）。
+
