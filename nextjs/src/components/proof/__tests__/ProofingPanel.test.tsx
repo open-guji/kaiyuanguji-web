@@ -1152,3 +1152,22 @@ describe('框过期提示（12-23，条目带框与 cord 页切分指纹）', ()
         expect((await screen.findByTestId('crop-stale'))).toBeTruthy();
     });
 });
+
+describe('书影请求被取消后重取（12-23，带 ?u= 深链整页卡「没有页图」）', () => {
+    afterEach(() => window.history.replaceState(null, '', '/'));
+    it('?u= 深链跳到后面一页：第一个书影请求被取消后要重取，不能整页卡都没有图', async () => {
+        const as = Array.from({ length: 60 }, (_, i) => `3:${Math.floor(i / 20) + 1}:${(i % 20) + 1}`);
+        const cord = { boxes: new Map(as.map((a, i) => [a, [100, 100 + i * 10, 50, 60]])) as Map<string, number[]>, pages: new Map([[3, { seq: '0003', width: 1000, height: 1500 }]]), iiifVol: null };
+        loadProofing.mockResolvedValue({ status: 'ok', pending: { cells: withItems(as.map((a, i) => ({ a, c: '己', u: i + 1 }))) }, cord, versionKey: 'default', pendingFile: '001.pending.json' });
+        const facs = [{ seq: '0003', url: 'https://x/0003/1200.webp', hiresUrl: 'https://x/0003/1000.webp', width: 1000, height: 1500 }];
+        let release: (v: unknown) => void = () => {};
+        loadFacsimile.mockReset().mockReturnValueOnce(new Promise(r => { release = r; })).mockResolvedValue(facs);
+        window.history.replaceState(null, '', '/?u=55');
+        render(<ProofingClient book="b1" vol="vol01" />);
+        await screen.findAllByTestId('cell-card');
+        await waitFor(() => expect(document.getElementById('cell-3:3:15')).not.toBeNull());
+        release(facs);
+        await new Promise(r => setTimeout(r, 300));
+        expect(screen.queryAllByText('这格没有页图')).toHaveLength(0);
+    });
+});

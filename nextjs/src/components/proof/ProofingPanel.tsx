@@ -1395,6 +1395,10 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
 
     // 书影按册懒取：选中格和当前页卡片所在的册
     const needFacs = useMemo(() => [...new Set([selVol, ...slice.map(volOf), ...quickGroups.flatMap(g => g.items.slice(0, QUICK_PAGE).map(it => volOf(it.cell))), ...sameGroups.flatMap(g => g.items.slice(0, GROUP_PAGE).map(volOf))])].filter(v => loaded[v]), [selVol, slice, volOf, loaded, quickGroups, sameGroups]);
+    // 取书影的请求被后一轮 effect 取消时（滚到某格、册载入完，需要的册集合变了）：旧请求返回后把册从「已请求」里去掉，
+    // 但此时没有谁再触发 effect，这一册的书影就永远取不到，整页卡片都显示「这格没有页图」（带 ?u= 深链、6 册 25 页复现）。
+    // 所以去掉后要拨一下 facsTick 让 effect 重跑一次。
+    const [facsTick, setFacsTick] = useState(0);
     useEffect(() => {
         if (state !== 'ok') return;
         let cancelled = false;
@@ -1402,12 +1406,13 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
             if (facsAsked.current.has(v)) continue;
             facsAsked.current.add(v);
             loadFacsimile(book, loaded[v]?.cord?.iiifVol ?? v).then(facs => {
-                if (cancelled || !facs) { if (cancelled) facsAsked.current.delete(v); return; }
+                if (cancelled) { facsAsked.current.delete(v); setFacsTick(t => t + 1); return; }
+                if (!facs) return;
                 setImages(prev => new Map([...prev, ...[...alignFacsToCord(facs, loaded[v]?.cord ?? null)].map(([seq, f]) => [imgKey(v, seq), { url: f.url, hires: f.hiresUrl ?? f.url, width: f.width ?? 0, height: f.height ?? 0 }] as [string, FacsPage])]));
             }).catch(() => { facsAsked.current.delete(v); /* 没有书影就只看字 */ });
         }
         return () => { cancelled = true; };
-    }, [state, book, needFacs, loaded]);
+    }, [state, book, needFacs, loaded, facsTick]);
 
     // 提前下载：选中格后面三个格子对应的整页图。用面板实际显示的同一地址（Commons 书影先摆正），浏览器缓存命中
     const prefetched = useRef<Set<string>>(new Set());
