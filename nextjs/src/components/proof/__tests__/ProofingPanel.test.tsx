@@ -878,6 +878,21 @@ describe('同字归并（12-22 批量确认）', () => {
         expect(screen.queryByTestId('same-char-review')).toBeNull();
     });
 
+    it('建议從的格整个不进组（字表）；识别首选与建议字不同且把握高的格不进组（爾／尔），建议字就是识别首选的（从）照常成组', async () => {
+        const withOcr = (a: string, ...list: unknown[]) => ({ a, c: (list[0] as { c: string }).c, cands: { top: 3, list } });
+        loadProofing.mockResolvedValue(okc([
+            cd('3:1:1', '從', '久'), cd('3:1:2', '從', '久'),                                   // 字表挡住
+            withOcr('3:4:1', { c: '爾' }, { c: '尔', ocr: { rank: 1, s: 0.99 } }), withOcr('3:4:2', { c: '爾' }, { c: '尔', ocr: { rank: 1, s: 0.99 } }),   // 识别首选是尔：不成组
+            withOcr('3:2:1', { c: '从', ocr: { rank: 1, s: 0.998 } }, { c: '從' }), withOcr('3:2:2', { c: '从', ocr: { rank: 1, s: 0.998 } }, { c: '從' }),  // 从：图与建议字一致，成组
+        ]));
+        render(<ProofingClient book="b1" vol="vol01" />);
+        await screen.findByTestId('same-char-review');
+        const text = [...screen.getByTestId('same-char-groups').querySelectorAll('button:not([data-testid])')].map(b => b.textContent).join(',');
+        expect(text).toContain('从');
+        expect(text).not.toContain('從');
+        expect(text).not.toContain('爾');
+    });
+
     it('没有自己的框的格、占位符（〓）不进组；组多于 14 个时多的折起来', async () => {
         (global as { fetch?: unknown }).fetch = jest.fn().mockResolvedValue(okBatch(2));
         const base = [cd('3:1:1', '羨', '美'), cd('3:1:2', '羨', '美'), cd('3:1:3', '〓'), cd('3:1:4', '〓')];

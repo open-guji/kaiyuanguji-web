@@ -3,7 +3,7 @@
  */
 import {
     itemFields, parsePending, parseCord, alignFacsToCord, resolveCrop, estimateBox, resolvePage, cropRect, versionKeys, pickProofingChapter, loadProofing, submitReview, candsShownOf,
-    proposedChar, groupable, sameCharGroups, groupPick, submitReviewBatch,
+    proposedChar, groupable, sameCharGroups, groupPick, submitReviewBatch, evidenceDisputed, GROUP_EXCLUDED_CHARS,
     parseExtras, parseCands, pickFields, candSourceWord, hardPairChoices, parsePending, whyLabel, whyLabels, boxInCrop, shownCandidates, preselect, ctxWorthShowing, proofInvite,
     readingOrder, cutConflict, chapterFileVariants, contextAround, attachPunct, positionIndex, pageColOf, classLabel, refOpLabel,
     parseProofIndex, proofState, loadProofIndex, loadLiveCounts, applyLiveCounts, loadProofIndexLive, resetProofIndexCache, loadPendingDoc, pickChapterByStem, canonicalProofVol, ALT_MAX,
@@ -284,6 +284,34 @@ describe('同字归并（12-22 批量确认）', () => {
         expect(skipped.map(g => [g.char, g.items.length])).toEqual([['曰', 2]]);
     });
 
+    it('parseCands：保留单字识别名次与把握（glyph_ocr）、字形库相似度 a，src 键里不再有 glyph_ocr', () => {
+        const c = parseCands({ top: 3, list: [{ c: '從', src: { ref: 1 } }, { c: '从', src: { a: 0.9987, c: 0.98, glyph_ocr: { rank: 1, s: 0.9982 } } }, { c: '丛', src: { glyph_ocr: { rank: 'x', s: 2 } } }] })!;
+        expect(c.list[1]).toMatchObject({ c: '从', ocr: { rank: 1, s: 0.9982 }, a: 0.9987 });
+        expect(c.list[1].src).toEqual(['a', 'c']);
+        expect(c.list[2].ocr).toBeUndefined();
+    });
+
+    it('evidenceDisputed：建议字来自参校本，而识别首选（把握≥0.95）或字形库相似度≥0.99 的首选是另一个字，这格不进组；建议字自己就是识别首选的不挡', () => {
+        const mk = (a: string, list: unknown[]) => ({ ...cell(a), cands: { top: 3, list } });
+        const ocr = (c: string, s: number, extra: Record<string, unknown> = {}) => ({ c, ocr: { rank: 1, s }, ...extra });
+        expect(evidenceDisputed(mk('1:1:1', [{ c: '從' }, ocr('从', 0.998)]) as never)).toBe(true);            // 從 vs 识别 从
+        expect(evidenceDisputed(mk('1:1:2', [ocr('从', 0.998), { c: '從' }]) as never)).toBe(false);           // 建议字就是识别首选
+        expect(evidenceDisputed(mk('1:1:3', [{ c: '從' }, ocr('从', 0.7)]) as never)).toBe(false);             // 把握不高
+        expect(evidenceDisputed(mk('1:1:4', [{ c: '從' }, { c: '从', a: 0.995 }]) as never)).toBe(true);        // 字形库首选
+        expect(evidenceDisputed(mk('1:1:5', [{ c: '從', a: 0.994 }, { c: '从', a: 0.995 }]) as never)).toBe(false);   // 建议字自己同样像
+        expect(evidenceDisputed(mk('1:1:6', [{ c: '從' }, { c: '从', a: 0.9 }]) as never)).toBe(false);
+        expect(evidenceDisputed(cell('1:1:7', { c: '從' }) as never)).toBe(false);                           // 旧单没有分数不挡
+        const cells = [mk('1:1:1', [{ c: '爾' }, ocr('尔', 0.99)]), mk('1:1:2', [{ c: '爾' }, ocr('尔', 0.99)]), mk('1:1:3', [{ c: '爾' }]), mk('1:1:4', [{ c: '爾' }])];
+        expect(sameCharGroups(cells as never, () => false).map(g => g.items.map(c => c.a))).toEqual([['1:1:3', '1:1:4']]);
+    });
+
+    it('字表 GROUP_EXCLUDED_CHARS：建议字是「從」的格整个不进组，不管候选里有没有「从」', () => {
+        expect(GROUP_EXCLUDED_CHARS.has('從')).toBe(true);
+        expect(groupable(withCands('1:1:1', '從', '久') as never)).toBe(false);
+        expect(sameCharGroups([withCands('1:1:1', '從'), withCands('1:1:2', '從')] as never, () => false)).toEqual([]);
+        expect(groupable(withCands('1:1:1', '爾') as never)).toBe(true);
+    });
+
     it('groupPick：字在这格候选里排第几就是第几名；不在候选里的看是不是机器读字；己已巳卡取组内字的序', () => {
         expect(groupPick(withCands('1:1:1', '甲', '乙', '曰') as never, '曰')).toEqual({ src: 'cand', rank: 3 });
         expect(groupPick(cell('1:1:2', { c: '曰' }) as never, '曰')).toEqual({ src: 'machine' });
@@ -431,7 +459,7 @@ describe('guji-proof/0.2 新字段（GUJI-557）', () => {
         const cands = parseCands({ v: 'cands/1', by: 'cv0.9.12 fuse=f1', top: 3, list: [
             { c: '臼', p: 0.4, src: { ref: 1, a: 1 } }, { c: '曰', src: { a: 1, ctx: 1 } }, { c: '日' }, { c: '白' }, { c: '曰' }, { c: '臼曰' }, { c: '目', p: 2 }], p_other: null });
         expect(cands?.list.map(x => x.c)).toEqual(['臼', '曰', '日', '白', '目']);   // 重复字、多字、脏数据丢掉
-        expect(cands?.list[0]).toEqual({ c: '臼', p: 0.4, src: ['ref', 'a'] });
+        expect(cands?.list[0]).toEqual({ c: '臼', p: 0.4, src: ['ref', 'a'], a: 1 });
         expect(cands?.list[4].p).toBeUndefined();   // p 越界不收
         const { top, more } = shownCandidates({ a: '1:1:1', cands, cand: [{ c: '以' }], libTop: [{ c: '日', s: 0.9 }] });
         expect(top.map(x => x.c)).toEqual(['臼', '曰', '日']);
