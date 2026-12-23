@@ -155,7 +155,9 @@ export function buildView(realRoot, viewRoot, bookRels) {
 export async function holdView(textDir, { latestUrl } = {}) {
     const table = readTable(textDir);
     if (!table.length) return { dir: textDir, cleanup() {}, held: [] };
-    const url = latestUrl || 'https://data.openguji.com/latest.json';
+    const origin = process.env.DATA_ORIGIN || process.env.HOST_DATA;   // 域名不写死（ops/tests/hosts.test.mjs），由环境给
+    const url = latestUrl || (origin ? `${origin}/latest.json` : '');
+    if (!url) throw new HoldError('暂缓表非空，但没有线上 latest.json 的地址（设 HOLD_LATEST_URL，或 DATA_ORIGIN／HOST_DATA）');
     const r = await fetch(`${url}${url.includes('?') ? '&' : '?'}cb=${Date.now()}`, { signal: AbortSignal.timeout(30000) });
     if (!r.ok) throw new HoldError(`取线上 latest.json 失败：HTTP ${r.status}（暂缓表非空，不能退回读 main）`);
     const live = await r.json();

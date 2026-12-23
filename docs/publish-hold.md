@@ -26,7 +26,7 @@ book-text 根目录 `publish-hold.json`，JSON 数组，每行一册：
 
 ## 搜索索引
 
-`indexer/render-docs.mjs` 在读 book-text 前先调 `holdView`：表非空时造一个视图目录（暂缓的书是改成旧版的真拷贝，其余全是符号链接，原目录不动），所以暂缓册读的是和线上一致的旧文本，新册不索引，旧册也不会被当成删除；解除后内容哈希变化，增量比对自动补发。表写坏了或取不到线上 latest.json＝退出码 6 整趟停下。环境变量 `HOLD_LATEST_URL` 可改线上 latest.json 的地址（默认 `https://data.openguji.com/latest.json`）。
+`indexer/render-docs.mjs` 在读 book-text 前先调 `holdView`：表非空时造一个视图目录（暂缓的书是改成旧版的真拷贝，其余全是符号链接，原目录不动），所以暂缓册读的是和线上一致的旧文本，新册不索引，旧册也不会被当成删除；解除后内容哈希变化，增量比对自动补发。表写坏了或取不到线上 latest.json＝退出码 6 整趟停下。线上 latest.json 的地址取环境变量 `HOLD_LATEST_URL`，其次 `DATA_ORIGIN`／`HOST_DATA` 加 `/latest.json`（域名不写死在脚本里）；**搜索机（Deploy）运行 render-docs 时要设其中之一**，否则表非空时会停下。
 
 ## 注意
 
