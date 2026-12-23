@@ -125,7 +125,7 @@ const BTN_CLASS = 'hover:brightness-95 active:brightness-90 disabled:hover:brigh
 interface CellRowProps {
     cell: PendingCell;
     imageUrl: string | null;
-    crop: { box: [number, number, number, number]; canvasWidth: number; estimated?: boolean; frame?: FrameGeom } | null;
+    crop: { box: [number, number, number, number]; canvasWidth: number; estimated?: boolean; stale?: boolean; frame?: FrameGeom } | null;
     /** 没有框，但这一页在书影里（整页可看） */
     pageOnly?: boolean;
     done?: string;
