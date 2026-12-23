@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { searchPageTitle } from '@/lib/search-title';
-import BookIndexClient from './BookIndexClient';
+import BookIndexEntry from './BookIndexEntry';
 import { simplifyMetadata } from '@/lib/server/simplify';
 
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
@@ -23,5 +23,5 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
 }
 
 export default function BookIndexPage() {
-  return <BookIndexClient />;
+  return <BookIndexEntry />;
 }

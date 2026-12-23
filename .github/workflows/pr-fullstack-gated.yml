@@ -1,4 +1,4 @@
-name: PR fullstack (middleware gated)
+name: PR fullstack (middleware gated)  # 12-23 起网站无中间件，路径不再命中；恢复中间件时才会触发
 
 # 只在改动命中 middleware 的 PR 上跑全栈（build + next start + contract／e2e）。overview#592，Mason 2026-10-13 定。
 #  - 路径：nextjs/src/middleware*.ts。edge-functions/** 本次不纳入：next start 测不到 EdgeOne 边缘函数，S2 另议。
