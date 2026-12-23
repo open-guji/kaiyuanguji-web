@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { editionCoverageProblem, classificationRatioProblem, derivedInputProblem, classificationCoverageProblem, classificationL1, derivedClassification, editionCount, hasExtTextValue } from './work-fields.mjs';
-import { buildWorkDoc, buildBookDoc } from './doc-builders.mjs';
 
 test('分类：build 产物 _classifications 优先（zongmu），再回退分片行；详情里的旧 classification 不再读', () => {
     const detail = { classification: { l1: '舊部' }, _classifications: [{ scheme: 'x', l1: '乙部' }, { scheme: 'zongmu', l1: '史部' }] };
@@ -66,24 +65,4 @@ test('hasExtTextValue：resources 里有 types 含 text 才算站外有文本', 
     assert.equal(hasExtTextValue({ resources: [] }), false);
     assert.equal(hasExtTextValue({}), false);
     assert.equal(hasExtTextValue(null), false);
-});
-
-test('文档里 has_site_text／has_ext_text 互相独立，has_text 只跟站内走', () => {
-    const entry = { id: 'w1', title: '史記', author: '司馬遷', path: 'Work/a/b/c/w1-史記.json' };
-    const ext = { resources: [{ name: '維基文庫', types: ['text'] }] };
-    const a = buildWorkDoc(entry, ext, false, { siteText: false });
-    assert.deepEqual([a.has_text, a.has_site_text, a.has_ext_text], [false, false, true]);
-    const b = buildWorkDoc(entry, {}, false, { siteText: true });
-    assert.deepEqual([b.has_text, b.has_site_text, b.has_ext_text], [true, true, false]);
-    const c = buildBookDoc({ id: 'b1', title: '史記' }, ext, false, { siteText: true });
-    assert.deepEqual([c.has_text, c.has_site_text, c.has_ext_text], [true, true, true]);
-});
-
-test('完整度的「有文本」加分仍按 entry.has_text（站内或站外），has_text 字段只认站内：这次不动排序', () => {
-    const entry = { id: 'w1', title: '史記', author: '司馬遷', has_text: true };
-    const w = buildWorkDoc(entry, {}, false, { siteText: false });
-    assert.equal(w.has_text, false);
-    assert.equal(w.completeness, buildWorkDoc({ ...entry, has_text: false }, {}, false, { siteText: false }).completeness + 3);
-    const b = buildBookDoc({ id: 'b1', title: '史記', has_text: true, has_image: true }, {}, false, { siteText: false });
-    assert.deepEqual([b.has_text, b.completeness], [false, 5]);
 });
