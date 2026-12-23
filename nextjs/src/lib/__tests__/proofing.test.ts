@@ -1068,7 +1068,7 @@ describe('isStaleDone：重新挂出／有了候选的卡重新出现，没重�
     });
     it('选了字、符号等回应，没重挂：不动', () => {
         expect(isStaleDone('「水」', withCands)).toBe(false);
-        expect(isStaleDone('符号、篆字等', { ...withCands, itemVer: 9 }, 3)).toBe(false);
+        expect(isStaleDone('符号、篆字等', withCands, 3)).toBe(false);
         expect(isStaleDone(undefined, withCands)).toBe(false);
     });
     it('recheck 卡：老记录（没记回应时版本）只有没选字的回应重新出现', () => {
@@ -1077,13 +1077,14 @@ describe('isStaleDone：重新挂出／有了候选的卡重新出现，没重�
         expect(isStaleDone('「疾」', { recheck: true, itemVer: 7 })).toBe(false);
         expect(isStaleDone('「疾」＋认不出的字', { recheck: true, itemVer: 7 })).toBe(false);
     });
-    it('recheck 卡：回应之后版本变大 → 重新出现；没变 → 继续隐藏', () => {
-        expect(isStaleDone('「疾」', { recheck: true, itemVer: 10 }, 9)).toBe(true);
-        expect(isStaleDone('「疾」', { recheck: true, itemVer: 9 }, 9)).toBe(false);
-        expect(isStaleDone('「疾」', { recheck: true }, 9)).toBe(false);
+    it('recheck 卡：记了点选时刻→recheck_since 更晚才重新出现；更早或相等继续隐藏', () => {
+        expect(isStaleDone('「疾」', { recheck: true, recheckSince: 2000 }, 1000)).toBe(true);
+        expect(isStaleDone('「疾」', { recheck: true, recheckSince: 1000 }, 1000)).toBe(false);
+        expect(isStaleDone('「疾」', { recheck: true, recheckSince: 500 }, 1000)).toBe(false);
+        expect(isStaleDone('字框切分错误', { recheck: true, recheckSince: 500 }, 1000)).toBe(false);
     });
     it('parsePending 读出 recheck', () => {
-        const p = parsePending({ cells: [{ cell: '1:1:1', recheck: true, id: 'pi_d87940921a68', ver: 9 }, { cell: '1:1:2', id: 'pi_922076666f7c', ver: 2 }] });
-        expect(p.cells.map(c => [c.recheck, c.itemVer])).toEqual([[true, 9], [undefined, 2]]);
+        const p = parsePending({ cells: [{ cell: '1:1:1', recheck: true, recheck_since: '2026-12-23T13:00:00Z', id: 'pi_d87940921a68', ver: 9 }, { cell: '1:1:2', id: 'pi_922076666f7c', ver: 2 }] });
+        expect(p.cells.map(c => [c.recheck, c.itemVer, c.recheckSince])).toEqual([[true, 9, Date.parse('2026-12-23T13:00:00Z')], [undefined, 2, undefined]]);
     });
 });
