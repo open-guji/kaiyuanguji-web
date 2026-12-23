@@ -52,7 +52,7 @@ jobs:
     timeout-minutes: 120
     # 写正式前缀的锁与 data.yml 的 package 同名：同一时刻只有一个写者。演练用 data.yml 演练同一把锁
     concurrency:
-      group: ${{ inputs.target == 'staging' && 'deploy-edgeone-build-staging' || (inputs.dry_run && 'data-fast-dry-run' || 'publish-data-writer') }}
+      group: ${{ inputs.target == 'staging' && 'deploy-edgeone-build-staging' || (inputs.dry_run && 'data-fast-job-dry-run' || 'publish-data-writer') }}
       cancel-in-progress: false
     permissions:
       contents: read
