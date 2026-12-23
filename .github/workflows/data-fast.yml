@@ -27,6 +27,10 @@ on:
         description: '补发（完整 40 位 commit，只正式前缀）：线上指针已在 book-text 的某个 commit，但从 repair_since 到它之间有书没传全（例如 12-22 compare 接口只给 300 个文件、漏了 3 部书）。填这个，就把这段区间里改过的书全部重做、按文件 md5 与线上对账补传，指针 commit 不动（缓存键会换）。空＝正常模式'
         type: string
         default: ''
+      hold_table:
+        description: '试跑用（只在 dry_run 时生效）：把这段 JSON 当作 book-text 的 publish-hold.json，看暂缓表的效果；空＝用 book-text 里的'
+        type: string
+        default: ''
       dry_run:
         description: '只读线上、打印计划，不写任何东西（含 COS 上传、指针）'
         type: boolean
@@ -157,9 +161,12 @@ jobs:
         if: ${{ steps.plan.outputs.go == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
+          HOLD_TABLE_TEST: ${{ inputs.hold_table }}
+          DRY_RUN_IN: ${{ inputs.dry_run }}
         run: |
           DATA_ORIGIN=$(node -e "import('./config/hosts.mjs').then(m=>console.log(m.DATA_ORIGIN))")
           P="${{ steps.plan.outputs.prefix }}"; P="${P:+$P/}"
+          if [ -n "$HOLD_TABLE_TEST" ] && [ "$DRY_RUN_IN" = true ]; then printf '%s' "$HOLD_TABLE_TEST" > book-text/publish-hold.json; echo "· 试跑：用输入的暂缓表代替 book-text 里的（只 dry_run）"; fi
           set +e
           node ops/apply-hold.mjs --text-dir book-text --latest-url "$DATA_ORIGIN/${P}latest.json" \
             --state-out "$RUNNER_TEMP/hold-state.json" --fast-list "$RUNNER_TEMP/fast-list.json" --summary "$GITHUB_STEP_SUMMARY" > /dev/null
