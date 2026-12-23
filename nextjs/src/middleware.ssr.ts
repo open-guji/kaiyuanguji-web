@@ -26,9 +26,9 @@
 //
 // 12-23（Sheldon：非必要不调边缘函数）：/item、/read 整个退出中间件（matcher 不再列它们）。这两类是回源里进边缘函数最多的路径，
 // 而中间件对它们真要做事的请求很少（旧阅读地址、多余查询参数、旧域名）。原来的几件事换了地方：
-//   · /item/<id> 多余查询参数 308：免费 zone 缓存键忽略查询串（页面内容只由路径决定），不再 308；
+//   · /item/<id> 多余查询参数 308：不再跳，页面照常 200、canonical 指向干净地址（缓存层按带参地址各存一份；以后要收敛再让免费 zone 缓存键忽略查询串）；
 //   · /read/<id>/default[/章]、旧说明页 /read/<名>：页面出提示页自己跳（RedirectNotice），不再 308；
-//   · /read/<id>?kind=&key=&juan=：阅读页里的 LegacyReaderQuery 在浏览器里按 manifest 换算后 replace；
+//   · /read/<id>?kind=&key=&juan=：阅读页里的 LegacyReaderQuery 在浏览器里按 manifest 换算后整页 location.replace；
 //   · /item/<id>/read：页面自己的 permanentRedirect（动态页，单个 Location）；
 //   · 旧域名 /item、/read 的 301：不再跳，页面 canonical 指向 www.openguji.com，旧域名后续并进免费 zone 用重定向规则。
 // 这里仍管 /book-index、/index、sitemap。

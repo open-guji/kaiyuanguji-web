@@ -57,7 +57,8 @@ test.describe('阅读页', () => {
         const short = C.sampleJuanFile.replace(/^juan\/|\.json$/g, '');
         for (const juan of [short, C.sampleJuanFile]) {
             await page.goto(`${TARGET}/read/${C.id}?kind=collated&juan=${encodeURIComponent(juan)}`);
-            await expect(page).toHaveURL(new RegExp(`/read/${C.id}/${short}$`), { timeout: 30_000 });
+            // 同号章；整理本是 default 不列，落到维基版时地址带版本 key（/wikisource/004），所以 key 可有可无
+            await expect(page).toHaveURL(new RegExp(`/read/${C.id}/(?:[a-z0-9-]+/)?${short}$`), { timeout: 30_000 });
         }
     });
 
