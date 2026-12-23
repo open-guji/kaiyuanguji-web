@@ -6,7 +6,7 @@ import {
     proposedChar, refCharOf, ocrUnbacked, groupable, sameCharGroups, groupPick, submitReviewBatch, evidenceDisputed, GROUP_EXCLUDED_CHARS, MIXED_USE_CHARS,
     parseExtras, parseCands, pickFields, candSourceWord, hardPairChoices, parsePending, whyLabel, whyLabels, boxInCrop, shownCandidates, preselect, ctxWorthShowing, proofInvite,
     readingOrder, cutConflict, chapterFileVariants, contextAround, attachPunct, positionIndex, pageColOf, classLabel, refOpLabel,
-    parseProofIndex, proofState, loadProofIndex, loadLiveCounts, applyLiveCounts, loadProofIndexLive, resetProofIndexCache, loadPendingDoc, pickChapterByStem, canonicalProofVol, ALT_MAX,
+    isStaleUnrecDone, parseProofIndex, proofState, loadProofIndex, loadLiveCounts, applyLiveCounts, loadProofIndexLive, resetProofIndexCache, loadPendingDoc, pickChapterByStem, canonicalProofVol, ALT_MAX,
 } from '../proofing';
 import type { PendingCell } from '../proofing';
 
@@ -1056,5 +1056,22 @@ describe('glyph_ocr1（单字识别首位）', () => {
         expect(p.cells[0].glyphOcr1).toEqual({ c: '髡', s: 0.97 });
         expect(p.cells[1].glyphOcr1).toBeUndefined();
         expect(p.cells[2].glyphOcr1).toBeUndefined();
+    });
+});
+
+describe('isStaleUnrecDone：旧票「认不出的字」、现在有候选 → 重新出现', () => {
+    const withCands = { cands: { list: [{ c: '水' }] } };
+    it('只有「认不出的字」且已有候选：作废', () => {
+        expect(isStaleUnrecDone('认不出的字', withCands)).toBe(true);
+    });
+    it('没有候选：仍算已回应', () => {
+        expect(isStaleUnrecDone('认不出的字', {})).toBe(false);
+        expect(isStaleUnrecDone('认不出的字', { cands: { list: [] } })).toBe(false);
+    });
+    it('选了字、符号等其他回应：不动', () => {
+        expect(isStaleUnrecDone('「水」', withCands)).toBe(false);
+        expect(isStaleUnrecDone('符号、篆字等', withCands)).toBe(false);
+        expect(isStaleUnrecDone('「水」＋认不出的字', withCands)).toBe(false);
+        expect(isStaleUnrecDone(undefined, withCands)).toBe(false);
     });
 });

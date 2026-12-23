@@ -1537,6 +1537,15 @@ export function readDone(book: string, vol: string): DoneMap {
     }
 }
 
+/**
+ * 旧票是「认不出的字」（只记了这一项、没有字），而这格现在已经有候选字：不再算已回应，让这格重新出现、可以改投（GM4 12-23，ZM 殿本 11 张卡）。
+ * 本机只存条目 id → 回应，换了候选后条目 id 不变，不处理就会一直藏着。投票按（条目＋投票人）覆盖，旧记录在库里保留。
+ * 只处理「认不出的字」这一种；其他回应（选了字、切分、符号…）候选再变也算已回应。
+ */
+export function isStaleUnrecDone(done: unknown, cell: { cands?: { list: unknown[] } }): boolean {
+    return done === '认不出的字' && (cell.cands?.list?.length ?? 0) > 0;
+}
+
 export function writeDone(book: string, vol: string, done: DoneMap): void {
     try { localStorage.setItem(DONE_KEY(book, vol), JSON.stringify(done)); } catch { /* 存不了就算了 */ }
 }
