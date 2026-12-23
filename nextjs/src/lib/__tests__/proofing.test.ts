@@ -1071,9 +1071,11 @@ describe('isStaleDone：重新挂出／有了候选的卡重新出现，没重�
         expect(isStaleDone('符号、篆字等', { ...withCands, itemVer: 9 }, 3)).toBe(false);
         expect(isStaleDone(undefined, withCands)).toBe(false);
     });
-    it('recheck 卡：老记录（没记回应时版本）→ 重新出现', () => {
+    it('recheck 卡：老记录（没记回应时版本）只有没选字的回应重新出现', () => {
         expect(isStaleDone('字框切分错误', { recheck: true, itemVer: 9 })).toBe(true);
-        expect(isStaleDone('「疾」', { recheck: true, itemVer: 7 })).toBe(true);
+        expect(isStaleDone('其他', { recheck: true, itemVer: 9 })).toBe(true);
+        expect(isStaleDone('「疾」', { recheck: true, itemVer: 7 })).toBe(false);
+        expect(isStaleDone('「疾」＋认不出的字', { recheck: true, itemVer: 7 })).toBe(false);
     });
     it('recheck 卡：回应之后版本变大 → 重新出现；没变 → 继续隐藏', () => {
         expect(isStaleDone('「疾」', { recheck: true, itemVer: 10 }, 9)).toBe(true);

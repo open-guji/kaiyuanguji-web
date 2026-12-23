@@ -1544,12 +1544,16 @@ export function readDone(book: string, vol: string): DoneMap {
  * 一格「已回应」在本机还算不算数（GM4 12-23，ZM 殿本 11 张卡、脉经、康熙复审卡）：
  * 本机只存条目 id→回应，格后来被重新挂出或改了候选，条目 id 不变，不处理就会一直藏着、不能改投。
  *  ①只记了「认不出的字」、这格现在已有候选 → 不算；
- *  ②这格是特意重新挂出来请人再看的（recheck:true），而本机没有「回应时的条目版本」（老记录），或条目版本比回应时高 → 不算。
+ *  ②这格是特意重新挂出来请人再看的（recheck:true）：回应时记了条目版本，现在版本变大 → 不算；老记录（没记版本）只有「没选字」的回应才不算。
  * 投票按（条目＋投票人）覆盖，旧记录在库里保留。没重挂的（没有 recheck）照旧隐藏，已答的不会全冒出来。
  */
 export function isStaleDone(done: unknown, cell: { cands?: { list: unknown[] }; recheck?: boolean; itemVer?: number }, answeredVer?: number): boolean {
     if (done === '认不出的字' && (cell.cands?.list?.length ?? 0) > 0) return true;
-    if (cell.recheck === true) return answeredVer === undefined || (cell.itemVer ?? 0) > answeredVer;
+    if (cell.recheck === true) {
+        // 回应时记了版本：版本变大才重新出现；老记录（没记版本）收紧：只有「没选字」的回应（切分、认不出、其他、符号…）才放出，选了字的仍算已回应，免得已答的一次冒出来
+        if (answeredVer !== undefined) return (cell.itemVer ?? 0) > answeredVer;
+        return typeof done === 'string' && !/^「.」/u.test(done);
+    }
     return false;
 }
 
