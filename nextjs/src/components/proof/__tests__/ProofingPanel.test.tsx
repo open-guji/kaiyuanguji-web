@@ -806,24 +806,24 @@ describe('同字归并（12-22 批量确认）', () => {
     it('建议同字的格排成一组（≥2 格才有）；剔除一格后确认：一个请求交其余各格，每票带 via=group、各自候选名次，剔除的留在下面逐格卡', async () => {
         const fetchSpy = jest.fn().mockResolvedValue(okBatch(2));
         (global as { fetch?: unknown }).fetch = fetchSpy;
-        loadProofing.mockResolvedValue(okc([cd('3:1:1', '曰', '日'), cd('3:1:2', '曰', '日'), cd('3:1:3', '日', '曰'), cd('3:1:4', '曰'), { a: '3:2:1', c: '天', cands: { top: 3, list: [{ c: '夭' }] } }]));
+        loadProofing.mockResolvedValue(okc([cd('3:1:1', '王', '玉'), cd('3:1:2', '王', '玉'), cd('3:1:3', '玉', '王'), cd('3:1:4', '王'), { a: '3:2:1', c: '天', cands: { top: 3, list: [{ c: '夭' }] } }]));
         render(<ProofingClient book="b1" vol="vol01" />);
         const tiles = await screen.findAllByTestId('same-char-tile');
-        expect(tiles).toHaveLength(3);                                   // 曰 组：3:1:1、3:1:2、3:1:4（3:1:3 建议的是日，只此一格，不成组）
+        expect(tiles).toHaveLength(3);                                   // 王 组：3:1:1、3:1:2、3:1:4（3:1:3 建议的是玉，只此一格，不成组）
         expect(screen.getByTestId('same-char-groups').textContent).toContain('3');
-        expect(screen.getByTestId('same-char-near')).toBeTruthy();       // 曰 是形近字，提示务必逐格看图
+        expect(screen.getByTestId('same-char-near')).toBeTruthy();       // 王 是形近字，提示务必逐格看图
         expect(screen.getAllByTestId('cell-card')).toHaveLength(5);      // 逐格卡照常都在
         fireEvent.click(tiles[1]);                                       // 剔除 3:1:2
         expect(tiles[1].getAttribute('aria-pressed')).toBe('true');
-        expect(screen.getByTestId('same-char-confirm').textContent).toBe('確認這 2 格都是「曰」，1 格剔除');
+        expect(screen.getByTestId('same-char-confirm').textContent).toBe('確認這 2 格都是「王」，1 格剔除');
         fireEvent.click(screen.getByTestId('same-char-confirm'));
         await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
         const body = JSON.parse(fetchSpy.mock.calls[0][1].body);
         expect(body.votes).toHaveLength(2);
         expect(body.aid).toBeTruthy();
         expect(body.votes.map((v: { a: string }) => v.a)).toEqual(['3:1:1', '3:1:4']);
-        expect(body.votes.every((v: { choice: string; char: string; via: string; pick_src: string; t: number; item: string }) => v.choice === 'char' && v.char === '曰' && v.via === 'group' && v.pick_src === 'cand' && v.t > 0 && /^pi_/.test(v.item))).toBe(true);
-        expect(body.votes[0]).toMatchObject({ pick_rank: 1, pick_shown: true, cands_shown: '曰日' });
+        expect(body.votes.every((v: { choice: string; char: string; via: string; pick_src: string; t: number; item: string }) => v.choice === 'char' && v.char === '王' && v.via === 'group' && v.pick_src === 'cand' && v.t > 0 && /^pi_/.test(v.item))).toBe(true);
+        expect(body.votes[0]).toMatchObject({ pick_rank: 1, pick_shown: true, cands_shown: '王玉' });
         // 交过的两格收起，剔除的 3:1:2 和其余格还在
         await waitFor(() => expect(screen.getAllByTestId('cell-card').map(c => c.id)).toEqual(['cell-3:1:2', 'cell-3:1:3', 'cell-3:2:1']));
         expect(screen.queryByTestId('same-char-review')).toBeNull();     // 只剩剔除的一格，不再成组
@@ -903,7 +903,7 @@ describe('同字归并（12-22 批量确认）', () => {
         await screen.findAllByTestId('cell-card');
         expect(screen.queryByTestId('same-char-review')).toBeNull();
         unmount();
-        const chars = [...'一二三四五六七八九十甲乙丙丁戊己庚'];
+        const chars = [...'一二三四五六七八九十甲乙丙丁戊辛庚'];
         loadProofing.mockResolvedValue(okc(chars.flatMap((c, i) => [cd(`5:${i + 1}:1`, c), cd(`5:${i + 1}:2`, c)])));
         render(<ProofingClient book="b1" vol="vol01" />);
         await screen.findByTestId('same-char-review');
