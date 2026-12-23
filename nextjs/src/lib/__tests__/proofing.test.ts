@@ -3,7 +3,7 @@
  */
 import {
     itemFields, parsePending, parseCord, alignFacsToCord, resolveCrop, estimateBox, resolvePage, cropRect, versionKeys, pickProofingChapter, loadProofing, submitReview, candsShownOf,
-    proposedChar, refCharOf, ocrUnbacked, groupable, sameCharGroups, groupPick, submitReviewBatch, evidenceDisputed, GROUP_EXCLUDED_CHARS,
+    proposedChar, refCharOf, ocrUnbacked, groupable, sameCharGroups, groupPick, submitReviewBatch, evidenceDisputed, GROUP_EXCLUDED_CHARS, MIXED_USE_CHARS,
     parseExtras, parseCands, pickFields, candSourceWord, hardPairChoices, parsePending, whyLabel, whyLabels, boxInCrop, shownCandidates, preselect, ctxWorthShowing, proofInvite,
     readingOrder, cutConflict, chapterFileVariants, contextAround, attachPunct, positionIndex, pageColOf, classLabel, refOpLabel,
     parseProofIndex, proofState, loadProofIndex, loadLiveCounts, applyLiveCounts, loadProofIndexLive, resetProofIndexCache, loadPendingDoc, pickChapterByStem, canonicalProofVol, ALT_MAX,
@@ -298,21 +298,30 @@ describe('同字归并（12-22 批量确认）', () => {
     });
 
     it('groupable：复审格、以前判过又切动了的格、切坏格、没有条目的格不收', () => {
-        expect(groupable(withCands('1:1:1', '曰'))).toBe(true);
-        expect(groupable({ ...withCands('1:1:1', '曰'), prior: { c: '日' } })).toBe(false);
-        expect(groupable({ ...withCands('1:1:1', '曰'), note: '再看一次' })).toBe(false);
-        expect(groupable({ ...withCands('1:1:1', '曰'), stale: { c: '日' } })).toBe(false);
-        expect(groupable({ ...withCands('1:1:1', '曰'), pendingReason: 'seg_defect' })).toBe(false);
-        expect(groupable({ ...withCands('1:1:1', '曰'), item: undefined })).toBe(false);
+        expect(groupable(withCands('1:1:1', '王'))).toBe(true);
+        expect(groupable({ ...withCands('1:1:1', '王'), prior: { c: '玉' } })).toBe(false);
+        expect(groupable({ ...withCands('1:1:1', '王'), note: '再看一次' })).toBe(false);
+        expect(groupable({ ...withCands('1:1:1', '王'), stale: { c: '玉' } })).toBe(false);
+        expect(groupable({ ...withCands('1:1:1', '王'), pendingReason: 'seg_defect' })).toBe(false);
+        expect(groupable({ ...withCands('1:1:1', '王'), item: undefined })).toBe(false);
         expect(groupable(withCands('1:1:1', '〓'))).toBe(false);   // 占位符不是字
     });
 
+    it('混用字（己已巳、日曰、未末、千干、戍戌、汨汩、冑胄、天夭、睢雎、予子）不进同字归并，仍逐格看', () => {
+        for (const ch of [...'己已巳日曰未末千干戍戌汨汩冑胄天夭睢雎予子']) {
+            expect(MIXED_USE_CHARS.has(ch)).toBe(true);
+            expect(groupable(withCands('1:1:1', ch))).toBe(false);
+        }
+        const cells = [withCands('1:1:1', '曰'), withCands('1:1:2', '曰'), withCands('1:1:3', '己'), withCands('1:1:4', '己'), withCands('1:1:5', '羨'), withCands('1:1:6', '羨')];
+        expect(sameCharGroups(cells as never, () => false).map(g => g.char)).toEqual(['羨']);
+    });
+
     it('sameCharGroups：只留 ≥2 格的组，格多的在前、组内保持原顺序；skip 掉的不进', () => {
-        const cells = [withCands('1:1:1', '羨'), withCands('1:1:2', '曰'), withCands('1:1:3', '曰'), withCands('1:1:4', '曰'), withCands('1:1:5', '羨'), withCands('1:1:6', '頓'), { ...withCands('1:1:7', '曰'), prior: { c: '日' } }];
+        const cells = [withCands('1:1:1', '羨'), withCands('1:1:2', '王'), withCands('1:1:3', '王'), withCands('1:1:4', '王'), withCands('1:1:5', '羨'), withCands('1:1:6', '頓'), { ...withCands('1:1:7', '王'), prior: { c: '玉' } }];
         const groups = sameCharGroups(cells as never, () => false);
-        expect(groups.map(g => [g.char, g.items.map(c => c.a)])).toEqual([['曰', ['1:1:2', '1:1:3', '1:1:4']], ['羨', ['1:1:1', '1:1:5']]]);
+        expect(groups.map(g => [g.char, g.items.map(c => c.a)])).toEqual([['王', ['1:1:2', '1:1:3', '1:1:4']], ['羨', ['1:1:1', '1:1:5']]]);
         const skipped = sameCharGroups(cells as never, c => c.a === '1:1:4' || c.a === '1:1:5');
-        expect(skipped.map(g => [g.char, g.items.length])).toEqual([['曰', 2]]);
+        expect(skipped.map(g => [g.char, g.items.length])).toEqual([['王', 2]]);
     });
 
     it('parseCands：保留单字识别名次与把握（glyph_ocr）、字形库相似度 a，src 键里不再有 glyph_ocr', () => {
