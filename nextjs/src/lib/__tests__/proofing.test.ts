@@ -8,6 +8,7 @@ import {
     readingOrder, cutConflict, chapterFileVariants, contextAround, attachPunct, positionIndex, pageColOf, classLabel, refOpLabel,
     parseProofIndex, proofState, loadProofIndex, loadLiveCounts, applyLiveCounts, loadProofIndexLive, resetProofIndexCache, loadPendingDoc, pickChapterByStem, canonicalProofVol, ALT_MAX,
 } from '../proofing';
+import type { PendingCell } from '../proofing';
 
 const pending = {
     schema: 'guji-pending/0.1', book: 'b1', vol: 'vol01', rev: 'r1',
@@ -116,6 +117,15 @@ describe('cord / 裁剪', () => {
         expect(resolveCrop({ a: '141:3:4' }, cd)).toBeNull();          // 第 3 列没有参照
         expect(resolvePage({ a: '141:3:4' }, cd)?.seq).toBe('0141');
         expect(resolveCrop({ a: '141:1:3' }, cd)?.estimated).toBeUndefined();
+    });
+    it('cord 的格带 u：有 u 先按 u 取框（格号错开 1–2 格也对得上），没有 u 或 u 不在 cord 里退回按格号', () => {
+        const c = parseCord({ pages: [{ page: 11, canvas: { seq: '0011', width: 1000, height: 1500 },
+            cells: [{ a: '11:1:1', u: 842, box: [10, 10, 5, 5] }, { a: '11:1:2', u: 843, box: [20, 20, 5, 5] }, { a: '11:1:3', box: [30, 30, 5, 5] }] }] });
+        expect(resolveCrop({ a: '11:1:1', u: 843 } as PendingCell, c)?.box).toEqual([20, 20, 5, 5]);   // u 指向另一格：按 u
+        expect(resolveCrop({ a: '11:1:2', u: 999 } as PendingCell, c)?.box).toEqual([20, 20, 5, 5]);   // u 不在 cord：按格号
+        expect(resolveCrop({ a: '11:1:3', u: 842 } as PendingCell, c)?.box).toEqual([10, 10, 5, 5]);
+        expect(resolveCrop({ a: '11:1:3' } as PendingCell, c)?.box).toEqual([30, 30, 5, 5]);           // 没有 u：按格号
+        expect(resolveCrop({ a: '11:1:1', u: 843, box: [1, 2, 3, 4] } as PendingCell, c)?.box).toEqual([1, 2, 3, 4]);   // 条目自带 box 最优先
     });
     it('cord 坏数据不抛', () => {
         expect(() => parseCord({ pages: [null, { page: 'x' }, { page: 1, cells: 3 }] })).not.toThrow();
