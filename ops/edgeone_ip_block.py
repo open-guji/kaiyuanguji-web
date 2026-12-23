@@ -115,13 +115,17 @@ def segments(ips):
 
 
 def owner(net):
-    """网段归属（RDAP，公开登记信息）；查不到返回空串。"""
-    try:
-        req = urllib.request.Request(f'https://rdap.org/ip/{net.network_address}', headers={'User-Agent': 'curl/8'})
-        d = json.load(urllib.request.urlopen(req, timeout=15))
-        return ' '.join(x for x in (d.get('name'), d.get('country'), *(y.get('description', [''])[0] for y in d.get('remarks', [])[:1])) if x)[:90]
-    except Exception:  # noqa: BLE001 — 只是给人看的附注
-        return ''
+    """网段归属（RDAP，公开登记信息，ARIN 会转到管这一段的机构；rdap.org 作备用）；查不到写明原因。"""
+    err = ''
+    for base in ('https://rdap.arin.net/registry/ip/', 'https://rdap.org/ip/'):
+        try:
+            req = urllib.request.Request(base + str(net.network_address), headers={'User-Agent': 'curl/8'})
+            d = json.load(urllib.request.urlopen(req, timeout=12))
+            desc = ((d.get('remarks') or [{}])[0].get('description') or [''])[0]
+            return ' '.join(x for x in (d.get('name'), d.get('country'), desc) if x)[:90]
+        except Exception as e:  # noqa: BLE001 — 只是给人看的附注
+            err = f'查不到（{type(e).__name__} {str(e)[:60]}）'
+    return err
 
 
 def scan(call, zone, rules):
@@ -156,9 +160,12 @@ def scan(call, zone, rules):
             print(f'  {str(net):20} {n:>9,} 次  {k:>4} 个 IP  折合每小时 {per_hour:,}  {state}{"  ← 够标准" if hit and not state else ""}')
             if hit and not state:
                 found[net] = max(found.get(net, 0), per_hour)
+    print('\n最近一段前 5 名的归属：')
+    for net, _, _ in segments(ips)[:5]:
+        print(f'  {str(net):20} {owner(net)}')
     print('\n够标准的网段（拦之前核对归属：是机房、不是搜索引擎）：' if found else '\n没有够标准的网段。')
     for net, n in found.items():
-        print(f'  {net}  每小时约 {n:,}  归属：{owner(net) or "查不到"}')
+        print(f'  {net}  每小时约 {n:,}  归属：{owner(net)}')
 
 
 def with_removed(rules, name):
