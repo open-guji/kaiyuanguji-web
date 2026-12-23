@@ -435,12 +435,11 @@ test.describe('新架构：阅读页 /read/<id>[/<key>][/<章>]（overview#307�
         }
     });
 
-    test('旧阅读页地址 /read/<id>?kind=…（原中间件 308）：服务端 200，浏览器里自己换算跳到新路径', async ({ page }) => {
-        await requireNewTextData(page.request, C.id, '旧阅读页查询串');
-        for (const from of [`/read/${C.id}?kind=collated&juan=${chapter}`, `/read/${C.id}?kind=collated&juan=${encodeURIComponent(juan)}`]) {
-            await page.goto(`${TARGET}${from}`);
-            await page.waitForURL(new RegExp(`/read/${C.id}/${chapter}$`), { timeout: 20_000 });
-        }
+    test('旧阅读页地址 /read/<id>?kind=…（原中间件 308）：服务端 200，由浏览器里跳（见 ui/reader.spec.ts）', async ({ request }) => {
+        await requireNewTextData(request, C.id, '旧阅读页查询串');
+        const res = await request.get(`${TARGET}/read/${C.id}?kind=collated&juan=${chapter}`, noFollow);
+        expect(res.status()).toBe(200);
+        expect(locationOf(res)).toEqual([]);
     });
 
     test('/item/<id>?tab=collated 不再 308：条目页 200（旧页签地址由条目页自己处理）', async ({ request }) => {
@@ -595,7 +594,7 @@ test.describe('条目页多余查询参数（12-23 起不再 308：条目页退�
         for (const q of ['utm_source=x&utm_medium=y', 'fbclid=abc', 'spm=1.2.3']) {
             const res = await request.get(`${TARGET}/item/${ID}?${q}`, noFollow);
             expect(res.status(), q).toBe(200);
-            expect(locationOf(res), q).toEqual([]);
+            expect(res.headers()['location'], q).toBeUndefined();
             const href = canonicalHref(await res.text()) ?? '';
             expect(new URL(href, TARGET).search, `${q} 的 canonical 不该带参数`).toBe('');
         }
