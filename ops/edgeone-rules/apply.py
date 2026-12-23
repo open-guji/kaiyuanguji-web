@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """免费 zone（openguji.com）上「不走边缘函数」的缓存层规则：幂等地建／改／删。
 
-环境变量：MODE=show|apply|delete，HOSTS=逗号分隔（默认只有 staging.openguji.com），
-DATA_HOST=数据站域名（sitemap 回源用，默认 data.openguji.com），TENCENT_SECRET_ID／TENCENT_SECRET_KEY。
+环境变量：MODE=show|apply|delete，HOSTS=逗号分隔（默认只有测试站；域名取自 config/hosts.json），
+TENCENT_SECRET_ID／TENCENT_SECRET_KEY。sitemap 回源的数据站域名也取自 hosts.json。
 规则名一律以「退函数:」开头，delete 只删这一类，别的规则不碰。
 
 规则（取代原 Next 中间件里的改写，见 docs/edge-functions-exit.md；两个域名共用，一共 2 条——免费套餐规则总数上限 20）：
@@ -15,13 +15,16 @@ import json
 import os
 import sys
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+import hosts  # noqa: E402  域名唯一来源 config/hosts.json
+
 from tencentcloud.common import credential
 from tencentcloud.teo.v20220901 import models, teo_client
 
 ZONE = 'zone-3wfs8gj6odh7'
 PREFIX = '退函数: '
-DATA_HOST = os.environ.get('DATA_HOST', 'data.openguji.com')
-HOSTS = [h for h in os.environ.get('HOSTS', 'staging.openguji.com').split(',') if h]
+DATA_HOST = hosts.DATA_ORIGIN.split('://', 1)[1]
+HOSTS = [h for h in os.environ.get('HOSTS', hosts.STAGING_ORIGIN.split('://', 1)[1]).split(',') if h]
 MODE = os.environ.get('MODE', 'show')
 
 client = teo_client.TeoClient(
