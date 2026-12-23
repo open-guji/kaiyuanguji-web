@@ -63,6 +63,9 @@ class IpBlockTests(unittest.TestCase):
         out = b.segments({'39.101.88.1': 30, '39.101.95.250': 20, '8.8.8.8': 5, '2001:db8::1': 99})
         self.assertEqual([(str(n), c, k) for n, c, k in out], [('39.101.88.0/21', 50, 2), ('8.8.8.8/32', 5, 1)])
 
+    def test_same_ip_in_country_and_province_counted_once(self):
+        self.assertEqual(b.merge_max([{'3.42.157.20': 42869}, {'3.42.157.20': 42869, '8.8.8.8': 5}]), {'3.42.157.20': 42869, '8.8.8.8': 5})
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -9,7 +9,7 @@
     MODE=append NAME=… CIDRS=…                  往已有的一条里加 IP 段（规则最多 5 条，新爬虫优先用这个）
     MODE=remove NAME=…                          删掉这一条（回滚）
 
-拦截标准（Sheldon 2026-12-22 定：同类机房爬虫直接拦、事后报告）：同一机房网段一小时超过 5 万次，并且不是搜索引擎、不是自己的机器或函数。
+拦截标准（Sheldon 2026-12-22 定：同类机房爬虫直接拦、事后报告）：同一机房网段一小时超过 5 万次，并且不是搜索引擎、不是自己的机器或函数（含跑部署验收的 GitHub 机器）。
 够不上标准的、归属查不清的，先拿数据问他。PROTECTED 里的网段脚本一律拒收。
 
 ModifySecurityPolicy 的 CustomRules 是整表覆盖：列表里没带上的旧规则会被删。所以先读全部旧规则、原样带 Id 写回，写完再读一遍核对。
@@ -114,6 +114,15 @@ def segments(ips):
     return sorted(out, key=lambda x: -x[1])
 
 
+def merge_max(parts):
+    """合并各地区的 {IP: 次数}。省份排行里也有外国的省州，同一个 IP 会在国家和省份两边各出现一次，所以取大、不相加。"""
+    out = {}
+    for part in parts:
+        for ip, n in part.items():
+            out[ip] = max(n, out.get(ip, 0))
+    return out
+
+
 def owner(net):
     """网段归属（RDAP，公开登记信息，ARIN 会转到管这一段的机构；rdap.org 作备用）；查不到写明原因。"""
     err = ''
@@ -139,7 +148,7 @@ def scan(call, zone, rules):
 
     def top(window, metric, limit, **flt):
         r = call('DescribeTopL7AnalysisData', StartTime=fmt(window[0]), EndTime=fmt(window[1]), MetricName=metric, Limit=limit, ZoneIds=[zone],
-                 Filters=[{'Key': k, 'Operator': 'equals', 'Value': [v]} for k, v in flt.items()])
+                 Filters=[{'Key': k, 'Operator': 'equals', 'Value': v} for k, v in flt.items()])
         return {x['Key']: x['Value'] for d in r.get('Data') or [] for x in d.get('DetailData') or []}
 
     blocked = [ipaddress.ip_network(c) for r in rules if r.get('Enabled') == 'on' for c in rule_cidrs(r) or []]
@@ -147,10 +156,8 @@ def scan(call, zone, rules):
     for w in windows:
         parts = [('country', c) for c, n in top(w, 'l7Flow_request_country', 30).items() if n >= HOURLY_LIMIT / 5 and c != 'CN']
         parts += [('province', p) for p, n in top(w, 'l7Flow_request_province', 40).items() if n >= HOURLY_LIMIT / 5]
-        ips = collections.Counter()
         with ThreadPoolExecutor(4) as ex:
-            for got in ex.map(lambda kv: top(w, 'l7Flow_request_sip', 1000, **{kv[0]: kv[1]}), parts):
-                ips.update(got)
+            ips = merge_max(ex.map(lambda kv: top(w, 'l7Flow_request_sip', 1000, **{kv[0]: [kv[1]]}), parts))
         rate = 3600 / (w[1] - w[0]).total_seconds()
         print(f'\n{fmt(w[0])[5:16]} 起（UTC），总请求约 {sum(top(w, "l7Flow_request_country", 200).values()):,}；网段前 8 名：')
         for net, n, k in segments(ips)[:8]:
@@ -159,13 +166,20 @@ def scan(call, zone, rules):
             state = '已拦' if any(net.subnet_of(b) for b in blocked) else (protected(net) or '')
             print(f'  {str(net):20} {n:>9,} 次  {k:>4} 个 IP  折合每小时 {per_hour:,}  {state}{"  ← 够标准" if hit and not state else ""}')
             if hit and not state:
-                found[net] = max(found.get(net, 0), per_hour)
+                if per_hour > found.get(net, (0,))[0]:
+                    found[net] = (per_hour, w, sorted((i for i in ips if ipaddress.ip_address(i) in net), key=lambda i: -ips[i])[:20])
     print('\n最近一段前 5 名的归属：')
     for net, _, _ in segments(ips)[:5]:
         print(f'  {str(net):20} {owner(net)}')
     print('\n够标准的网段（拦之前核对归属：是机房、不是搜索引擎）：' if found else '\n没有够标准的网段。')
-    for net, n in found.items():
+    for net, (n, w, busiest) in found.items():
         print(f'  {net}  每小时约 {n:,}  归属：{owner(net)}')
+        hosts = top(w, 'l7Flow_request_domain', 5, clientIp=busiest)
+        print('    访问的域名：' + '，'.join(f'{k} {v:,}' for k, v in hosts.items()))
+        for ua, v in top(w, 'l7Flow_request_ua', 4, clientIp=busiest).items():
+            print(f'    UA {v:>9,}  {ua[:150]}')
+        if any(h.startswith('staging.') for h in hosts):
+            print('    ⚠ 访问了测试站，多半是自己的部署验收（GitHub 的机器），先对照当时的 Deploy to EdgeOne，不要直接拦')
 
 
 def with_removed(rules, name):
