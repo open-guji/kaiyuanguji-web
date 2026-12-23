@@ -1,0 +1,42 @@
+name: EdgeOne IP block
+
+# 手动：免费 EdgeOne 站点（openguji.com）按 IP 段拦爬虫。mode=show／plan（只读）／add／remove（回滚）。说明见 ops/edgeone_ip_block.py。
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: show / plan / add / remove
+        required: true
+        default: show
+        type: choice
+        options: [show, plan, add, remove]
+      name:
+        description: 规则名（plan／add／remove 要填）
+        required: false
+      cidrs:
+        description: IP 段，逗号分隔（plan／add 要填）
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: edgeone-ip-block
+
+jobs:
+  block:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest ops/tests/test_edgeone_ip_block.py -v
+      - run: python3 -m pip install --user tencentcloud-sdk-python-teo -q
+      - name: Block
+        env:
+          TENCENT_SECRET_ID: ${{ secrets.TENCENT_SECRET_ID }}
+          TENCENT_SECRET_KEY: ${{ secrets.TENCENT_SECRET_KEY }}
+          EDGEONE_DATA_ZONE_ID: ${{ secrets.EDGEONE_DATA_ZONE_ID }}
+          MODE: ${{ inputs.mode }}
+          NAME: ${{ inputs.name }}
+          CIDRS: ${{ inputs.cidrs }}
+        run: python3 ops/edgeone_ip_block.py
