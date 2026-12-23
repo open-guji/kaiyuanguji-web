@@ -175,10 +175,14 @@ beforeEach(() => {
 });
 
 describe('阅读页 page.ssr（路径式地址）', () => {
-    it.each(['assistant', 'assistant.md', 'roadmap_overview', 'typesetting.md'])('旧的说明页地址 /read/%s：308 到 /read/md/<名>，不查数据', async (id) => {
-        const to = `REDIRECT /read/md/${id.replace(/\.md$/, '')}`;
-        await expect(meta([], id)).rejects.toThrow(to);
-        await expect(page(undefined, id)).rejects.toThrow(to);
+    it.each(['assistant', 'assistant.md', 'roadmap_overview', 'typesetting.md'])('旧的说明页地址 /read/%s：200 提示页指向 /read/md/<名>（12-23 起不再 308），不查数据', async (id) => {
+        const to = `/read/md/${id.replace(/\.md$/, '')}`;
+        const m = await meta([], id);
+        expect(m.alternates?.canonical).toBe(to);
+        expect(m.robots).toEqual({ index: false, follow: true });
+        const tree = await pageTree(undefined, id);
+        expect(tree.props.to).toBe(to);
+        expect(typeof tree.type === 'function' ? tree.type.name : '').toBe('RedirectNotice');
         expect(mockGetCurrentJson).not.toHaveBeenCalled();
     });
 
@@ -230,9 +234,18 @@ describe('阅读页 page.ssr（路径式地址）', () => {
         expect(String(m.description)).toContain('四部丛刊本 · Kanripo');
     });
 
-    it('地址里写了 default：308 到不带 default 的形式，元数据与页面都一样', async () => {
-        await expect(page(['default'])).rejects.toThrow(`REDIRECT /read/${ZHIZHAI}`);
-        await expect(meta(['default', '002'])).rejects.toThrow(`REDIRECT /read/${ZHIZHAI}/002`);
+    it('地址里写了 default：200 提示页指向不带 default 的形式，元数据与页面都一样', async () => {
+        expect((await pageTree(['default'])).props.to).toBe(`/read/${ZHIZHAI}`);
+        expect((await meta(['default', '002'])).alternates?.canonical).toBe(`/read/${ZHIZHAI}/002`);
+        expect((await pageTree(['default', '002'])).props.to).toBe(`/read/${ZHIZHAI}/002`);
+        expect(mockGetCurrentJson).not.toHaveBeenCalled();
+    });
+
+    it('旧参数 ?kind=…（原中间件 308）：页面带一个只含 key／kind／source 的 LegacyReaderQuery 交给浏览器换算', async () => {
+        const kids = ([] as El[]).concat((await pageTree(['002'])).props.children).flat() as El[];
+        const q = kids.find((k) => k && typeof k.type === 'function' && k.type.name === 'LegacyReaderQuery');
+        expect(q?.props.id).toBe(ZHIZHAI);
+        for (const v of q!.props.versions as Record<string, unknown>[]) expect(Object.keys(v).sort()).toEqual(['key', 'kind', 'source']);
     });
 
     it.each([['999'], ['wikisource', '009'], ['nonesuch'], ['nonesuch', '001']])('乱填的地址 %j：真 404 且 noindex，不出自指 canonical', async (...seg) => {

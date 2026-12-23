@@ -1,6 +1,6 @@
 // 阅读页原来的地址 /item/<id>/read?…（N5b）→ 308 新路径式地址（overview#267 搬到 /read/<id>；overview#307 E 块改成路径式）。
 //
-// 整页导航由中间件先跳（只出一个 Location）；这里兜 RSC 导航与中间件放过的情况。
+// 12-23 起 /item、/read 退出中间件（每个请求少一次边缘函数调用），旧地址全由这里跳：本页是动态页（force-dynamic），permanentRedirect 只出一个 Location。
 // 旧查询串（kind／key／juan）按该条目的 manifest 换算成新地址（lib/legacy-reader.ts）；条目没有文本就去条目页；
 // 没带旧参数就是 /read/<id>。
 // 本页读查询串，是按请求渲染的动态页（不能导出 generateStaticParams，见 read/[id]/[[...seg]]/page.ssr.tsx 头部的说明）。
