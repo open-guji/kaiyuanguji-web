@@ -143,7 +143,7 @@ export const PENDING_REASONS = {
         "hint": "判法给了一个字，但还差另一路（另一种判法或相邻字组）确认，请看这个字对不对",
         "ui": "confirm"
     },
-    // N01 near_form_guard：guard=conflict/never_match，或参校字与机器字／库候选前三构成手工形近表（cv NEVER_MATCH_FAMILIES）里的一对；仅疑问码 near_form（家族字碰巧在候选里）不算（A24 N01 深挖 11-06）
+    // N01 near_form_guard：guard=conflict/never_match，或参校字与机器字／库候选前三构成手工形近表（cv NEVER_MATCH_FAMILIES）里的一对；仅疑问码 near_form（家族字碰巧在候选里）不算（A24 N01 深挖 11-06）；疑问码 iron_near_pair（cv v0.12.16 铁形近对降级，evidence.iron_near_pair={partner,gap,ref}）直接算
     "near_form_guard": {
         "code": "N01",
         "category": "near_form",
@@ -152,13 +152,22 @@ export const PENDING_REASONS = {
         "hint": "有长得很像的字（十士、西酉…），要结合前后文看",
         "ui": "pick"
     },
-    // V01 variant_pair：整理本字与库首选或机器字是异体对（边分型 T1／T2；T3 通假、简繁不算；前五里其它候选不看，A24 V01 深挖 11-06），且不在字组里；或 why 含 ref_lib_variant/variant_indirect/replace_form/channel_off
+    // V01 variant_pair：整理本字与库首选或机器字是异体对（边分型 T1／T2；T3 通假、简繁不算；前五里其它候选不看，A24 V01 深挖 11-06），且不在字组里；或 why 含 ref_lib_variant/variant_indirect/replace_form/channel_off/variant_tie（cv v0.12.16 异体平票退待审，evidence.variant_tie={char,lib_top,channel,gap,side}）
     "variant_pair": {
         "code": "V01",
         "category": "variant",
         "route": "human",
         "label": "异体字",
         "hint": "两个字是异体，要确认本书刻的是哪个",
+        "ui": "pick"
+    },
+    // V03 lib_tie_pair：疑问码 lib_tie_pair（cv seed_admit 证据计分 admit_risks.tie_pair_pass，CV4 12-23）：书层 char_decide.tie_pairs（active 的无序字对，缺省空＝不生效）命中，库首位与次位恰是这一对字、分差小于 TIE_PAIR_GAP（0.02）。人裁、种子格、已出版放行格不动。detail 写「字对」（按码位排序，如 㑹會）；evidence.lib_tie_pair={pair,gap,ref,basis}。priority 48：在形近字组／极难形近（≤46）之后、参校本缺位和 V01 异体字之前——命中的格以这一条为准，不再落到 V01 或 N01。与 V01 的区别：V01 是整理本字与库首位是异体对（写法口径问题）；V03 是库本身给不出两形的先后（刻例证据不足以分开），表由人定、只对登记的字对生效。
+    "lib_tie_pair": {
+        "code": "V03",
+        "category": "variant",
+        "route": "human",
+        "label": "分不开的字对",
+        "hint": "本书登记过「这两个字刻例分不开」，这一格库里两形平局，请看图定本书刻的是哪个",
         "ui": "pick"
     },
     // V02 variant_form_open：疑问码 form_open：seed_admit 整理本通道放行位，整理本字在用字账（variant_ledger）≥2 写法的同义组里、decide_form 定不了写法（不是形近字组流程产生的）。旧名 group_form_open、码 Z06（2026-11-07 改归异体类，Z06 不再用）
@@ -269,6 +278,15 @@ export const PENDING_REASONS = {
         "hint": "这一页（或这一列）没有参校本可对，机器字是唯一证据；看图确认机器字对不对",
         "ui": "pick"
     },
+    // T01 table_unreviewed：格所在列 col≥100000（is_table_col）。排在所有原因之前：表格格没有参校本对位、没有 u 账，借 ref_none_solo／lib_unrecognized 会混进正文待审统计（GM2 12-22，CV4 问）。预填字（cv table_pre 的 pass_v3／候选字／置信度）是独立产物，不进原因表；审页读它做预填，不放行、不写书文
+    "table_unreviewed": {
+        "code": "T01",
+        "category": "table",
+        "route": "human",
+        "label": "表格格·未审",
+        "hint": "表格页（声明为 table 的页，列号≥100000）上的格：机器只识字、不放行；有「机器较有把握」标记的是预填字，不默认选中，点了才算人裁",
+        "ui": "page"
+    },
     // P01 ref_ocr_diff：Step6 align_ref 文本对位：识别字（字形库首位）与参校本 difflib 对位落在 replace 段（align_op=replace / why=replace_align）
     "ref_ocr_diff": {
         "code": "P01",
@@ -303,6 +321,15 @@ export const PENDING_REASONS = {
         "route": "human",
         "label": "看图觉得不对",
         "hint": "模型看图认为放行的字可能不对，请确认",
+        "ui": "pick"
+    },
+    // X07 ai_pin_alone：doubt ai_pin_alone（CV4 写；evidence.ai_pin_alone、pin_basis 供审页显示）
+    "ai_pin_alone": {
+        "code": "X07",
+        "category": "review",
+        "route": "human",
+        "label": "AI钉无第二证据",
+        "hint": "夹注半格只有 AI 级钉、没有第二个独立证据（用户 12-10「C 全放开」口径），退待审，请人看图定字",
         "ui": "pick"
     },
     // X03 machine_changed：机器推翻最新人裁（book-text 现文是人裁的字、本轮机器改了）进复审；单上 recheck=true 且 note 以「机器改判」开头、含「推翻人裁」（老单「无人裁」复审格归 recheck）。11-05 起机器改字默认按最新结果进文本，不再复审（cv
@@ -390,7 +417,8 @@ export const REASON_CATEGORIES: Record<string, string> = {
     "mismatch": "与参校本不一致",
     "review": "复审与其他",
     "anchor": "标点专名重挂",
-    "stage": "管线缺件"
+    "stage": "管线缺件",
+    "table": "表格格"
 };
 /** 旧名 → 新名（2026-11-06 Sheldon 定：P01 ref_replaced→ref_ocr_diff「识别字与参校本对位时就不同」，P02 ref_mismatch→ref_final_diff「对位一致、最后定字与参校本不同」）。读旧单时先换成新名 */
 export const PENDING_REASON_RENAMED: Record<string, PendingReason> = {
