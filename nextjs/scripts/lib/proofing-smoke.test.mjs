@@ -36,3 +36,22 @@ test('冒烟：index.json 取不到就是问题', async () => {
     const r = await runProofingSmoke({ base: 'B', site: 'S', fetchFn: mk({}) });
     assert.deepEqual(r.problems, ['proof/index.json 404']);
 });
+
+test('sample：只取 sample 章，按 rotate 轮转，连续几轮覆盖全部章', async () => {
+    const idx = { books: { bk: Object.fromEntries(Array.from({ length: 7 }, (_, i) => [`00${i + 1}`, { n: 1 }])) } };
+    const seen = [];
+    const fetchFn = async (url) => {
+        if (url.endsWith('/proof/index.json')) return { ok: true, status: 200, json: async () => idx };
+        seen.push(new URL(url).searchParams.get('vol'));
+        return { ok: true, status: 200 };
+    };
+    const all = new Set();
+    for (let rotate = 0; rotate < 3; rotate++) {
+        seen.length = 0;
+        const r = await runProofingSmoke({ base: 'http://b', site: 'http://s', fetchFn, concurrency: 2, sample: 3, rotate });
+        assert.equal(r.lists, 3);
+        assert.equal(seen.length, 3);
+        seen.forEach((v) => all.add(v));
+    }
+    assert.equal(all.size, 7);
+});
