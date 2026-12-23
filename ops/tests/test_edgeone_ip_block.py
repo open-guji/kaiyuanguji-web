@@ -41,6 +41,8 @@ class IpBlockTests(unittest.TestCase):
         a = {'CustomRules': {'Rules': OLD}, 'ManagedRules': {'Enabled': 'on', 'X': None}}
         self.assertEqual(b.other_changes(a, {'ManagedRules': {'Enabled': 'on'}}), [])
         self.assertEqual(b.other_changes(a, {'ManagedRules': {'Enabled': 'off'}}), ['ManagedRules'])
+        x, y = {'M': {'L': [{'Id': '1'}, {'Id': '2'}]}}, {'M': {'L': [{'Id': '2'}, {'Id': '1'}]}}
+        self.assertEqual(b.other_changes(x, y), [])
 
 
 if __name__ == '__main__':

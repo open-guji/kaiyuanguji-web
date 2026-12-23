@@ -68,9 +68,18 @@ def same_rules(before, after):
     return [r.get('Id') for r in before if now.get(r.get('Id')) != strip(r)]
 
 
+def unordered(o):
+    """列表按内容排序：接口每次返回托管规则明细的顺序都不同，不排序会误报「变了」。"""
+    if isinstance(o, dict):
+        return {k: unordered(v) for k, v in o.items()}
+    if isinstance(o, list):
+        return sorted((unordered(v) for v in o), key=lambda v: json.dumps(v, sort_keys=True))
+    return o
+
+
 def other_changes(before, after):
     """自定义规则以外的防护配置（托管规则、HTTP DDoS、Bot 等）改前改后不一样的键。"""
-    a, b = strip(before), strip(after)
+    a, b = unordered(strip(before)), unordered(strip(after))
     return sorted(k for k in set(a) | set(b) if k != 'CustomRules' and a.get(k) != b.get(k))
 
 
