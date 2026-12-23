@@ -68,6 +68,12 @@ def same_rules(before, after):
     return [r.get('Id') for r in before if now.get(r.get('Id')) != strip(r)]
 
 
+def other_changes(before, after):
+    """自定义规则以外的防护配置（托管规则、HTTP DDoS、Bot 等）改前改后不一样的键。"""
+    a, b = strip(before), strip(after)
+    return sorted(k for k in set(a) | set(b) if k != 'CustomRules' and a.get(k) != b.get(k))
+
+
 def show(rules):
     for r in rules:
         print(f"  [{r.get('Enabled')}] {r.get('Name')}  {r.get('Condition')}  → {(r.get('Action') or {}).get('Name')}  {r.get('RuleType')}")
@@ -91,9 +97,9 @@ def main():
         if not policy:
             sys.exit('读不到安全策略，不动')
         rules = (policy.get('CustomRules') or {}).get('Rules') or []
-        return [r for r in rules if r.get('RuleType') != 'ManagedAccessRule']   # 专家定制规则仅出参支持，不能写回
+        return policy, [r for r in rules if r.get('RuleType') != 'ManagedAccessRule']   # 专家定制规则仅出参支持，不能写回
 
-    before = read()
+    policy_before, before = read()
     print('现有规则：')
     show(before)
     if mode == 'show':
@@ -108,14 +114,19 @@ def main():
     show(want)
     if mode == 'plan':
         return
-    call('ModifySecurityPolicy', ZoneId=zone, Entity='ZoneDefaultPolicy', SecurityPolicy={'CustomRules': {'Rules': want}})
-    after = read()
+    # SecurityConfig 是旧版参数，接口仍要求必传；给空对象，各子项「为空则沿用现有配置」。
+    call('ModifySecurityPolicy', ZoneId=zone, Entity='ZoneDefaultPolicy', SecurityConfig={},
+         SecurityPolicy={'CustomRules': {'Rules': want}})
+    policy_after, after = read()
     print('改后读回：')
     show(after)
     bad = same_rules([r for r in before if not (mode == 'remove' and r.get('Name') == name)], after)
     if bad or len(after) != len(want) or any(r.get('Name') == name for r in after) != (mode == 'add'):
         sys.exit(f'✗ 读回与预期不符，旧规则有出入的 Id：{bad}')
-    print('✓ 完成，其余规则未变')
+    changed = other_changes(policy_before, policy_after)
+    if changed:
+        sys.exit(f'✗ 其余防护配置也变了：{changed}')
+    print('✓ 完成，其余规则与防护配置未变')
 
 
 if __name__ == '__main__':
