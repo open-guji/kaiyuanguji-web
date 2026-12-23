@@ -20,6 +20,8 @@ psql -d guji -v schema=search_new -f sql/indexes.sql && psql -d guji -v schema=s
 # 整库换名：ALTER SCHEMA search RENAME TO search_old; ALTER SCHEMA search_new RENAME TO search; DROP SCHEMA search_old CASCADE;
 cd api && npm ci --omit=dev && node --test tests/*.test.mjs
 ```
+**站内可阅读／站外文本标志（12-23）**：`has_site_text`、`has_ext_text` 只放在 `payload` 里（不是独立列），随 hit 一起返回，前端靠它们显示「可閱讀」「站外文本」标签；筛选走 `search_one`／`search_fuzzy`／`catalog_extras` 的 `p_flags jsonb`（`payload @> p_flags`，只支持「要求为 true」）。加了参数，`functions.sql` 开头会先 `DROP` 旧签名。**上线顺序：先跑 `functions.sql`，再重启 search-api**（新 api 带 13 个参数，库里没有新函数会报错）；老 api 配新函数不受影响（新参数有默认值）。字段要靠全量重灌才会出现在 payload 里。
+
 `functions.sql` 里的 `search_one` 设了 `plan_cache_mode = force_custom_plan`（泛型计划对热门词会选错）。
 
 ## 模糊补充（11-23，sheldon 定）

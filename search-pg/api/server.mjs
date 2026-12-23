@@ -31,7 +31,7 @@ pool.on('error', (e) => console.error('[pg pool]', e.message));
 
 const FUZZY_ON = process.env.SEARCH_FUZZY !== '0';
 const FUZZY_TIMEOUT_MS = Number(process.env.FUZZY_TIMEOUT_MS) || 600;
-const FUZZY_SQL = 'SELECT search_fuzzy($1,$2,$3,$4::text[],$5::text[],$6::text[],$7::bool,$8::bool,$9::bool,$10::text) AS r';
+const FUZZY_SQL = 'SELECT search_fuzzy($1,$2,$3,$4::text[],$5::text[],$6::text[],$7::bool,$8::bool,$9::bool,$10::text,$11::jsonb) AS r';
 
 /** 模糊补充：独立事务、更短的超时；任何失败（含函数还没建）都只当没有，不影响精确结果 */
 async function runFuzzy(call) {
@@ -52,9 +52,9 @@ async function runFuzzy(call) {
 }
 
 let waiting = 0;
-const SQL = 'SELECT search_one($1,$2,$3,$4,$5::text[],$6::text[],$7::text[],$8::bool,$9::bool,$10::bool,$11::text,$12::text) AS r';
+const SQL = 'SELECT search_one($1,$2,$3,$4,$5::text[],$6::text[],$7::text[],$8::bool,$9::bool,$10::bool,$11::text,$12::text,$13::jsonb) AS r';
 
-const EXTRAS_SQL = 'SELECT catalog_extras($1,$2,$3,$4::text[],$5::text[],$6::text[],$7::bool,$8::bool,$9::bool) AS r';
+const EXTRAS_SQL = 'SELECT catalog_extras($1,$2,$3,$4::text[],$5::text[],$6::text[],$7::bool,$8::bool,$9::bool,$10::jsonb) AS r';
 const VERSIONS_SQL = 'SELECT catalog_versions($1::text[],$2,$3) AS r';
 const EXTRAS_TIMEOUT_MS = Number(process.env.CATALOG_EXTRAS_TIMEOUT_MS) || 800;
 

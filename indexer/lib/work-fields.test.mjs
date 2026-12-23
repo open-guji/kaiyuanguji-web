@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { editionCoverageProblem, classificationRatioProblem, derivedInputProblem, classificationCoverageProblem, classificationL1, derivedClassification, editionCount } from './work-fields.mjs';
+import { editionCoverageProblem, classificationRatioProblem, derivedInputProblem, classificationCoverageProblem, classificationL1, derivedClassification, editionCount, hasExtTextValue } from './work-fields.mjs';
+import { buildWorkDoc, buildBookDoc } from './doc-builders.mjs';
 
 test('分类：build 产物 _classifications 优先（zongmu），再回退分片行；详情里的旧 classification 不再读', () => {
     const detail = { classification: { l1: '舊部' }, _classifications: [{ scheme: 'x', l1: '乙部' }, { scheme: 'zongmu', l1: '史部' }] };
@@ -56,4 +57,24 @@ test('版本数覆盖闸：带 _edition_count <95% 拒；>0 比例 <15% 拒；�
     assert.match(editionCoverageProblem({ total: 100, present: 100, positive: 14 }), /_edition_count>0/);
     assert.match(editionCoverageProblem({ total: 100, present: 100, positive: 0 }), /下限 15\.0%/);
     assert.equal(editionCoverageProblem({ total: 0, present: 0, positive: 0 }), null);
+});
+
+test('hasExtTextValue：resources 里有 types 含 text 才算站外有文本', () => {
+    assert.equal(hasExtTextValue({ resources: [{ name: '識典', types: ['image', 'text'] }] }), true);
+    assert.equal(hasExtTextValue({ resources: [{ name: '館藏', types: ['image'] }] }), false);
+    assert.equal(hasExtTextValue({ resources: [{ name: '旧写法', type: 'text' }] }), false);
+    assert.equal(hasExtTextValue({ resources: [] }), false);
+    assert.equal(hasExtTextValue({}), false);
+    assert.equal(hasExtTextValue(null), false);
+});
+
+test('文档里 has_site_text／has_ext_text 互相独立，has_text 只跟站内走', () => {
+    const entry = { id: 'w1', title: '史記', author: '司馬遷', path: 'Work/a/b/c/w1-史記.json' };
+    const ext = { resources: [{ name: '維基文庫', types: ['text'] }] };
+    const a = buildWorkDoc(entry, ext, false, { siteText: false });
+    assert.deepEqual([a.has_text, a.has_site_text, a.has_ext_text], [false, false, true]);
+    const b = buildWorkDoc(entry, {}, false, { siteText: true });
+    assert.deepEqual([b.has_text, b.has_site_text, b.has_ext_text], [true, true, false]);
+    const c = buildBookDoc({ id: 'b1', title: '史記' }, ext, false, { siteText: true });
+    assert.deepEqual([c.has_text, c.has_site_text, c.has_ext_text], [true, true, true]);
 });

@@ -13,7 +13,7 @@ test('toCall：筛选映射成 search_one 参数', () => {
         sort: 'era_rank:asc',
     });
     assert.equal(c.empty, false);
-    assert.deepEqual(c.args, ['work', '史記', 20, 40, ['唐', '宋'], [''], null, null, true, null, null, 'era:asc']);
+    assert.deepEqual(c.args, ['work', '史記', 20, 40, ['唐', '宋'], [''], null, null, true, null, null, 'era:asc', null]);
 });
 
 test('toCall：type 与索引矛盾 → empty；与索引一致 → 不筛', () => {
@@ -91,7 +91,7 @@ test('模糊补充：只在第一页、无排序、2–12 汉字、精确命中�
 
 test('模糊补充：参数与合并（去重、不超 limit、总数不减）', () => {
     const c = toCall({ indexUid: 'works', q: '論吾', limit: 3, filter: [{ field: 'dynasty', op: 'eq', values: ['唐'] }] });
-    assert.deepEqual(fuzzyArgs(c), ['work', '論吾', 3, ['唐'], null, null, null, null, null, null]);
+    assert.deepEqual(fuzzyArgs(c), ['work', '論吾', 3, ['唐'], null, null, null, null, null, null, null]);
     const m = mergeFuzzy(c, { hits: [{ id: 'a' }], estimatedTotalHits: 1 }, { hits: [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }] });
     assert.deepEqual(m.hits.map((h) => h.id), ['a', 'b', 'c']);
     assert.equal(m.estimatedTotalHits, 3);
@@ -113,7 +113,7 @@ test('toCall：catalog 按作品查，支持作品的筛选与排序；type 只�
 
 test('extrasArgs：取 catalog_extras 的参数（q、页、朝代、部类、存佚、文本、影印、整理本）', () => {
     const c = toCall({ indexUid: 'catalog', q: '史記', limit: 20, filter: [{ field: 'dynasty', op: 'in', values: ['宋'] }, { field: 'has_text', op: 'eq', values: [true] }] });
-    assert.deepEqual(extrasArgs(c, 7, 3), ['史記', 7, 3, ['宋'], null, null, true, null, null]);
+    assert.deepEqual(extrasArgs(c, 7, 3), ['史記', 7, 3, ['宋'], null, null, true, null, null, null]);
 });
 
 test('shapeCatalog：作品组在前、补进来的作品在后；没有作品页的独立版本 work 为 null；总数＝作品数＋补进来的', () => {
@@ -139,4 +139,16 @@ test('toCall：versions 必须带 filter work_id；q 可以为空；只取该作
     assert.equal(c.workId, 'w1');
     assert.throws(() => toCall({ indexUid: 'versions', q: '史記' }), BadRequest);
     assert.throws(() => toCall({ indexUid: 'works', q: '史記', filter: [{ field: 'work_id', op: 'eq', values: ['w1'] }] }), BadRequest);
+});
+
+test('站内可阅读／站外文本筛选：只认 true，进 flags 参数（第 13 个，JSON 文本），模糊补充与补作品也带上', () => {
+    const c = toCall({ indexUid: 'works', q: '史記', filter: [{ field: 'has_site_text', op: 'eq', values: [true] }, { field: 'has_ext_text', op: 'eq', values: [true] }, { field: 'has_text', op: 'eq', values: [true] }] });
+    assert.deepEqual(JSON.parse(c.args[12]), { has_site_text: true, has_ext_text: true });
+    assert.equal(c.args[7], true);
+    assert.equal(fuzzyArgs(c)[10], c.args[12]);
+    assert.equal(extrasArgs(c, 5, 0)[9], c.args[12]);
+    assert.equal(toCall({ indexUid: 'books', q: 'x', filter: [{ field: 'has_site_text', op: 'eq', values: [true] }] }).args[12], '{"has_site_text":true}');
+    assert.equal(toCall({ indexUid: 'works', q: 'x' }).args[12], null);
+    assert.throws(() => toCall({ indexUid: 'works', q: 'x', filter: [{ field: 'has_site_text', op: 'eq', values: [false] }] }), BadRequest);
+    assert.throws(() => toCall({ indexUid: 'collections', q: 'x', filter: [{ field: 'has_site_text', op: 'eq', values: [true] }] }), BadRequest);
 });

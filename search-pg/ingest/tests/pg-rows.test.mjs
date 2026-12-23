@@ -49,3 +49,9 @@ test('docToRow：books 的 work_id 进 payload（搜索结果按作品折叠版�
     assert.equal(r.payload.work_id, 'w1');
     assert.equal(r.payload.edition, '宋刻本');
 });
+
+test('docToRow：has_site_text／has_ext_text 进 payload（false 也要留，前端靠它区分「没有」和「老索引」）', () => {
+    const r = docToRow('works', { id: 'w2', type: 'work', title: '漢書', has_site_text: true, has_ext_text: false });
+    assert.deepEqual(r.payload, { has_site_text: true, has_ext_text: false });
+    assert.deepEqual(docToRow('works', { id: 'w3', type: 'work', title: '三國志' }).payload, {});
+});

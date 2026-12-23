@@ -16,21 +16,25 @@ export const MAX_QUERY_CHARS = 100;
 
 // 与 edge-functions/api/search.js 的 FILTER_FIELDS 同一份：s＝字符串，b＝布尔
 const FILTER_FIELDS = {
-    works: { type: 's', dynasty: 's', classification: 's', loss_status: 's', has_image: 'b', has_text: 'b', has_collated: 'b' },
-    books: { type: 's', dynasty: 's', has_image: 'b', has_text: 'b' },
+    works: { type: 's', dynasty: 's', classification: 's', loss_status: 's', has_image: 'b', has_text: 'b', has_site_text: 'b', has_ext_text: 'b', has_collated: 'b' },
+    books: { type: 's', dynasty: 's', has_image: 'b', has_text: 'b', has_site_text: 'b', has_ext_text: 'b' },
     versions: { work_id: 's' },
-    catalog: { type: 's', dynasty: 's', classification: 's', loss_status: 's', has_image: 'b', has_text: 'b', has_collated: 'b' },
+    catalog: { type: 's', dynasty: 's', classification: 's', loss_status: 's', has_image: 'b', has_text: 'b', has_site_text: 'b', has_ext_text: 'b', has_collated: 'b' },
     collections: { type: 's' },
     entities: { type: 's', dynasty: 's' },
 };
 const SORTS = { 'era_rank:asc': 'era:asc', 'era_rank:desc': 'era:desc', 'title_sort:asc': 'title:asc', 'title_sort:desc': 'title:desc' };
 const SORT_INDEXES = new Set(['works', 'books', 'entities', 'catalog']);
 
+/** 只存在 payload 里的布尔标志：站内可阅读／外链有文本（search_one 等的 p_flags） */
+const PAYLOAD_FLAGS = new Set(['has_site_text', 'has_ext_text']);
+
 export class BadRequest extends Error {}
 
 /**
  * 校验并转成 search_one 的调用描述：
- *   { indexUid, kind, empty: boolean, args: [kind, q, limit, offset, dynasty, class, loss, has_text, has_image, has_collated, office, sort] }
+ *   { indexUid, kind, empty: boolean, args: [kind, q, limit, offset, dynasty, class, loss, has_text, has_image, has_collated, office, sort, flags] }
+ *   flags＝要求为 true 的 payload 布尔标志，JSON 文本如 '{"has_site_text":true}'（SQL 里用 payload @> flags），没有就是 null
  * empty＝筛选与索引类型矛盾（如 type = "book" 打在 works 上），不用查库，直接 0 条。
  */
 export function toCall(raw) {
@@ -48,6 +52,7 @@ export function toCall(raw) {
     const f = { dynasty: null, class: null, loss: null, has_text: null, has_image: null, has_collated: null };
     let empty = false;
     let workId = null;
+    const flags = {};
     const fields = FILTER_FIELDS[indexUid];
     const clauses = raw.filter == null ? [] : raw.filter;
     if (!Array.isArray(clauses) || clauses.length > 6) throw new BadRequest('filter 须为不超过 6 项的数组');
@@ -60,6 +65,12 @@ export function toCall(raw) {
         seen.add(c.field);
         if (kindOfField === 'b') {
             if (typeof c.values[0] !== 'boolean') throw new BadRequest(`${c.field} 须为布尔`);
+            if (PAYLOAD_FLAGS.has(c.field)) {
+                // 这两个标志只在 payload 里，只支持「要求为 true」（false 的含义不明确：缺字段算不算），一律拒绝
+                if (c.values[0] !== true) throw new BadRequest(`${c.field} 只支持 true`);
+                flags[c.field] = true;
+                continue;
+            }
             f[c.field] = c.values[0];
             continue;
         }
@@ -80,7 +91,7 @@ export function toCall(raw) {
     }
     return {
         indexUid, kind, empty, q, limit, offset, catalog: indexUid === 'catalog', versions: isVersions, workId,
-        args: [kind, q, limit, offset, f.dynasty, f.class, f.loss, f.has_text, f.has_image, f.has_collated, null, sort],
+        args: [kind, q, limit, offset, f.dynasty, f.class, f.loss, f.has_text, f.has_image, f.has_collated, null, sort, Object.keys(flags).length ? JSON.stringify(flags) : null],
     };
 }
 
@@ -187,10 +198,10 @@ export function wantsFuzzy(call, exactRow) {
     return (exactRow.hits || []).length < FUZZY_BELOW;
 }
 
-/** search_fuzzy 的参数：[kind, q, limit, dynasty, class, loss, has_text, has_image, has_collated, office] */
+/** search_fuzzy 的参数：[kind, q, limit, dynasty, class, loss, has_text, has_image, has_collated, office, flags] */
 export function fuzzyArgs(call) {
     const a = call.args;
-    return [a[0], a[1], call.limit, a[4], a[5], a[6], a[7], a[8], a[9], a[10]];
+    return [a[0], a[1], call.limit, a[4], a[5], a[6], a[7], a[8], a[9], a[10], a[12]];
 }
 
 /** 精确结果后面接上模糊结果（去重、总数不超过 limit） */
@@ -206,10 +217,10 @@ export function mergeFuzzy(call, exactRow, fuzzyRow) {
 
 // ---- 书目（catalog）：作品分组 ----
 
-/** catalog_extras 的参数：[q, limit, offset, dynasty, class, loss, has_text, has_image, has_collated] */
+/** catalog_extras 的参数：[q, limit, offset, dynasty, class, loss, has_text, has_image, has_collated, flags] */
 export function extrasArgs(call, limit, offset) {
     const a = call.args;
-    return [a[1], limit, offset, a[4], a[5], a[6], a[7], a[8], a[9]];
+    return [a[1], limit, offset, a[4], a[5], a[6], a[7], a[8], a[9], a[12]];
 }
 
 /**
