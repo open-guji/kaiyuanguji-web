@@ -173,6 +173,8 @@ export interface PendingExtras {
     alt?: AltCand[];
     /** 复审出单（cv `republish.py prep --recheck`）写的一句说明：这格为什么又放回单上，如「旧裁 山，新票 由，请定」 */
     note?: string;
+    /** 复审出单：这格被特意重新挂出来请人再看（pending 单上的 recheck:true） */
+    recheck?: boolean;
     /** 这格所在的、带标点专名号的句子（`sent[]` 里按 cells 找到的那句；没有就不显示） */
     sent?: PendingSent;
     /** 这格已有的人裁（复审格才有）：页面提示「这次选的会替代它」；cv 落票时按 `id` 认作有意推翻 */
@@ -292,6 +294,7 @@ export function parseExtras(raw: unknown): PendingExtras {
         const why = it.why.filter((x): x is string => typeof x === 'string' && x !== '');
         if (why.length) out.why = why;
     }
+    if (it.recheck === true) out.recheck = true;
     if (it.pending_reason !== undefined) out.pendingReason = parseReason(it.pending_reason);
     if (str(it.pending_reason_detail)) out.pendingReasonDetail = str(it.pending_reason_detail);
     if (typeof it.id === 'string' && RE_ITEM.test(it.id)) {
@@ -1535,6 +1538,32 @@ export function readDone(book: string, vol: string): DoneMap {
     } catch {
         return {};
     }
+}
+
+/**
+ * 一格「已回应」在本机还算不算数（GM4 12-23，ZM 殿本 11 张卡、脉经、康熙复审卡）：
+ * 本机只存条目 id→回应，格后来被重新挂出或改了候选，条目 id 不变，不处理就会一直藏着、不能改投。
+ *  ①只记了「认不出的字」、这格现在已有候选 → 不算；
+ *  ②这格是特意重新挂出来请人再看的（recheck:true），而本机没有「回应时的条目版本」（老记录），或条目版本比回应时高 → 不算。
+ * 投票按（条目＋投票人）覆盖，旧记录在库里保留。没重挂的（没有 recheck）照旧隐藏，已答的不会全冒出来。
+ */
+export function isStaleDone(done: unknown, cell: { cands?: { list: unknown[] }; recheck?: boolean; itemVer?: number }, answeredVer?: number): boolean {
+    if (done === '认不出的字' && (cell.cands?.list?.length ?? 0) > 0) return true;
+    if (cell.recheck === true) return answeredVer === undefined || (cell.itemVer ?? 0) > answeredVer;
+    return false;
+}
+
+/** 回应时的条目版本（本机，条目 id→ver）：回应之后条目又被改过／重挂（ver 变大）才会让 recheck 卡重新出现 */
+const DONE_VER_KEY = (book: string, vol: string) => `kyg-cr-donever:i:${book}:${vol}`;
+export function readDoneVer(book: string, vol: string): Record<string, number> {
+    try {
+        const o = JSON.parse(localStorage.getItem(DONE_VER_KEY(book, vol)) || 'null');
+        return o && typeof o === 'object' && !Array.isArray(o) ? o as Record<string, number> : {};
+    } catch { return {}; }
+}
+export function writeDoneVer(book: string, vol: string, item: string, ver: number | undefined): void {
+    if (!ver) return;
+    try { localStorage.setItem(DONE_VER_KEY(book, vol), JSON.stringify({ ...readDoneVer(book, vol), [item]: ver })); } catch { /* 存不了就算了 */ }
 }
 
 export function writeDone(book: string, vol: string, done: DoneMap): void {

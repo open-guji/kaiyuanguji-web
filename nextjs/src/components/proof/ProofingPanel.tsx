@@ -17,7 +17,7 @@ import CellCrop, { readingTierOf } from '@/components/proof/CellCrop';
 import { canShow, cpLabel, puaShown, shownZi } from '@/lib/zi-display';
 import {
     isPlaceholder, isSegDefect, reasonGroupKey, reasonGroupLabel, actionGroupKey, actionGroupLabel, loadPendingDoc, contextAround, getAid, loadProofing, pageColOf, positionIndex, preselect, readDone, resolvePage, alignFacsToCord,
-    refOpLabel, resolveCrop, cutConflict, type PendingSent, type SentMark, shownCandidates, candSourceWord, hardPairChoices, candsShownOf, ctxWorthShowing, isDianHint, submitReview, itemFields, whyLabels, writeDone,
+    refOpLabel, resolveCrop, cutConflict, type PendingSent, type SentMark, shownCandidates, candSourceWord, hardPairChoices, candsShownOf, ctxWorthShowing, isDianHint, isStaleDone, readDoneVer, writeDoneVer, submitReview, itemFields, whyLabels, writeDone,
     type Box, type CellContext, type CordIndex, type DoneMap, type PendingCell, type ReadSlot, type ReviewChoice, type ShownCand,
     loadProofIndexLive, canonicalProofVol, volTitle, proofState, versionKeys, chapterTitles, buildToc, isAllVol, mergedKey, rawA, type ProofingLoad, type TocEntry,
     ALT_SHOW, releasedGroup, type AltCand, pickFields, type Pick,
@@ -1095,7 +1095,8 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
             const k = (a: string) => (merged ? mergedKey(v, a) : a);
             // 本机状态按条目存：条目 id → 这一格现在的位置
             const stored = readDone(book, v);
-            const d = Object.fromEntries(res.pending.cells.flatMap(c => (c.item && stored[c.item] ? [[k(c.a), stored[c.item]] as [string, string]] : [])));
+            const storedVer = readDoneVer(book, v);
+            const d = Object.fromEntries(res.pending.cells.flatMap(c => (c.item && stored[c.item] && !isStaleDone(stored[c.item], c, storedVer[c.item]) ? [[k(c.a), stored[c.item]] as [string, string]] : [])));
             for (const a of Object.keys(d)) initDone.current.add(a);
             setLoaded(prev => ({ ...prev, [v]: info }));
             setDone(prev => ({ ...prev, ...d }));
@@ -1250,6 +1251,7 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
             if (!err) {
                 acked.current.set(cell.a, label);
                 writeDone(book, v, { ...readDone(book, v), [itemId]: label });
+                writeDoneVer(book, v, itemId, cell.itemVer);
                 return;
             }
             if (!latest) return;                                    // 后面还有更新的提交，由它定终局
