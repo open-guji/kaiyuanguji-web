@@ -96,7 +96,9 @@ export function parseAi(raw: unknown): AiAnalysis | undefined {
 export interface CandsField {
     by?: string;
     top: number;
-    list: { c: string; p?: number; fam?: string; src?: string[] }[];
+    list: { c: string; p?: number; fam?: string; src?: string[];
+        /** 单字识别（glyph_ocr）给这个字的名次与把握；字形库相似度 a（src 里的分数，0–1）。只用来判断识别／字形库的首选是否与建议字不同，不显示 */
+        ocr?: { rank: number; s: number }; a?: number }[];
 }
 
 export interface PendingExtras {
@@ -221,11 +223,15 @@ export function parseCands(raw: unknown): CandsField | undefined {
         seen.add(c);
         const p = num(e.p);
         const src = asObject(e.src);
+        const g = asObject(src?.glyph_ocr);
+        const rank = num(g?.rank), gs = num(g?.s), sa = num(src?.a);
         list.push({
             c,
             ...(p !== undefined && p >= 0 && p <= 1 ? { p } : {}),
             ...(str(e.fam) ? { fam: str(e.fam) } : {}),
             ...(src ? { src: Object.keys(src).filter(k => /^[a-z]{1,8}$/.test(k)) } : {}),
+            ...(rank !== undefined && Number.isInteger(rank) && rank >= 1 && gs !== undefined && gs >= 0 && gs <= 1 ? { ocr: { rank, s: gs } } : {}),
+            ...(sa !== undefined && sa >= 0 && sa <= 1 ? { a: sa } : {}),
         });
     }
     if (!list.length) return undefined;
@@ -1355,52 +1361,48 @@ export function proposedChar(cell: PendingCell): string | null {
 }
 
 /**
- * 建议字在这张表里的格整个不进同字归并，仍逐格看（口径没定的简繁字对，先收紧；口径定了在这里增删）。
- * 從：图上刻「从」还是「從」没有统一口径、也没有字对清单（GM4 12-23 查：康熙书文多照刻形录，03 册 从 99／從 9，04 册 从 96／從 36），
- * 整组确认会把刻作「从」的格误并成「從」。
+ * 补充字表（主要靠 evidenceDisputed）：建议字在这张表里的格整个不进同字归并，仍逐格看。
+ * 從：图上刻「从」还是「從」，康熙书文照刻形录（GM4 12-23 查：03 册 从 99／從 9，04 册 从 96／從 36），建议字是「從」的格几乎都刻作「从」；
+ * 建议字是「从」的组照常进组。
  */
 export const GROUP_EXCLUDED_CHARS: ReadonlySet<string> = new Set(['從']);
 
-/** 这一格能不能进同字归并：要有条目、有建议的字（不是〓□之类占位）；复审格（再看一次／已有判断）、以前判过又切动了的格（stale）、切坏格都要读者逐格看，不收 */
+/** 这一格能不能进同字归并：要有条目、有建议的字（不是〓□之类占位、不在字表、机器证据不与建议字打架）；复审格（再看一次／已有判断）、以前判过又切动了的格（stale）、切坏格都要读者逐格看，不收 */
 export function groupable(cell: PendingCell): boolean {
     const c = proposedChar(cell);
-    return !!cell.item && !cell.prior && !cell.note && !cell.stale && !isSegDefect(cell) && c !== null && !isPlaceholder(c) && !GROUP_EXCLUDED_CHARS.has(c);
+    return !!cell.item && !cell.prior && !cell.note && !cell.stale && !isSegDefect(cell) && c !== null && !isPlaceholder(c) && !GROUP_EXCLUDED_CHARS.has(c) && !evidenceDisputed(cell);
 }
 
 export interface SameCharGroup { char: string; items: PendingCell[] }
 
-/** 这格卡上出现过的所有单字（候选、参校本字、字形库前几名、机器读字）；判断「建议字的简体写法也在候选里」用 */
-function candChars(cell: PendingCell): Set<string> {
-    const out = new Set<string>();
-    const add = (c?: string) => { if (c && [...c].length === 1) out.add(c); };
-    for (const x of cell.cands?.list ?? []) add(x.c);
-    for (const x of cell.cand ?? []) add(x.c);
-    for (const x of cell.libTop ?? []) add(x.c);
-    add(cell.ref?.c);
-    add(cell.c);
-    return out;
-}
+/** 识别（glyph_ocr）首选与建议字不同、且把握不低于此值：这格不进归并 */
+export const GROUP_OCR_MIN = 0.95;
+/** 字形库相似度 a 最高的字与建议字不同、a 不低于此值、且比建议字自己的 a 高出 GROUP_LIB_GAP：这格不进归并 */
+export const GROUP_LIB_MIN = 0.99;
+export const GROUP_LIB_GAP = 0.02;
 
 /**
- * 字形有争议：建议字另有简体（或常见俗写）写法，而这格的候选里同时有那个写法（如建议「從」、候选里也有「从」）。
- * 这种格图上刻的多半就是简体写法，整组确认会把它们误并成繁体字，所以不进归并、仍逐格看。
- * simp 是繁→简的转换（lib/server/simplify 的 toSimplified，转换前后等长）。
+ * 机器证据与建议字不一致：建议字来自整理本／参校本（如「從」），而单字识别或字形库的首选另是一个字、把握很高（如「从」0.998），
+ * 说明图上刻的多半是后者；整组确认会把这类格误并成建议字，所以不进归并、仍逐格看（12-23，GM4／KX 查康熙「从／從」）。
+ * 比简繁字表可靠（为／為、德／徳 同理）；只认 cands/1 里带分数的候选，旧单没有分数就不挡。
  */
-export function variantDisputed(cell: PendingCell, simp: (text: string) => string): boolean {
+export function evidenceDisputed(cell: PendingCell): boolean {
+    const list = cell.cands?.list;
     const p = proposedChar(cell);
-    if (!p) return false;
-    const s = simp(p);
-    return s !== p && [...s].length === 1 && candChars(cell).has(s);
+    if (!list || !p) return false;
+    if (list.some(x => x.c !== p && x.ocr?.rank === 1 && x.ocr.s >= GROUP_OCR_MIN)) return true;
+    const mine = list.find(x => x.c === p)?.a;
+    return list.some(x => x.c !== p && x.a !== undefined && x.a >= GROUP_LIB_MIN && (mine === undefined || mine < x.a - GROUP_LIB_GAP));
 }
 
 /**
  * 把能进归并的格按建议的字分组：只留 ≥2 格的组（一格的组没有「归并」可言），格数多的在前、同数按先出现的字排；组内保持原顺序。
- * skip 决定哪些格不参与（已回应、已挪去细看、已在快速确认里的）；给了 simp 就再挡掉字形有争议的格（variantDisputed）。
+ * skip 决定哪些格不参与（已回应、已挪去细看、已在快速确认里的）。
  */
-export function sameCharGroups(cells: PendingCell[], skip: (cell: PendingCell) => boolean, simp?: (text: string) => string): SameCharGroup[] {
+export function sameCharGroups(cells: PendingCell[], skip: (cell: PendingCell) => boolean): SameCharGroup[] {
     const m = new Map<string, PendingCell[]>();
     for (const cell of cells) {
-        if (skip(cell) || !groupable(cell) || (simp && variantDisputed(cell, simp))) continue;
+        if (skip(cell) || !groupable(cell)) continue;
         const c = proposedChar(cell)!;
         const arr = m.get(c);
         if (arr) arr.push(cell); else m.set(c, [cell]);

@@ -681,10 +681,8 @@ const CHIP_SHOW = 14;
  * 不是这个字的点一下「剔除」，剩下的一次确认。确认后每格各记一票（和逐格点那个字一样），只是一次发出。
  * 剔除的格不动，仍在下面逐格细看。一组一次最多 GROUP_PAGE 格，确认完接着下一批。
  */
-function SameCharReview({ groups, cropOf, onConfirm, simp }: {
+function SameCharReview({ groups, cropOf, onConfirm }: {
     groups: SameCharGroup[];
-    /** 繁→简转换：建议字另有简体写法时提醒「刻作簡體的請剔除」 */
-    simp: ((t: string) => string) | null;
     cropOf: (cell: PendingCell) => { src: string; crop: { box: [number, number, number, number]; canvasWidth: number; estimated?: boolean } } | null;
     /** 交这批（乐观，立刻返回）；返回交不了的格数 */
     onConfirm: (items: { cell: PendingCell; char: string }[]) => number;
@@ -730,7 +728,6 @@ function SameCharReview({ groups, cropOf, onConfirm, simp }: {
             <div style={{ fontSize: 12, color: '#7a3b1d', marginTop: 6 }}>
                 建議為「<span data-no-convert="" style={{ fontFamily: ZI_FONT }}>{zis(g.char)}</span>」的格共 {g.items.length} 個{g.items.length > GROUP_PAGE ? `，每次 ${GROUP_PAGE} 格` : ''}
                 {GROUP_CHARS.has(g.char) && <span data-testid="same-char-near" style={{ color: '#b23b1d' }}>　這個字有形近字或異體字，請逐格看圖，不是的務必剔除</span>}
-                {simp && simp(g.char) !== g.char && <span data-testid="same-char-simp" style={{ color: '#b23b1d' }}>　這個字另有簡體寫法，圖上刻作簡體的請剔除</span>}
             </div>
             <ul data-testid="same-char-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(76px, 1fr))', gap: 6, padding: 0, margin: '8px 0' }}>
                 {page.map(cell => {
@@ -1331,22 +1328,12 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
     }, [cells, done, deferred]);
     const quickSet = useMemo(() => new Set(quickGroups.flatMap(g => g.items.map(it => it.cell.a))), [quickGroups]);
     // 同字归并：还没回应、没挪去细看、不在快速确认里的格，按建议的字分组（≥2 格的组才有）；这些格仍照常出现在下面逐格卡片里
-    // 繁→简转换（字形有争议的格不进归并要用它）：按需加载，没加载好之前不出同字归并，免得先出后缩
-    const [simp, setSimp] = useState<((t: string) => string) | null>(null);
-    const hasCells = cells.length > 0;
-    useEffect(() => {
-        if (!hasCells || simp) return;
-        let alive = true;
-        import('@/lib/server/simplify').then(m => { if (alive) setSimp(() => m.toSimplified); }).catch(() => { /* 加载不了就不出同字归并 */ });
-        return () => { alive = false; };
-    }, [hasCells, simp]);
     const sameGroups = useMemo(() => {
-        if (!simp) return [];
         const defer = new Set(deferred);
         // 没有自己的框（没有坐标、或只是按同列推算的位置）、或这页书影取不到的格不进组：读者对着没有图或不准的图没法一眼核对（书影还在取时组先不出现）
         const viewable = (c: PendingCell) => { const v = volOf(c); const cr = resolveCrop(c, loaded[v]?.cord ?? null); return !!cr && !cr.estimated && !!images.get(imgKey(v, cr.seq))?.hires; };
-        return sameCharGroups(cells, c => !!done[c.a] || defer.has(c.a) || quickSet.has(c.a) || (!!clsFilter && actionGroupKey(c) !== clsFilter) || !viewable(c), simp);
-    }, [cells, done, deferred, quickSet, clsFilter, loaded, volOf, images, simp]);
+        return sameCharGroups(cells, c => !!done[c.a] || defer.has(c.a) || quickSet.has(c.a) || (!!clsFilter && actionGroupKey(c) !== clsFilter) || !viewable(c));
+    }, [cells, done, deferred, quickSet, clsFilter, loaded, volOf, images]);
     // 「只看未回应」：藏起 hiddenDone 里的格（关掉就回来）；存疑挪来的排在最后
     const shown = useMemo(() => {
         const defer = new Set(deferred);
@@ -1576,7 +1563,7 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
                     </aside>
                     <div className="min-w-0 lg:flex-1">
                         <QuickReview groups={quickGroups} cropOf={cropOf} onConfirm={onQuickConfirm} />
-                        <SameCharReview groups={sameGroups} cropOf={cropOf} onConfirm={onGroupConfirm} simp={simp} />
+                        <SameCharReview groups={sameGroups} cropOf={cropOf} onConfirm={onGroupConfirm} />
                         <div style={{ display: 'flex', gap: '4px 16px', flexWrap: 'wrap', alignItems: 'center', marginBottom: 8, fontSize: 12.5, color: 'var(--color-ink-3)' }}>
                             <label style={{ display: 'inline-flex', gap: 4, alignItems: 'center', cursor: 'pointer', fontSize: 13, color: 'var(--color-ink-2)' }}>
                                 <input type="checkbox" checked={onlyOpen} onChange={e => { setOnlyOpen(e.target.checked); if (e.target.checked) setHiddenDone(new Set(Object.keys(done))); setPage(0); }} data-testid="only-open" />
