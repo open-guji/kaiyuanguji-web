@@ -78,3 +78,12 @@ test('文档里 has_site_text／has_ext_text 互相独立，has_text 只跟站�
     const c = buildBookDoc({ id: 'b1', title: '史記' }, ext, false, { siteText: true });
     assert.deepEqual([c.has_text, c.has_site_text, c.has_ext_text], [true, true, true]);
 });
+
+test('完整度的「有文本」加分仍按 entry.has_text（站内或站外），has_text 字段只认站内：这次不动排序', () => {
+    const entry = { id: 'w1', title: '史記', author: '司馬遷', has_text: true };
+    const w = buildWorkDoc(entry, {}, false, { siteText: false });
+    assert.equal(w.has_text, false);
+    assert.equal(w.completeness, buildWorkDoc({ ...entry, has_text: false }, {}, false, { siteText: false }).completeness + 3);
+    const b = buildBookDoc({ id: 'b1', title: '史記', has_text: true, has_image: true }, {}, false, { siteText: false });
+    assert.deepEqual([b.has_text, b.completeness], [false, 5]);
+});

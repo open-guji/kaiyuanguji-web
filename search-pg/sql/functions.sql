@@ -227,7 +227,10 @@ CREATE OR REPLACE FUNCTION catalog_versions(p_ids text[], p_q text, p_per int DE
              count(*) OVER (PARTITION BY d.payload->>'work_id') AS total,
              row_number() OVER (PARTITION BY d.payload->>'work_id' ORDER BY
                (q.tq IS NOT NULL AND d.name_tsv @@ q.tq) DESC,
-               coalesce((d.payload->>'has_site_text')::bool, false) DESC, coalesce(d.has_text, false) DESC, coalesce(d.has_image, false) DESC,
+               -- 「有文本」按站内或站外任一算（线上原本 has_text 就是这个口径）；之前读 payload 的 has_site_text 永远是空，现在字段有值了，
+               -- 不能再单独把它放前面，否则只有站外文本的版本会掉到后面（12-23 定：这次不动排序）。
+               (coalesce((d.payload->>'has_site_text')::bool, false) OR coalesce((d.payload->>'has_ext_text')::bool, false) OR coalesce(d.has_text, false)) DESC,
+               coalesce(d.has_image, false) DESC,
                CASE WHEN jsonb_typeof(d.payload->'sort_year') = 'number' THEN (d.payload->>'sort_year')::numeric END NULLS LAST,
                d.id) AS rn
       FROM search_doc d, (SELECT q2tsq(p_q) AS tq) q

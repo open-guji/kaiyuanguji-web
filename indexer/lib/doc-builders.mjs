@@ -83,7 +83,9 @@ function buildWorkDoc(entry, detail, isDraft = true, { siteText = false } = {}) 
 
     let completeness = 0;
     if (entry.has_collated) completeness += 5;
-    if (siteText) completeness += 3;
+    // 完整度的「有文本」加分沿用线上口径（站内或站外任一有文本，entry.has_text）；has_text 字段本身只认站内（下面）。
+    // 12-23 定：这次只修标签和筛选，不动排序；要不要让站内有文本的更靠前是另一个产品选择。
+    if (entry.has_text) completeness += 3;
     if (entry.has_image) completeness += 2;
     if (entry.subtype === 'book' || entry.subtype === 'classic') completeness += 2;
     completeness += Math.min(editionCount(detail), 10);
@@ -149,7 +151,7 @@ function buildBookDoc(entry, detail, isDraft = true, { siteText = false } = {}) 
         has_site_text: !!siteText,
         has_ext_text: hasExtTextValue(detail),
         has_image: !!entry.has_image,
-        completeness: (siteText ? 3 : 0) + (entry.has_image ? 2 : 0),
+        completeness: (entry.has_text ? 3 : 0) + (entry.has_image ? 2 : 0),   // 同 work：沿用线上口径
         title_chars: Array.from(title).length,
         era_rank: eraRank(entry.era || entry.dynasty),
         title_sort: allPinyin(sortTitle(title)),
