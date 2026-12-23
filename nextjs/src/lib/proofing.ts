@@ -101,7 +101,47 @@ export interface CandsField {
         ocr?: { rank: number; s: number }; a?: number }[];
 }
 
+/** 条目自带的框（待审条目顶层 box，Worker 带出为 cell.cutbox；GM2／CV0 12-23 约定）：框＋它是按哪一版切分取的 */
+export interface CutBox {
+    /** "raw_page_px@top-right"：bbox＝[x0,y0,x1,y1]，原点在页图右上角、x 从右往左量；"page_px@top-left"：bbox＝[x,y,w,h]，同 cord */
+    space: string;
+    bbox: [number, number, number, number];
+    /** 取框时页图的宽高；和 cord 的 canvas 不等就不用这个框 */
+    wh?: [number, number];
+    /** 取框时这页的切分指纹；和 cord 页的 cells_sha 不等＝框可能过期 */
+    cells_sha?: string;
+}
+
+export function parseCutBox(raw: unknown): CutBox | undefined {
+    const o = asObject(raw);
+    if (!o || typeof o.space !== 'string') return undefined;
+    const nums = (a: unknown, n: number): a is number[] => Array.isArray(a) && a.length === n && a.every(v => typeof v === 'number' && Number.isFinite(v));
+    if (!nums(o.bbox, 4)) return undefined;
+    return {
+        space: o.space,
+        bbox: o.bbox as [number, number, number, number],
+        ...(nums(o.wh, 2) ? { wh: o.wh as [number, number] } : {}),
+        ...(typeof o.cells_sha === 'string' && o.cells_sha ? { cells_sha: o.cells_sha } : {}),
+    };
+}
+
+/** CutBox → 左上原点的 [x,y,w,h]（canvas 像素）；换不出来或和页对不上返回 null */
+export function cutBoxToBox(cb: CutBox | undefined, pageW: number, pageH: number): Box | null {
+    if (!cb) return null;
+    if (cb.wh && ((pageW > 0 && Math.abs(cb.wh[0] - pageW) > 0.5) || (pageH > 0 && Math.abs(cb.wh[1] - pageH) > 0.5))) return null;
+    const [a, b, c, d] = cb.bbox;
+    if (cb.space === 'page_px@top-left') return c > 0 && d > 0 ? [a, b, c, d] : null;
+    if (cb.space === 'raw_page_px@top-right') {
+        const W = cb.wh ? cb.wh[0] : pageW;
+        if (!(W > 0) || !(c > a) || !(d > b)) return null;
+        return [W - c, b, c - a, d - b];
+    }
+    return null;
+}
+
 export interface PendingExtras {
+    /** 条目自带的框与切分指纹（见 CutBox）；没有就按 cord 取 */
+    cutbox?: CutBox;
     /** AI 三层摘要；出现时优先于 ctx.why / dianNote（旧字段保留兼容） */
     ai?: AiAnalysis;
     why?: string[];
@@ -246,6 +286,8 @@ export function parseExtras(raw: unknown): PendingExtras {
     const it = asObject(raw);
     const out: PendingExtras = {};
     if (!it) return out;
+    const cutbox = parseCutBox(it.cutbox);
+    if (cutbox) out.cutbox = cutbox;
     if (Array.isArray(it.why)) {
         const why = it.why.filter((x): x is string => typeof x === 'string' && x !== '');
         if (why.length) out.why = why;
@@ -755,6 +797,8 @@ export interface CordIndex {
     boxes: Map<string, Box>;
     /** 字格永久编号 u → 框（册内唯一；cord 的格带 `u` 才有）。格号会随主切分／alt-view 错开 1–2 格，有 u 先按 u 取框（12-23，脉经 1 册 11、14 页） */
     byU?: Map<number, { a: string; box: Box }>;
+    /** 页序 → 该页现行切分指纹（cord 页的 cells_sha；带 @alt 表示该页有两套切分）。旧 cord 没有＝不知道 */
+    pageSha?: Map<number, string>;
     /** 格位 → 框几何（只有 cv 认出在框里的格才有） */
     frames?: Map<string, FrameGeom>;
     /** 页序 → IIIF 页序与 canvas 宽高（坐标系的宽高，用来换算原图缩放、在整页上画框） */
@@ -765,7 +809,7 @@ export interface CordIndex {
 
 /** cord.json（guji-cord）→ 格位到框、页到 IIIF 页序。坏数据不抛 */
 export function parseCord(raw: unknown): CordIndex {
-    const out: CordIndex = { boxes: new Map(), byU: new Map(), frames: new Map(), pages: new Map(), iiifVol: null };
+    const out: CordIndex = { boxes: new Map(), byU: new Map(), pageSha: new Map(), frames: new Map(), pages: new Map(), iiifVol: null };
     const pages = asObject(raw)?.pages;
     for (const p of Array.isArray(pages) ? pages : []) {
         const po = asObject(p);
@@ -782,6 +826,7 @@ export function parseCord(raw: unknown): CordIndex {
             const pos = (n: number) => (Number.isFinite(n) && n > 0 ? n : 0);
             out.pages.set(page, { seq: String(seq), width: pos(width), height: pos(height) });
         }
+        if (Number.isInteger(page) && typeof po.cells_sha === 'string' && po.cells_sha) out.pageSha!.set(page, po.cells_sha);
         const table = Array.isArray(po.frames) ? po.frames : [];    // 页内框几何表；格的 fr 写下标（旧写法是整份对象，两种都认）
         for (const c of Array.isArray(po.cells) ? po.cells : []) {
             const co = asObject(c);
@@ -834,6 +879,8 @@ export interface CellCrop {
     estimated?: boolean;
     /** 这一格在 cv 认出的框（书名框、圈）里：裁图时把框线抹掉（用户 12-20 定：显示字图要把八角框切掉） */
     frame?: FrameGeom;
+    /** 框可能已过期（条目带的框与 cord 页的切分指纹不等；或该页有两套切分、框是按格号取的）：卡上提示，不挡操作 */
+    stale?: boolean;
 }
 
 /** 这一页在 cord 里的 IIIF 页序与 canvas 尺寸；没有框也能整页看图 */
@@ -884,11 +931,19 @@ export function resolveCrop(cell: PendingCell, cord: CordIndex | null): CellCrop
     const ra = rawA(cell.a);
     const page = cord.pages.get(Number(ra.split(':')[0]));
     if (!page) return null;
+    const pageNo = Number(ra.split(':')[0]);
+    const sha = cord.pageSha?.get(pageNo);
     const byU = typeof cell.u === 'number' && Number.isInteger(cell.u) ? cord.byU?.get(cell.u) : undefined;
-    const box = cell.box ?? byU?.box ?? cord.boxes.get(ra);
+    const cut = cell.box ? null : cutBoxToBox(cell.cutbox, page.width, page.height);
+    const box = cell.box ?? cut ?? byU?.box ?? cord.boxes.get(ra);
     if (box) {
-        const frame = cord.frames?.get(cell.box ? ra : byU?.a ?? ra);
-        return { box, seq: page.seq, canvasWidth: page.width, canvasHeight: page.height, ...(frame ? { frame } : {}) };
+        const frame = cut ? undefined : cord.frames?.get(cell.box ? ra : byU?.a ?? ra);
+        // 过期提示（只在「知道」时才提示：旧 cord 没有 cells_sha 一律不提示）：
+        //   条目带的框：取框时的切分指纹≠cord 页现行的；没带框、按格号取的：该页有两套切分（cells_sha 带 @alt），格号可能对着另一套
+        const stale = cell.box ? false
+            : cut ? !!cell.cutbox?.cells_sha && !!sha && cell.cutbox.cells_sha !== sha
+                : !byU && !!sha && sha.includes('@alt');
+        return { box, seq: page.seq, canvasWidth: page.width, canvasHeight: page.height, ...(frame ? { frame } : {}), ...(stale ? { stale: true } : {}) };
     }
     // 格号不带 a/b 后缀、cord 只有 a／b 两个半格框（并排小字、备选列）：取两框外接，不要退回整列估位
     const pa = cord.boxes.get(`${ra}a`), pb = cord.boxes.get(`${ra}b`);

@@ -125,7 +125,7 @@ const BTN_CLASS = 'hover:brightness-95 active:brightness-90 disabled:hover:brigh
 interface CellRowProps {
     cell: PendingCell;
     imageUrl: string | null;
-    crop: { box: [number, number, number, number]; canvasWidth: number; estimated?: boolean; frame?: FrameGeom } | null;
+    crop: { box: [number, number, number, number]; canvasWidth: number; estimated?: boolean; stale?: boolean; frame?: FrameGeom } | null;
     /** 没有框，但这一页在书影里（整页可看） */
     pageOnly?: boolean;
     done?: string;
@@ -478,6 +478,7 @@ function CellRow({ cell, imageUrl, crop, pageOnly, done, failedErr, onSubmit, co
                     {segDefect && imageUrl && crop ? <CellCrop src={imageUrl} crop={crop} />
                         : imageUrl && crop ? <div>
                             <CellCrop src={imageUrl} crop={crop} estimated={crop.estimated} />
+                            {crop.stale && <div data-testid="crop-stale" style={{ fontSize: 11, color: '#a60', maxWidth: 160 }}>框可能已過期（切分已更新），請以原圖為準。</div>}
                             {crop.estimated && <div data-testid="crop-estimated" style={{ fontSize: 11, color: '#a60', maxWidth: 160 }}>这一格没有自己的坐标，橙色虚线是按同列相邻字推算的位置，仅供参考</div>}
                         </div>
                         : pageOnly ? <div data-testid="page-only" style={{ ...NO_IMG, color: '#a60' }}>这一格没有坐标，请在左侧整页上找{cellPlace(cell.a).replace(/第 \d+ 字.*$/, '')}</div>

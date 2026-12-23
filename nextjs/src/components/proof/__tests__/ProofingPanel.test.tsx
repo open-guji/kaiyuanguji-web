@@ -1118,3 +1118,37 @@ describe('册号位数不同（用户 11-27）', () => {
         expect(routerReplace).not.toHaveBeenCalled();
     });
 });
+
+describe('框过期提示（12-23，条目带框与 cord 页切分指纹）', () => {
+    const cordOf = (sha?: string) => ({
+        boxes: new Map([['3:1:1', [100, 200, 50, 60]], ['3:1:2', [300, 400, 50, 60]]]) as Map<string, number[]>,
+        pages: new Map([[3, { seq: '0003', width: 1000, height: 1500 }]]),
+        iiifVol: null,
+        ...(sha ? { pageSha: new Map([[3, sha]]) } : {}),
+    });
+    const load = (cells: unknown[], sha?: string) => loadProofing.mockResolvedValue({ status: 'ok', pending: { cells: withItems(cells) }, cord: cordOf(sha), versionKey: 'default', pendingFile: '001.pending.json' });
+    beforeEach(() => { loadFacsimile.mockResolvedValue([{ seq: '0003', url: 'https://x/0003/1200.webp', hiresUrl: 'https://x/0003/1000.webp', width: 1000, height: 1500 }]); });
+    const cb = (sha: string) => ({ space: 'raw_page_px@top-right', bbox: [700, 200, 750, 260], wh: [1000, 1500], cells_sha: sha });
+
+    it('条目带框、切分指纹与 cord 页现行的不等：卡上提示；相等或 cord 不知道：不提示', async () => {
+        load([{ a: '3:1:1', c: '己', cutbox: cb('OLD') }], 'NEW');
+        const { unmount } = render(<ProofingClient book="b1" vol="vol01" />);
+        expect((await screen.findByTestId('crop-stale')).textContent).toContain('框可能已過期');
+        unmount();
+        load([{ a: '3:1:1', c: '己', cutbox: cb('NEW') }], 'NEW');
+        const r2 = render(<ProofingClient book="b1" vol="vol01" />);
+        await screen.findByTestId('cell-card');
+        expect(screen.queryByTestId('crop-stale')).toBeNull();
+        r2.unmount();
+        load([{ a: '3:1:1', c: '己', cutbox: cb('OLD') }]);                      // 旧 cord 没有 cells_sha：不知道，不提示
+        render(<ProofingClient book="b1" vol="vol01" />);
+        await screen.findByTestId('cell-card');
+        expect(screen.queryByTestId('crop-stale')).toBeNull();
+    });
+
+    it('条目没带框、该页有两套切分（cells_sha 带 @alt）：按格号取的框也提示', async () => {
+        load([{ a: '3:1:2', c: '己' }], 'abc@alt6,12+def');
+        render(<ProofingClient book="b1" vol="vol01" />);
+        expect((await screen.findByTestId('crop-stale'))).toBeTruthy();
+    });
+});
