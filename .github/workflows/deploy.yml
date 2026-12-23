@@ -1142,6 +1142,8 @@ jobs:
           # 数据源 = cos：浏览器与云函数都从 data.kaiyuanguji.com 拉，靠 latest.json 解析版本
           NEXT_PUBLIC_DATA_SOURCE: ${{ secrets.COS_SECRET_ID != '' && 'cos' || 'bundle' }}
           NEXT_PUBLIC_COS_BASE: ${{ env.HOST_DATA }}
+          # 海外镜像停用对比（2026-12-22 起一周，Sheldon 定）：三处构建一致；恢复＝删掉这一行（见 ops/data-mirror-worker/README.md）
+          NEXT_PUBLIC_DATA_MIRROR: '0'
           # overview#470 P1：数据流程已拆出时 sitemap 走路由代理（构建时开关；build 与 prod-artifact 两份必须一致）
           NEXT_PUBLIC_SITEMAP_PROXY: ${{ needs.resolve.outputs.split == 'true' && '1' || '' }}
           NEXT_PUBLIC_SITE_ENV: ''
@@ -1199,6 +1201,8 @@ jobs:
           NEXT_PUBLIC_DATA_SOURCE: ${{ secrets.COS_SECRET_ID != '' && 'cos' || 'bundle' }}
           # overview#470 P1：数据流程已拆出时测试站直接读正式站数据前缀（没有自己的数据）
           NEXT_PUBLIC_COS_BASE: ${{ needs.resolve.outputs.split == 'true' && env.HOST_DATA || format('{0}/staging', env.HOST_DATA) }}
+          # 海外镜像停用对比（2026-12-22 起一周，Sheldon 定）：三处构建一致；恢复＝删掉这一行（见 ops/data-mirror-worker/README.md）
+          NEXT_PUBLIC_DATA_MIRROR: '0'
           NEXT_PUBLIC_SITEMAP_PROXY: ${{ needs.resolve.outputs.split == 'true' && '1' || '' }}
           NEXT_PUBLIC_SITE_ENV: staging
           NEXT_PUBLIC_SITE_URL: ${{ env.HOST_STAGING }}
@@ -1902,6 +1906,8 @@ jobs:
           # 数据源 = cos：浏览器与云函数都从 data.kaiyuanguji.com 拉，靠 latest.json 解析版本
           NEXT_PUBLIC_DATA_SOURCE: ${{ secrets.COS_SECRET_ID != '' && 'cos' || 'bundle' }}
           NEXT_PUBLIC_COS_BASE: ${{ env.HOST_DATA }}
+          # 海外镜像停用对比（2026-12-22 起一周，Sheldon 定）：三处构建一致；恢复＝删掉这一行（见 ops/data-mirror-worker/README.md）
+          NEXT_PUBLIC_DATA_MIRROR: '0'
           # overview#470 P1：数据流程已拆出时 sitemap 走路由代理（构建时开关；build 与 prod-artifact 两份必须一致）
           NEXT_PUBLIC_SITEMAP_PROXY: ${{ needs.resolve.outputs.split == 'true' && '1' || '' }}
           NEXT_PUBLIC_SITE_ENV: ''

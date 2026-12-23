@@ -15,10 +15,14 @@
  *   取不到比对（base 不是完整 commit、API 失败）→ mode=full，reasons 说明；永远退出 0（只报告）。
  */
 import { execFileSync } from 'node:child_process';
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export const MAX_IDS = 300;
+/** GitHub compare 接口的 files 最多给 300 个（12-22 实测：改了 619 个文件只给回 300 个、第 2 页起全空，悄悄漏了 3 部书） */
+export const API_FILE_CAP = 300;
 const DATA_TOPS = new Set(['Book', 'Work', 'Collection', 'Entity']);
 const IGNORED_TOPS = new Set(['scripts', 'docs', 'proof', '.claude', '.claude-inbox', '.github', 'tests']);
 
@@ -65,6 +69,51 @@ export function classify(files, { maxIds = MAX_IDS } = {}) {
     return { mode: 'fast', ids: sorted, dirs, reasons: [], files: files.length };
 }
 
+/**
+ * 接口兜底拿到的文件数达到上限就不可信（可能被截断）：判走全量。纯函数，可单测。
+ * 正路是 gitFiles（用 git diff 列，没有上限）；只有 git 路取不到时才会走接口。
+ */
+export function guardTruncated(files, res, cap = API_FILE_CAP) {
+    if (files.length < cap) return res;
+    const why = `compare 接口最多给 ${cap} 个文件，这次正好 ${files.length} 个，可能被截断（漏书），走全量`;
+    return { ...res, mode: 'full', reasons: [why, ...res.reasons] };
+}
+
+/** git diff --name-status -z -M 的输出 → [{ filename, status, previous_filename? }]。纯函数，可单测 */
+export function parseNameStatusZ(out) {
+    const t = out.split('\0');
+    const files = [];
+    for (let i = 0; i < t.length;) {
+        const st = t[i++];
+        if (!st) continue;
+        const c = st[0];
+        if (c === 'R' || c === 'C') {
+            const from = t[i++], to = t[i++];
+            files.push(c === 'R' ? { filename: to, status: 'renamed', previous_filename: from } : { filename: to, status: 'added' });
+        } else {
+            const path = t[i++];
+            files.push({ filename: path, status: c === 'A' ? 'added' : c === 'D' ? 'removed' : 'modified' });
+        }
+    }
+    return files;
+}
+
+/**
+ * 正路：只拉历史不拉文件内容（treeless 裸克隆，几十秒），在里面 git diff 列出两个提交之间所有变动文件，没有 300 个的上限。
+ * base／head 都得在 main 的历史里，否则抛错（调用方退回接口兜底）。
+ */
+function gitFiles(repo, base, head) {
+    const dir = mkdtempSync(join(tmpdir(), 'text-changed-'));
+    try {
+        execFileSync('git', ['clone', '-q', '--bare', '--filter=blob:none', '--no-tags', '--single-branch', '-b', 'main', `https://github.com/${repo}.git`, dir], { stdio: ['ignore', 'ignore', 'pipe'] });
+        for (const c of [base, head]) execFileSync('git', ['-C', dir, 'cat-file', '-e', `${c}^{commit}`], { stdio: 'ignore' });
+        const out = execFileSync('git', ['-C', dir, 'diff', '--name-status', '-z', '-M', base, head], { encoding: 'utf8', maxBuffer: 512 * 1024 * 1024 });
+        return parseNameStatusZ(out);
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+}
+
 function compareFiles(repo, base, head) {
     const out = [];
     for (let page = 1; page <= 30; page++) {
@@ -88,7 +137,15 @@ function main() {
     let res;
     try {
         if (!/^[0-9a-f]{40}$/.test(base) || !/^[0-9a-f]{40}$/.test(head)) throw new Error(`base／head 不是完整 commit：'${base.slice(0, 12)}'／'${head.slice(0, 12)}'`);
-        res = classify(compareFiles(repo, base, head));
+        let files;
+        try {
+            files = gitFiles(repo, base, head);
+        } catch (e) {
+            console.error(`git diff 取不到（${String(e.message).split('\n')[0].slice(0, 120)}），退回 compare 接口`);
+            files = compareFiles(repo, base, head);
+            res = guardTruncated(files, classify(files));
+        }
+        res = res || classify(files);
     } catch (e) {
         res = { mode: 'full', ids: [], dirs: {}, reasons: [`取不到比对：${e.message}`], files: 0 };
     }

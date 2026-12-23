@@ -13,6 +13,10 @@
 const COS = 'https://book-index-data-1394555822.cos.ap-shanghai.myqcloud.com';
 const IMMUTABLE = /^\/h1\/(entry|manifest|roots|promotions)\/[^/]+$/;
 const CURRENT = /^\/current\//;
+// 按条目分的文件（h1/entry、current/{entry,items,vers,mentions}）数量上百万、绝大多数只被读一两次，而 R2 每次写（Class A）
+// $4.5/百万，比它省下的那次 COS 回源贵 30 倍以上。这些不写 R2，只放节点边缘缓存（Cache API，免费）。
+// 仍写 R2 的只有数量小、读得多的：h1/{manifest,roots,promotions}、current/promotions 与 current/ 根下的汇总文件。
+const EDGE_ONLY = /^\/(h1\/entry|current\/(entry|items|vers|mentions))\//;
 const MAX_CACHE_BYTES = 8 * 1024 * 1024;   // 更大的文件不进 R2，直接转发
 const COS_TIMEOUT_MS = 8000;
 
@@ -51,6 +55,13 @@ export default {
         if (IMMUTABLE.test(path)) { key = path.slice(1); cacheControl = 'public, max-age=31536000, immutable'; }
         else if (CURRENT.test(path) && v && /^[A-Za-z0-9._-]{1,64}$/.test(v)) { key = `${path.slice(1)}@v=${v}`; cacheControl = 'public, max-age=31536000, immutable'; }
 
+        // 按条目分的文件：先看本节点边缘缓存（命中就不碰 R2，也省一次 Class B）
+        const longEdge = key && EDGE_ONLY.test(path) && request.method === 'GET' && !request.headers.get('range') ? caches.default : null;
+        if (longEdge) {
+            const c = await longEdge.match(request.url);
+            if (c) return new Response(c.body, { status: 200, headers: headers({ 'cache-control': cacheControl, 'x-mirror': 'edge', 'content-type': c.headers.get('content-type') || 'application/json; charset=utf-8' }) });
+        }
+
         // Range 请求不走 R2 缓存（读者很少用；服务端 Range 读头部是对 COS 的小请求）
         if (key && !request.headers.get('range')) {
             const hit = await env.BOOKDATA.get(key);
@@ -82,7 +93,12 @@ export default {
         const len = Number(res.headers.get('content-length') || '0');
         const out = { 'cache-control': key ? cacheControl : 'public, max-age=30', 'content-type': type, 'x-mirror': 'miss' };
         if (res.status === 206) { out['content-range'] = res.headers.get('content-range') || ''; return new Response(res.body, { status: 206, headers: headers(out) }); }
-        if (key && len > 0 && len <= MAX_CACHE_BYTES && request.method === 'GET') {
+        if (longEdge && len > 0 && len <= MAX_CACHE_BYTES) {
+            const body = await res.arrayBuffer();
+            ctx.waitUntil(longEdge.put(request.url, new Response(body.slice(0), { status: 200, headers: { 'content-type': type, 'cache-control': cacheControl } })).catch(() => {}));
+            return new Response(body, { status: 200, headers: headers(out) });
+        }
+        if (key && !EDGE_ONLY.test(path) && len > 0 && len <= MAX_CACHE_BYTES && request.method === 'GET') {
             const body = await res.arrayBuffer();
             ctx.waitUntil(env.BOOKDATA.put(key, body, { httpMetadata: { contentType: type } }).catch(() => {}));
             return new Response(body, { status: 200, headers: headers(out) });

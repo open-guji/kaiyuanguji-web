@@ -53,6 +53,15 @@ test.describe('阅读页', () => {
         }
     });
 
+    test('旧阅读页查询串 /read/<id>?kind=collated&juan=…（12-23 起不再由中间件 308）：页面里换算并跳到新地址', async ({ page }) => {
+        const short = C.sampleJuanFile.replace(/^juan\/|\.json$/g, '');
+        for (const juan of [short, C.sampleJuanFile]) {
+            await page.goto(`${TARGET}/read/${C.id}?kind=collated&juan=${encodeURIComponent(juan)}`);
+            // 同号章；整理本是 default 不列，落到维基版时地址带版本 key（/wikisource/004），所以 key 可有可无
+            await expect(page).toHaveURL(new RegExp(`/read/${C.id}/(?:[a-z0-9-]+/)?${short}$`), { timeout: 30_000 });
+        }
+    });
+
     test('不带 juan 进来自动选首卷并写回地址；翻卷改地址与标题、不整页刷新', async ({ page }) => {
         await page.goto(`${TARGET}/read/${C.id}`);
         await expect(page).toHaveURL(new RegExp(`/read/${C.id}/001$`), { timeout: 30_000 });

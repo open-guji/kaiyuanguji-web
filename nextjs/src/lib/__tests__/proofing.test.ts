@@ -2,7 +2,8 @@
  * @jest-environment node
  */
 import {
-    itemFields, parsePending, parseCord, alignFacsToCord, resolveCrop, estimateBox, resolvePage, cropRect, versionKeys, pickProofingChapter, loadProofing, submitReview,
+    itemFields, parsePending, parseCord, alignFacsToCord, resolveCrop, estimateBox, resolvePage, cropRect, versionKeys, pickProofingChapter, loadProofing, submitReview, candsShownOf,
+    proposedChar, refCharOf, ocrUnbacked, groupable, sameCharGroups, groupPick, submitReviewBatch, evidenceDisputed, GROUP_EXCLUDED_CHARS,
     parseExtras, parseCands, pickFields, candSourceWord, hardPairChoices, parsePending, whyLabel, whyLabels, boxInCrop, shownCandidates, preselect, ctxWorthShowing, proofInvite,
     readingOrder, cutConflict, chapterFileVariants, contextAround, attachPunct, positionIndex, pageColOf, classLabel, refOpLabel,
     parseProofIndex, proofState, loadProofIndex, loadLiveCounts, applyLiveCounts, loadProofIndexLive, resetProofIndexCache, loadPendingDoc, pickChapterByStem, canonicalProofVol, ALT_MAX,
@@ -206,6 +207,28 @@ describe('submitReview', () => {
         expect(await submitReview(draft, 'aid1', f as unknown as typeof fetch)).toBeNull();
         expect(JSON.parse((f.mock.calls[0] as unknown as [string, RequestInit])[1].body as string).aid).toBe('aid1');
     });
+    it('带点选时刻 t：调用方给了就原样发、重试沿用同一个；没给就取调用时刻；cands_shown 随票', async () => {
+        const f = jest.fn()
+            .mockImplementationOnce(async () => new Response('{}', { status: 500 }))
+            .mockImplementationOnce(async () => new Response(JSON.stringify({ success: true }), { status: 200 }));
+        const t = Date.now() - 5000;
+        expect(await submitReview({ ...draft, t, cands_shown: '於于' }, 'a', f as unknown as typeof fetch, 0)).toBeNull();
+        const bodies = f.mock.calls.map(c => JSON.parse((c as unknown as [string, RequestInit])[1].body as string));
+        expect(bodies).toHaveLength(2);
+        expect(bodies.map(b => b.t)).toEqual([t, t]);
+        expect(bodies[0].cands_shown).toBe('於于');
+        const g = jest.fn(async () => new Response(JSON.stringify({ success: true }), { status: 200 }));
+        const before = Date.now();
+        await submitReview(draft, 'a', g as unknown as typeof fetch);
+        const sentT = JSON.parse((g.mock.calls[0] as unknown as [string, RequestInit])[1].body as string).t;
+        expect(sentT).toBeGreaterThanOrEqual(before);
+        expect(sentT).toBeLessThanOrEqual(Date.now());
+    });
+    it('candsShownOf：只留单字、最多 8 个、没有返回 undefined', () => {
+        expect(candsShownOf(['於', '于', '扵'])).toBe('於于扵');
+        expect(candsShownOf(['一', '二二', '三', '四', '五', '六', '七', '八', '九', '十'])).toBe('一三四五六七八九');
+        expect(candsShownOf([])).toBeUndefined();
+    });
     it('429／错误体／网络错给文案，不抛', async () => {
         expect(await submitReview(draft, 'a', (async () => new Response('{}', { status: 429 })) as unknown as typeof fetch)).toMatch(/频繁/);
         expect(await submitReview(draft, 'a', (async () => new Response('{"error":"bad"}', { status: 400 })) as unknown as typeof fetch)).toBe('bad');
@@ -228,6 +251,137 @@ describe('submitReview', () => {
         const f500x2 = jest.fn(async () => new Response('{"error":"服务器错误"}', { status: 500 }));
         expect(await submitReview(draft, 'a', f500x2 as unknown as typeof fetch, 0)).toBe('服务器错误');
         expect(f500x2).toHaveBeenCalledTimes(3);        // 首发＋两次重试
+    });
+});
+
+describe('同字归并（12-22 批量确认）', () => {
+    const cell = (a: string, extra: Record<string, unknown> = {}) => ({ a, item: `pi_${a.replace(/\D/g, '').padStart(12, '0')}`, ...extra });
+    const withCands = (a: string, ...cs: string[]) => cell(a, { c: cs[0], cands: { top: 3, list: cs.map(c => ({ c })) } });
+
+    it('proposedChar：有参校本字取参校本字，没有取候选名次第一的字，再取机器读字；不是单字不收', () => {
+        expect(proposedChar(withCands('1:1:1', '曰', '日'))).toBe('曰');
+        expect(proposedChar(cell('1:1:2', { c: '日', ref: { c: '曰' } }))).toBe('曰');
+        expect(proposedChar(cell('1:1:3', { c: '日' }))).toBe('日');
+        expect(proposedChar(cell('1:1:4', { ref: { c: '曰日' } }))).toBeNull();
+        expect(proposedChar(cell('1:1:5'))).toBeNull();
+    });
+
+    it('groupable：复审格、以前判过又切动了的格、切坏格、没有条目的格不收', () => {
+        expect(groupable(withCands('1:1:1', '曰'))).toBe(true);
+        expect(groupable({ ...withCands('1:1:1', '曰'), prior: { c: '日' } })).toBe(false);
+        expect(groupable({ ...withCands('1:1:1', '曰'), note: '再看一次' })).toBe(false);
+        expect(groupable({ ...withCands('1:1:1', '曰'), stale: { c: '日' } })).toBe(false);
+        expect(groupable({ ...withCands('1:1:1', '曰'), pendingReason: 'seg_defect' })).toBe(false);
+        expect(groupable({ ...withCands('1:1:1', '曰'), item: undefined })).toBe(false);
+        expect(groupable(withCands('1:1:1', '〓'))).toBe(false);   // 占位符不是字
+    });
+
+    it('sameCharGroups：只留 ≥2 格的组，格多的在前、组内保持原顺序；skip 掉的不进', () => {
+        const cells = [withCands('1:1:1', '羨'), withCands('1:1:2', '曰'), withCands('1:1:3', '曰'), withCands('1:1:4', '曰'), withCands('1:1:5', '羨'), withCands('1:1:6', '頓'), { ...withCands('1:1:7', '曰'), prior: { c: '日' } }];
+        const groups = sameCharGroups(cells as never, () => false);
+        expect(groups.map(g => [g.char, g.items.map(c => c.a)])).toEqual([['曰', ['1:1:2', '1:1:3', '1:1:4']], ['羨', ['1:1:1', '1:1:5']]]);
+        const skipped = sameCharGroups(cells as never, c => c.a === '1:1:4' || c.a === '1:1:5');
+        expect(skipped.map(g => [g.char, g.items.length])).toEqual([['曰', 2]]);
+    });
+
+    it('parseCands：保留单字识别名次与把握（glyph_ocr）、字形库相似度 a，src 键里不再有 glyph_ocr', () => {
+        const c = parseCands({ top: 3, list: [{ c: '從', src: { ref: 1 } }, { c: '从', src: { a: 0.9987, c: 0.98, glyph_ocr: { rank: 1, s: 0.9982 } } }, { c: '丛', src: { glyph_ocr: { rank: 'x', s: 2 } } }] })!;
+        expect(c.list[1]).toMatchObject({ c: '从', ocr: { rank: 1, s: 0.9982 }, a: 0.9987 });
+        expect(c.list[1].src).toEqual(['a', 'c']);
+        expect(c.list[2].ocr).toBeUndefined();
+    });
+
+    it('evidenceDisputed：建议字来自参校本，而识别首选（把握≥0.95）或字形库相似度≥0.99 的首选是另一个字，这格不进组；建议字自己就是识别首选的不挡', () => {
+        const mk = (a: string, list: unknown[]) => ({ ...cell(a), cands: { top: 3, list } });
+        const ocr = (c: string, s: number, extra: Record<string, unknown> = {}) => ({ c, ocr: { rank: 1, s }, ...extra });
+        expect(evidenceDisputed(mk('1:1:1', [{ c: '從' }, ocr('从', 0.998)]) as never)).toBe(true);            // 從 vs 识别 从
+        expect(evidenceDisputed(mk('1:1:2', [ocr('从', 0.998), { c: '從' }]) as never)).toBe(false);           // 建议字就是识别首选
+        expect(evidenceDisputed(mk('1:1:3', [{ c: '從' }, ocr('从', 0.7)]) as never)).toBe(false);             // 把握不高
+        expect(evidenceDisputed(mk('1:1:4', [{ c: '從' }, { c: '从', a: 0.995 }]) as never)).toBe(true);        // 字形库首选
+        expect(evidenceDisputed(mk('1:1:5', [{ c: '從', a: 0.994 }, { c: '从', a: 0.995 }]) as never)).toBe(false);   // 建议字自己同样像
+        expect(evidenceDisputed(mk('1:1:6', [{ c: '從' }, { c: '从', a: 0.9 }]) as never)).toBe(false);
+        expect(evidenceDisputed(cell('1:1:7', { c: '從' }) as never)).toBe(false);                           // 旧单没有分数不挡
+        const cells = [mk('1:1:1', [{ c: '爾' }, ocr('尔', 0.99)]), mk('1:1:2', [{ c: '爾' }, ocr('尔', 0.99)]), mk('1:1:3', [{ c: '爾' }]), mk('1:1:4', [{ c: '爾' }])];
+        expect(sameCharGroups(cells as never, () => false).map(g => g.items.map(c => c.a))).toEqual([['1:1:3', '1:1:4']]);
+    });
+
+    it('参校本字（整理本）与识别首选不同：不进组，不管候选先后；候选先后对建议字、分组、确认的字都没有影响', () => {
+        const ocr1 = (c: string, s = 0.9) => ({ c, ocr: { rank: 1, s } });
+        const ocr2 = (c: string, s = 0.5) => ({ c, ocr: { rank: 2, s } });
+        const mk = (a: string, ref: string, list: unknown[]) => ({ ...cell(a), ref: { c: ref }, cands: { top: 3, list } });
+        // 参校本 從、识别首选 从（把握只有 0.6，现有规则不挡）：无论 从 排第几都不进组
+        const d1 = mk('1:1:1', '從', [{ c: '從', ...ocr2('從') }, ocr1('从', 0.6)]);
+        const d2 = { ...d1, cands: { top: 3, list: [...d1.cands.list].reverse() } };
+        expect(groupable(d1 as never)).toBe(false);
+        expect(groupable(d2 as never)).toBe(false);
+        // 参校本 美、识别首选也是美：成组；调换候选先后，建议字与分组不变
+        const mkOk = (a: string, order: 'fwd' | 'rev') => {
+            const l = [{ c: '美', ...ocr1('美', 0.9) }, ocr2('羨'), { c: '善' }];
+            return mk(a, '美', order === 'fwd' ? l : [...l].reverse());
+        };
+        const fwd = [mkOk('1:1:1', 'fwd'), mkOk('1:1:2', 'fwd')], rev = [mkOk('1:1:1', 'rev'), mkOk('1:1:2', 'rev')];
+        expect(proposedChar(fwd[0] as never)).toBe('美');
+        expect(proposedChar(rev[0] as never)).toBe('美');
+        const g = (cs: unknown[]) => sameCharGroups(cs as never, () => false).map(x => [x.char, x.items.map(c => c.a)]);
+        expect(g(fwd)).toEqual([['美', ['1:1:1', '1:1:2']]]);
+        expect(g(rev)).toEqual(g(fwd));
+        // 确认出去的字相同，名次随各自的候选位置（fwd 第 1、rev 第 3）
+        expect(groupPick(fwd[0] as never, '美')).toEqual({ src: 'cand', rank: 1 });
+        expect(groupPick(rev[0] as never, '美')).toEqual({ src: 'cand', rank: 3 });
+        // 识别首选没有落在候选里（参校字自己的识别名次不是 1）：也不进组
+        expect(groupable(mk('1:1:3', '美', [{ c: '美' }, ocr2('羨')]) as never)).toBe(false);
+    });
+
+    it('有识别名次、没有参校本字的格不进组（没有第二路证据）；没有识别名次的书照旧按候选首位', () => {
+        const noRef = { ...cell('1:1:1'), cands: { top: 3, list: [{ c: '美', ocr: { rank: 1, s: 0.99 } }, { c: '羨' }] } };
+        expect(ocrUnbacked(noRef as never)).toBe(true);
+        expect(groupable(noRef as never)).toBe(false);
+        expect(groupable(withCands('1:1:2', '美', '羨') as never)).toBe(true);
+        expect(refCharOf({ ...cell('1:1:3'), cands: { top: 3, list: [{ c: '羨' }, { c: '美', src: ['ref'] }] } } as never)).toBe('美');
+        expect(refCharOf(cell('1:1:4', { ref: { c: '曰日' } }) as never)).toBeNull();
+    });
+
+    it('字表 GROUP_EXCLUDED_CHARS：建议字是「從」的格整个不进组，不管候选里有没有「从」', () => {
+        expect(GROUP_EXCLUDED_CHARS.has('從')).toBe(true);
+        expect(groupable(withCands('1:1:1', '從', '久') as never)).toBe(false);
+        expect(sameCharGroups([withCands('1:1:1', '從'), withCands('1:1:2', '從')] as never, () => false)).toEqual([]);
+        expect(groupable(withCands('1:1:1', '爾') as never)).toBe(true);
+    });
+
+    it('groupPick：字在这格候选里排第几就是第几名；不在候选里的看是不是机器读字；己已巳卡取组内字的序', () => {
+        expect(groupPick(withCands('1:1:1', '甲', '乙', '曰') as never, '曰')).toEqual({ src: 'cand', rank: 3 });
+        expect(groupPick(cell('1:1:2', { c: '曰' }) as never, '曰')).toEqual({ src: 'machine' });
+        expect(groupPick(cell('1:1:3', { c: '日' }) as never, '曰')).toEqual({ src: 'custom' });
+        expect(groupPick(cell('1:1:4', { c: '已', pendingReason: 'hard_pair', grp: { m: ['己', '已', '巳'] } }) as never, '巳')).toEqual({ src: 'cand', rank: 3 });
+    });
+});
+
+describe('submitReviewBatch', () => {
+    const d = (a: string, char: string) => ({ book: 'b1', vol: 'vol01', a, choice: 'char' as const, char, item: 'pi_000000000001', t: 1_700_000_000_000 });
+    const resp = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+    it('一个请求交整批，aid 在顶层，每票带自己的 t；逐票回结果', async () => {
+        const f = jest.fn(async () => resp(200, { success: false, results: [{ ok: true }, { ok: false, error: 'item 无效' }] }));
+        const r = await submitReviewBatch([d('1:1:1', '曰'), d('1:1:2', '曰')], 'aid1', f as unknown as typeof fetch);
+        expect(r).toEqual([null, 'item 无效']);
+        expect(f).toHaveBeenCalledTimes(1);
+        const body = JSON.parse((f.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
+        expect(body.aid).toBe('aid1');
+        expect(body.votes.map((v: { a: string; t: number }) => [v.a, v.t])).toEqual([['1:1:1', 1_700_000_000_000], ['1:1:2', 1_700_000_000_000]]);
+    });
+    it('429 不重试、整批同一条文案；5xx 与断网整批重试一次；超过一批上限不发', async () => {
+        const f429 = jest.fn(async () => resp(429, {}));
+        expect(await submitReviewBatch([d('1:1:1', '曰')], 'a', f429 as unknown as typeof fetch, 1000, 0)).toEqual(['提交太频繁，请稍后再试']);
+        expect(f429).toHaveBeenCalledTimes(1);
+        const f500 = jest.fn().mockResolvedValueOnce(resp(500, { error: '服务器错误' })).mockResolvedValueOnce(resp(200, { success: true, results: [{ ok: true }] }));
+        expect(await submitReviewBatch([d('1:1:1', '曰')], 'a', f500 as unknown as typeof fetch, 1000, 0)).toEqual([null]);
+        expect(f500).toHaveBeenCalledTimes(2);
+        const fNet = jest.fn(async () => { throw new Error('x'); });
+        expect((await submitReviewBatch([d('1:1:1', '曰'), d('1:1:2', '曰')], 'a', fNet as unknown as typeof fetch, 1000, 0)).every(e => /网络/.test(e ?? ''))).toBe(true);
+        expect(fNet).toHaveBeenCalledTimes(2);
+        const many = Array.from({ length: 51 }, (_, i) => d(`1:1:${i + 1}`, '曰'));
+        const fNone = jest.fn();
+        expect((await submitReviewBatch(many, 'a', fNone as unknown as typeof fetch))[0]).toMatch(/最多/);
+        expect(fNone).not.toHaveBeenCalled();
     });
 });
 
@@ -341,7 +495,7 @@ describe('guji-proof/0.2 新字段（GUJI-557）', () => {
         const cands = parseCands({ v: 'cands/1', by: 'cv0.9.12 fuse=f1', top: 3, list: [
             { c: '臼', p: 0.4, src: { ref: 1, a: 1 } }, { c: '曰', src: { a: 1, ctx: 1 } }, { c: '日' }, { c: '白' }, { c: '曰' }, { c: '臼曰' }, { c: '目', p: 2 }], p_other: null });
         expect(cands?.list.map(x => x.c)).toEqual(['臼', '曰', '日', '白', '目']);   // 重复字、多字、脏数据丢掉
-        expect(cands?.list[0]).toEqual({ c: '臼', p: 0.4, src: ['ref', 'a'] });
+        expect(cands?.list[0]).toEqual({ c: '臼', p: 0.4, src: ['ref', 'a'], a: 1 });
         expect(cands?.list[4].p).toBeUndefined();   // p 越界不收
         const { top, more } = shownCandidates({ a: '1:1:1', cands, cand: [{ c: '以' }], libTop: [{ c: '日', s: 0.9 }] });
         expect(top.map(x => x.c)).toEqual(['臼', '曰', '日']);

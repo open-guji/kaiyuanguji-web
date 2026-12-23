@@ -7,6 +7,8 @@
 - 客户端：浏览器（每次打开页面探测 /__ping，能连上就用镜像，结论存 localStorage，失败再切回；首次访问按时区猜）与海外服务端渲染先问镜像，404／5xx／超时改问数据站（`nextjs/src/lib/fetch-retry.ts`、`nextjs/src/lib/server/item-data.ts`）。大陆读者连得上 Cloudflare 也会用镜像。
 - 关掉：构建变量 `NEXT_PUBLIC_DATA_MIRROR=0`（前端），`KYG_DATA_MIRROR=0`（服务端），或直接删 Worker 路由——客户端会自动回主源。
 
+> **2026-12-22 起停用一周做对比**（Sheldon 定）：`.github/workflows/deploy.yml` 三处构建都加了 `NEXT_PUBLIC_DATA_MIRROR: '0'`，浏览器和服务端渲染都改读数据站（服务端失败再直连 COS 桶）。Worker 和 R2 桶原样保留，没有流量就不产生请求费。恢复：删掉这三行，重新发布。对比看三项：海外页面首字节、数据站 522、COS 回源流量（全球加速按 GB 收费）。
+
 ## 部署（Cloudflare 账号，open-guji.com 区域）
 
 ```
@@ -18,4 +20,4 @@ npx wrangler deploy        # 绑定 R2 桶 guji-bookdata、自定义域 bookdata
 
 ## 成本
 
-R2 存储 $0.0185/GB·月、出口免费；Worker 请求 10M 次/月已含在付费套餐里。镜像的对象数随被读到的条目增长（上限约 150 万个 ×约 2KB）。
+R2 存储 $0.0185/GB·月、出口免费；Worker 请求 10M 次/月已含在付费套餐里。12-22 起按条目分的文件（h1/entry、current/{entry,items,vers,mentions}）不再写 R2（写一次 Class A $4.5/百万，对读一两次的长尾条目不划算；12-18~22 已因此多花约 $13），只放节点边缘缓存；h1/{manifest,roots,promotions}、current/promotions 与 current/ 根下汇总文件仍写 R2。已存进去的对象继续命中。

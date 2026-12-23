@@ -436,6 +436,59 @@ describe('普通精校票存 text_decision（12-13）', () => {
     });
 });
 
+describe('点选时刻 t、cands_shown、web_ver（12-22，以时间最新的人裁为准）', () => {
+    const ITEM = 'pi_0123456789ab';
+    const sent = async (extra: Record<string, unknown>) => {
+        const res = await fn.onRequestPost(post({ ...base, item: ITEM, choice: 'char', char: '于', u: 969, ...extra }));
+        expect(res.status).toBe(200);
+        return inbox.ballots[inbox.ballots.length - 1].vote;
+    };
+    it('t 在合理范围：t_client 原样留，t＝点选时刻，ts＝收到时刻，t 不晚于 ts', async () => {
+        const tc = Date.now() - 90_000;
+        const v = await sent({ t: tc });
+        expect(v.t_client).toBe(tc);
+        expect(v.t).toBe(tc);
+        expect(v.ts).toBeGreaterThanOrEqual(v.t);
+        expect(v.t_clamped).toBeUndefined();
+    });
+    it('客户端钟快（t 比服务器收到时刻晚）：t 压回收到时刻，t_clamped=true，t_client 留原值', async () => {
+        const tc = Date.now() + 3_600_000;
+        const v = await sent({ t: tc });
+        expect(v.t_client).toBe(tc);
+        expect(v.t).toBe(v.ts);
+        expect(v.t_clamped).toBe(true);
+    });
+    it('t 比收到时刻早过 7 天、或不是毫秒整数：不带 t（下游用 ts），票照收', async () => {
+        for (const t of [Date.now() - 8 * 24 * 3600 * 1000, 12345, 'now', 1.5e12 + 0.5, null]) {
+            const v = await sent({ t });
+            expect(v.t).toBeUndefined();
+            expect(v.ts).toEqual(expect.any(Number));
+        }
+    });
+    it('旧页面不带 t、cands_shown、web_ver：照常收，也不凭空多出这些键', async () => {
+        const v = await sent({});
+        for (const k of ['t', 't_client', 'cands_shown', 'web_ver', 't_clamped']) expect(v[k]).toBeUndefined();
+    });
+    it('cands_shown（≤8 字、无空白）与 web_ver（字母数字._-、≤40）原样记；格式不对丢掉不拒票', async () => {
+        const ok = await sent({ cands_shown: '於于扵', web_ver: 'a1b2c3d4e5f6' });
+        expect(ok.cands_shown).toBe('於于扵');
+        expect(ok.web_ver).toBe('a1b2c3d4e5f6');
+        const bad = await sent({ cands_shown: '一二三四五六七八九', web_ver: 'has space' });
+        expect(bad.cands_shown).toBeUndefined();
+        expect(bad.web_ver).toBeUndefined();
+        const sp = await sent({ cands_shown: '於 于' });
+        expect(sp.cands_shown).toBeUndefined();
+    });
+    it('effectiveClickTime：边界', () => {
+        const now = 1_800_000_000_000;
+        expect(fn.effectiveClickTime(now - 1000, now)).toEqual({ t: now - 1000, clamped: false });
+        expect(fn.effectiveClickTime(now + 1, now)).toEqual({ t: now, clamped: true });
+        expect(fn.effectiveClickTime(now - fn.T_MAX_AGE_MS, now)).toEqual({ t: now - fn.T_MAX_AGE_MS, clamped: false });
+        expect(fn.effectiveClickTime(now - fn.T_MAX_AGE_MS - 1, now)).toBeNull();
+        expect(fn.effectiveClickTime(undefined, now)).toBeNull();
+    });
+});
+
 describe('限速', () => {
     it('同 IP 超过窗口上限回 429＋Retry-After；换 IP 不受影响；取不到 IP 不限速', async () => {
         for (let i = 0; i < 120; i += 1) {
@@ -456,6 +509,70 @@ describe('限速', () => {
         expect(inbox.calls.filter((c) => c.method === 'POST')).toHaveLength(1);
         expect(crKeys()).toHaveLength(1);
         expect([...store.keys()].filter((k) => k.startsWith('ratelimit:cr:'))).toHaveLength(0);
+    });
+});
+
+describe('批量提交 votes（同字归并整组确认，12-22）', () => {
+    const vote = (n: number, extra: Record<string, unknown> = {}) => ({ book: 'd59f2870u874', vol: 'vol01', a: `3:1:${n}`, item: `pi_${String(n).padStart(12, '0')}`, choice: 'char', char: '曰', t: Date.now() - 1000, via: 'group', ...extra });
+    const postBatch = (body: unknown, ip: string | null = '1.2.3.4') => {
+        const request = new Request('https://x/api/cellreview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        if (ip !== null) (request as unknown as { eo: unknown }).eo = { clientIp: ip };
+        return { request };
+    };
+    const AID = 'aid_abcdefgh1234';
+
+    it('一个请求交多票：每票各写一行（同一个 voter、各自 ts／t／via），逐票回结果', async () => {
+        const res = await fn.onRequestPost(postBatch({ aid: AID, votes: [vote(1), vote(2), vote(3, { cands_shown: '曰日' })] }));
+        expect(res.status).toBe(200);
+        const j = await json(res);
+        expect(j).toEqual({ success: true, results: [{ ok: true }, { ok: true }, { ok: true }] });
+        expect(inbox.ballots).toHaveLength(3);
+        expect(new Set(inbox.ballots.map(b => b.vote.voter)).size).toBe(1);
+        expect(new Set(inbox.ballots.map(b => b.vote.ts)).size).toBe(3);   // ts 错开，票 id 不撞
+        expect(inbox.ballots.every(b => b.vote.via === 'group' && b.vote.role === 'anon' && typeof b.vote.t === 'number')).toBe(true);
+        expect(inbox.ballots.map(b => b.vote.item).sort()).toEqual(['pi_000000000001', 'pi_000000000002', 'pi_000000000003']);
+    });
+
+    it('某票校验不过只影响它自己；顶层 aid 代每票的 aid；via 只认 group', async () => {
+        const res = await fn.onRequestPost(postBatch({ aid: AID, votes: [vote(1), vote(2, { item: 'bad' }), vote(3, { via: 'other' })] }));
+        const j = await json(res);
+        expect(j.success).toBe(false);
+        expect(j.results.map((r: { ok: boolean }) => r.ok)).toEqual([true, false, true]);
+        expect(j.results[1].error).toMatch(/item/);
+        expect(inbox.ballots).toHaveLength(2);
+        expect(inbox.ballots.find(b => b.vote.item === 'pi_000000000003')!.vote.via).toBeUndefined();
+    });
+
+    it('票数 0 或超过上限、补描述等特殊票、aid 不一致：拒', async () => {
+        expect((await fn.onRequestPost(postBatch({ aid: AID, votes: [] }))).status).toBe(400);
+        expect((await fn.onRequestPost(postBatch({ aid: AID, votes: Array.from({ length: 51 }, (_, i) => vote(i + 1)) }))).status).toBe(400);
+        const j = await json(await fn.onRequestPost(postBatch({ aid: AID, votes: [vote(1), vote(2, { kind: 'unk_desc', u: 5 }), vote(3, { aid: 'aid_otherother9' })] })));
+        expect(j.results.map((r: { ok: boolean }) => r.ok)).toEqual([true, false, false]);
+        expect(inbox.ballots).toHaveLength(1);
+    });
+
+    it('限速按票数计：一批 50 票占 50 个名额；超了整批回 429、一票不写', async () => {
+        for (let k = 0; k < 2; k += 1) {
+            const r = await fn.onRequestPost(postBatch({ aid: AID, votes: Array.from({ length: 50 }, (_, i) => vote(i + 1 + k * 50)) }));
+            expect(r.status).toBe(200);
+        }
+        expect(inbox.ballots).toHaveLength(100);
+        const over = await fn.onRequestPost(postBatch({ aid: AID, votes: Array.from({ length: 30 }, (_, i) => vote(i + 1)) }));
+        expect(over.status).toBe(429);
+        expect(inbox.ballots).toHaveLength(100);
+    });
+
+    it('Worker 写某票失败：那票回错、别的照常', async () => {
+        const real = g.fetch as typeof fetch;
+        g.fetch = (async (url: unknown, init?: RequestInit) => {
+            if (String(url).endsWith('/v1/web/vote') && JSON.parse(String(init?.body)).vote.item === 'pi_000000000002') return new Response('{}', { status: 503 });
+            return real(url as never, init);
+        }) as typeof fetch;
+        try {
+            const j = await json(await fn.onRequestPost(postBatch({ aid: AID, votes: [vote(1), vote(2), vote(3)] })));
+            expect(j.results.map((r: { ok: boolean }) => r.ok)).toEqual([true, false, true]);
+            expect(j.success).toBe(false);
+        } finally { g.fetch = real; }
     });
 });
 

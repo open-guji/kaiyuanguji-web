@@ -358,9 +358,22 @@ describe('精校页显示（GUJI-557）', () => {
         localStorage.clear();
     });
 
+    it('选「字框切分错误」时提示：字外的框线（八角书名框、边栏）不算切坏；别的档不出这句', async () => {
+        loadProofing.mockResolvedValue(ok([{ a: '1:1:1', c: '古', cand: [{ c: '舌' }] }]));
+        render(<ProofingClient book="b14" vol="vol01" />);
+        const card = within((await screen.findAllByTestId('cell-card'))[0]);
+        expect(card.queryByTestId('cut-hint')).toBeNull();
+        fireEvent.click(card.getByRole('radio', { name: '字框切分错误' }));
+        expect(card.getByTestId('cut-hint').textContent).toMatch(/框线.*不算切坏/);
+        fireEvent.click(card.getByRole('radio', { name: '其他' }));
+        expect(card.queryByTestId('cut-hint')).toBeNull();
+        localStorage.clear();
+    });
+
     it('提交带上选字来源：候选按钮第几个、机器读字、自己写；「其他」带上已选的字和来源', async () => {
         const fetchSpy = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ success: true }) });
         (global as { fetch?: unknown }).fetch = fetchSpy;
+        const clickFrom = Date.now();
         loadProofing.mockResolvedValue(ok([{ a: '1:1:1', c: '未', cand: [{ c: '己' }, { c: '已' }] }]));
         render(<ProofingClient book="b9" vol="vol01" />);
         fireEvent.click(await screen.findByTestId('only-open'));      // 取消「只看还没回应的」：这条用例要在交过的卡上接着点
@@ -368,6 +381,9 @@ describe('精校页显示（GUJI-557）', () => {
         fireEvent.click(await screen.findByRole('button', { name: '已' }));
         await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
         expect(body(0)).toMatchObject({ char: '已', pick_src: 'cand', pick_rank: 2 });
+        // 12-22：点选时刻 t（点下去那一刻，不晚于现在）、卡上外显的候选字（cands_shown，不含机器字和自己写的）随票
+        expect(Number.isInteger(body(0).t) && body(0).t >= clickFrom && body(0).t <= Date.now()).toBe(true);
+        expect(body(0).cands_shown).toBe('己已');
         await screen.findByTestId('done-badge');                       // 提交完成（按钮不再忙）再点下一个
         await waitFor(() => expect(screen.getByRole('button', { name: '未' })).not.toBeDisabled());
         fireEvent.click(screen.getByRole('button', { name: '未' }));
@@ -774,6 +790,130 @@ describe('精校页：符号、篆字等＝图形（char v0.3 图片格，GUJI-7
     });
 });
 
+describe('同字归并（12-22 批量确认）', () => {
+    /** 每格都有自己的框（同字归并只收有框的格：没图读者没法核对）；页码取格号第一段 */
+    const okc = (cells: unknown[]) => {
+        const cs = withItems(cells) as { a: string }[];
+        const boxes = new Map(cs.map((c, i) => [c.a, [100 + i, 200, 50, 60]] as [string, number[]]));
+        const pages = new Map([...new Set(cs.map(c => Number(c.a.split(':')[0])))].map(n => [n, { seq: String(n).padStart(4, '0'), width: 1000, height: 1500 }] as [number, { seq: string; width: number; height: number }]));
+        return { status: 'ok', pending: { cells: cs }, cord: { boxes, pages, iiifVol: null }, versionKey: 'default', pendingFile: '001.pending.json' };
+    };
+    const cd = (a: string, ...cs: string[]) => ({ a, c: cs[0], cands: { top: 3, list: cs.map(c => ({ c })) } });
+    // 每页都有书影（同字归并只收书影取得到的格）
+    beforeEach(() => { loadFacsimile.mockResolvedValue(Array.from({ length: 12 }, (_, i) => { const seq = String(i + 1).padStart(4, '0'); return { seq, url: `https://x/${seq}/1200.webp`, hiresUrl: `https://x/${seq}/1000.webp`, width: 1000, height: 1500 }; })); });
+    const okBatch = (n: number) => ({ ok: true, status: 200, json: async () => ({ success: true, results: Array.from({ length: n }, () => ({ ok: true })) }) });
+
+    it('建议同字的格排成一组（≥2 格才有）；剔除一格后确认：一个请求交其余各格，每票带 via=group、各自候选名次，剔除的留在下面逐格卡', async () => {
+        const fetchSpy = jest.fn().mockResolvedValue(okBatch(2));
+        (global as { fetch?: unknown }).fetch = fetchSpy;
+        loadProofing.mockResolvedValue(okc([cd('3:1:1', '曰', '日'), cd('3:1:2', '曰', '日'), cd('3:1:3', '日', '曰'), cd('3:1:4', '曰'), { a: '3:2:1', c: '天', cands: { top: 3, list: [{ c: '夭' }] } }]));
+        render(<ProofingClient book="b1" vol="vol01" />);
+        const tiles = await screen.findAllByTestId('same-char-tile');
+        expect(tiles).toHaveLength(3);                                   // 曰 组：3:1:1、3:1:2、3:1:4（3:1:3 建议的是日，只此一格，不成组）
+        expect(screen.getByTestId('same-char-groups').textContent).toContain('3');
+        expect(screen.getByTestId('same-char-near')).toBeTruthy();       // 曰 是形近字，提示务必逐格看图
+        expect(screen.getAllByTestId('cell-card')).toHaveLength(5);      // 逐格卡照常都在
+        fireEvent.click(tiles[1]);                                       // 剔除 3:1:2
+        expect(tiles[1].getAttribute('aria-pressed')).toBe('true');
+        expect(screen.getByTestId('same-char-confirm').textContent).toBe('確認這 2 格都是「曰」，1 格剔除');
+        fireEvent.click(screen.getByTestId('same-char-confirm'));
+        await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+        const body = JSON.parse(fetchSpy.mock.calls[0][1].body);
+        expect(body.votes).toHaveLength(2);
+        expect(body.aid).toBeTruthy();
+        expect(body.votes.map((v: { a: string }) => v.a)).toEqual(['3:1:1', '3:1:4']);
+        expect(body.votes.every((v: { choice: string; char: string; via: string; pick_src: string; t: number; item: string }) => v.choice === 'char' && v.char === '曰' && v.via === 'group' && v.pick_src === 'cand' && v.t > 0 && /^pi_/.test(v.item))).toBe(true);
+        expect(body.votes[0]).toMatchObject({ pick_rank: 1, pick_shown: true, cands_shown: '曰日' });
+        // 交过的两格收起，剔除的 3:1:2 和其余格还在
+        await waitFor(() => expect(screen.getAllByTestId('cell-card').map(c => c.id)).toEqual(['cell-3:1:2', 'cell-3:1:3', 'cell-3:2:1']));
+        expect(screen.queryByTestId('same-char-review')).toBeNull();     // 只剩剔除的一格，不再成组
+        await waitFor(() => expect(Object.keys(JSON.parse(localStorage.getItem('kyg-cr-done:i:b1:vol01') ?? '{}')).sort()).toEqual([iid('3:1:1'), iid('3:1:4')]));
+    });
+
+    it('后台某票没交上：只恢复那一格并报错，本机只记交成的', async () => {
+        (global as { fetch?: unknown }).fetch = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ success: false, results: [{ ok: true }, { ok: false, error: '服务器错误' }] }) });
+        loadProofing.mockResolvedValue(okc([cd('3:1:1', '羨', '美'), cd('3:1:2', '羨', '美')]));
+        render(<ProofingClient book="b1" vol="vol01" />);
+        await screen.findAllByTestId('same-char-tile');
+        fireEvent.click(screen.getByTestId('same-char-confirm'));
+        expect((await screen.findByTestId('sync-failed')).textContent).toMatch(/^没交上（服务器错误/);
+        await waitFor(() => expect(screen.getAllByTestId('cell-card').map(c => c.id)).toEqual(['cell-3:1:2']));
+        expect(Object.keys(JSON.parse(localStorage.getItem('kyg-cr-done:i:b1:vol01') ?? '{}'))).toEqual([iid('3:1:1')]);
+    });
+
+    it('整批没发出去：每格恢复为待审；全部剔除时按钮不可点，可以「這批都留給逐格細看」', async () => {
+        (global as { fetch?: unknown }).fetch = jest.fn().mockResolvedValue({ ok: false, status: 429, json: async () => ({ success: false }) });
+        loadProofing.mockResolvedValue(okc([cd('3:1:1', '羨', '美'), cd('3:1:2', '羨', '美')]));
+        render(<ProofingClient book="b1" vol="vol01" />);
+        await screen.findAllByTestId('same-char-tile');
+        fireEvent.click(screen.getByTestId('same-char-confirm'));
+        await screen.findByTestId('sync-failed');
+        await waitFor(() => expect(screen.getAllByTestId('same-char-tile')).toHaveLength(2));   // 恢复回归并卡里
+        const tiles = screen.getAllByTestId('same-char-tile');
+        tiles.forEach(t => fireEvent.click(t));
+        expect((screen.getByTestId('same-char-confirm') as HTMLButtonElement).disabled).toBe(true);
+        fireEvent.click(screen.getByTestId('same-char-skip'));
+        expect(screen.queryByTestId('same-char-review')).toBeNull();
+        expect(screen.getAllByTestId('cell-card')).toHaveLength(2);
+    });
+
+    it('已回应的、挪去细看的、复审格不进组；一组超过 40 格每次只排 40', async () => {
+        (global as { fetch?: unknown }).fetch = jest.fn().mockResolvedValue(okBatch(40));
+        const cells = Array.from({ length: 45 }, (_, i) => cd(`4:1:${i + 1}`, '羨', '美'));
+        cells[0] = { ...cells[0], prior: { c: '美' } } as never;
+        loadProofing.mockResolvedValue(okc(cells));
+        render(<ProofingClient book="b1" vol="vol01" />);
+        expect(await screen.findAllByTestId('same-char-tile')).toHaveLength(40);
+        expect(screen.getByTestId('same-char-review').textContent).toContain('共 44 個');
+        fireEvent.click(screen.getByTestId('same-char-confirm'));
+        await waitFor(() => expect(screen.getAllByTestId('same-char-tile')).toHaveLength(4));
+    });
+
+    it('书影取不到的页：这页的格不进组（没图读者没法核对）', async () => {
+        loadFacsimile.mockResolvedValue([]);
+        loadProofing.mockResolvedValue(okc([cd('3:1:1', '羨', '美'), cd('3:1:2', '羨', '美')]));
+        render(<ProofingClient book="b1" vol="vol01" />);
+        await screen.findAllByTestId('cell-card');
+        await waitFor(() => expect(loadFacsimile).toHaveBeenCalled());
+        expect(screen.queryByTestId('same-char-review')).toBeNull();
+    });
+
+    it('建议從的格整个不进组（字表）；识别首选与建议字不同且把握高的格不进组（爾／尔），建议字就是识别首选的（从）照常成组', async () => {
+        const withOcr = (a: string, ...list: unknown[]) => ({ a, c: (list[0] as { c: string }).c, ref: { c: (list.find(x => (x as { ref?: boolean }).ref) as { c: string } | undefined)?.c ?? (list[0] as { c: string }).c }, cands: { top: 3, list } });
+        loadProofing.mockResolvedValue(okc([
+            cd('3:1:1', '從', '久'), cd('3:1:2', '從', '久'),                                   // 字表挡住
+            withOcr('3:4:1', { c: '爾' }, { c: '尔', ocr: { rank: 1, s: 0.99 } }), withOcr('3:4:2', { c: '爾' }, { c: '尔', ocr: { rank: 1, s: 0.99 } }),   // 识别首选是尔：不成组
+            withOcr('3:2:1', { c: '从', ocr: { rank: 1, s: 0.998 } }, { c: '從' }), withOcr('3:2:2', { c: '从', ocr: { rank: 1, s: 0.998 } }, { c: '從' }),  // 从：图与建议字一致，成组
+        ]));
+        render(<ProofingClient book="b1" vol="vol01" />);
+        await screen.findByTestId('same-char-review');
+        const text = [...screen.getByTestId('same-char-groups').querySelectorAll('button:not([data-testid])')].map(b => b.textContent).join(',');
+        expect(text).toContain('从');
+        expect(text).not.toContain('從');
+        expect(text).not.toContain('爾');
+    });
+
+    it('没有自己的框的格、占位符（〓）不进组；组多于 14 个时多的折起来', async () => {
+        (global as { fetch?: unknown }).fetch = jest.fn().mockResolvedValue(okBatch(2));
+        const base = [cd('3:1:1', '羨', '美'), cd('3:1:2', '羨', '美'), cd('3:1:3', '〓'), cd('3:1:4', '〓')];
+        const r = okc(base) as { cord: { boxes: Map<string, number[]> } };
+        r.cord.boxes.delete('3:1:2');                                   // 这格没有框：只剩 1 格，羨 不成组
+        loadProofing.mockResolvedValue(r);
+        const { unmount } = render(<ProofingClient book="b1" vol="vol01" />);
+        await screen.findAllByTestId('cell-card');
+        expect(screen.queryByTestId('same-char-review')).toBeNull();
+        unmount();
+        const chars = [...'一二三四五六七八九十甲乙丙丁戊己庚'];
+        loadProofing.mockResolvedValue(okc(chars.flatMap((c, i) => [cd(`5:${i + 1}:1`, c), cd(`5:${i + 1}:2`, c)])));
+        render(<ProofingClient book="b1" vol="vol01" />);
+        await screen.findByTestId('same-char-review');
+        const chips = () => screen.getByTestId('same-char-groups').querySelectorAll('button:not([data-testid])').length;
+        expect(chips()).toBe(14);
+        fireEvent.click(screen.getByTestId('same-char-more'));
+        expect(chips()).toBe(17);
+    });
+});
+
 describe('快速确认（用户 10-24）', () => {
     const occ = (a: string, r: string, x = 0) => ({ a, c: r, cls: 'occluded', why: ['occluded'], ref: { c: r }, occ: { c: r } });
 
@@ -787,6 +927,19 @@ describe('快速确认（用户 10-24）', () => {
         expect(quickPick({ a: '1', cls: 'other', ref: { c: '天' }, libTop: [{ c: '天', s: 0.9 }] })).toBeNull();
         expect(quickPick({ ...occ('1', '欽'), prior: { c: '歆' } })).toBeNull();
         expect(quickPick({ ...occ('1', '欽'), stale: { c: '歆' } })).toBeNull();
+    });
+
+    it('快速確認的名次按参校本字在这张卡候选里的位置记，候选先后调了也不记错（识别首选排前面时参校字是第 3）', async () => {
+        const fetchSpy = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ success: true }) });
+        (global as { fetch?: unknown }).fetch = fetchSpy;
+        const mk = (a: string) => ({ ...occ(a, '欽'), cands: { top: 3, list: [{ c: '歆', ocr: { rank: 1, s: 0.9 } }, { c: '飲' }, { c: '欽' }] } });
+        loadProofing.mockResolvedValue(ok([mk('3:1:1'), mk('3:1:2')]));
+        render(<ProofingClient book="b1" vol="vol01" />);
+        await screen.findAllByTestId('quick-tile');
+        fireEvent.click(screen.getByTestId('quick-confirm'));
+        await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2));
+        const bodies = fetchSpy.mock.calls.map(c => JSON.parse(c[1].body));
+        expect(bodies.map(b => [b.char, b.pick_src, b.pick_rank])).toEqual([['欽', 'cand', 3], ['欽', 'cand', 3]]);
     });
 
     it('合条件的格进网格、不进逐格卡片；勾一格存疑后确认：其余按参校本提交，存疑的挪到下面逐格细看', async () => {

@@ -96,7 +96,9 @@ export function parseAi(raw: unknown): AiAnalysis | undefined {
 export interface CandsField {
     by?: string;
     top: number;
-    list: { c: string; p?: number; fam?: string; src?: string[] }[];
+    list: { c: string; p?: number; fam?: string; src?: string[];
+        /** 单字识别（glyph_ocr）给这个字的名次与把握；字形库相似度 a（src 里的分数，0–1）。只用来判断识别／字形库的首选是否与建议字不同，不显示 */
+        ocr?: { rank: number; s: number }; a?: number }[];
 }
 
 export interface PendingExtras {
@@ -221,11 +223,15 @@ export function parseCands(raw: unknown): CandsField | undefined {
         seen.add(c);
         const p = num(e.p);
         const src = asObject(e.src);
+        const g = asObject(src?.glyph_ocr);
+        const rank = num(g?.rank), gs = num(g?.s), sa = num(src?.a);
         list.push({
             c,
             ...(p !== undefined && p >= 0 && p <= 1 ? { p } : {}),
             ...(str(e.fam) ? { fam: str(e.fam) } : {}),
             ...(src ? { src: Object.keys(src).filter(k => /^[a-z]{1,8}$/.test(k)) } : {}),
+            ...(rank !== undefined && Number.isInteger(rank) && rank >= 1 && gs !== undefined && gs >= 0 && gs <= 1 ? { ocr: { rank, s: gs } } : {}),
+            ...(sa !== undefined && sa >= 0 && sa <= 1 ? { a: sa } : {}),
         });
     }
     if (!list.length) return undefined;
@@ -1250,7 +1256,23 @@ export interface ReviewDraft {
     cands_by?: string;
     /** 框所在切分里这格的 u（char 的 `a`→u）；与 u 不等服务端拒收，见 cutConflict */
     u_box?: number;
+    /** 读者点下去那一刻（毫秒时间戳，浏览器本机钟）。排队重发、失败重试都沿用同一个值；服务端把比它自己收到时刻晚的压回收到时刻（12-22，以时间最新的人裁为准） */
+    t?: number;
+    /** 提交时卡上外显的候选字（按卡上顺序拼成串，≤8 字；折进「更多」的不算）；用来知道「都不是」排除了哪些候选 */
+    cands_shown?: string;
+    /** 网站构建号（NEXT_PUBLIC_WEB_COMMIT 前 40 位）；页面模板改版后可追口径，submitReview 自动补 */
+    web_ver?: string;
+    /** 这票是怎么交的：group＝「同字归并」卡上整组确认（读者看过每格裁图、剔除不对的格后一次交）；单格卡点的不带 */
+    via?: 'group';
 }
+
+/** 卡上外显的候选字拼成串（最多 8 字），没有候选返回 undefined */
+export function candsShownOf(chars: readonly string[]): string | undefined {
+    const out = chars.filter(c => [...c].length === 1).slice(0, 8).join('');
+    return out || undefined;
+}
+
+const WEB_VER = (process.env.NEXT_PUBLIC_WEB_COMMIT || '').slice(0, 40);
 
 /** 提交一条意见；失败返回错误文案，成功返回 null。不抛 */
 /** 单上这格的条目字段 → 提交字段（没有条目就空） */
@@ -1259,6 +1281,8 @@ export function itemFields(cell: { item?: string; itemVer?: number; pageSha?: st
 }
 
 export async function submitReview(draft: ReviewDraft, aid: string, fetchImpl: typeof fetch = fetch, retryDelayMs = 1500, timeoutMs?: number): Promise<string | null> {
+    // 点选时刻：调用方（排队提交）点下去时就带了；没带的这里取现在。重试沿用同一个值
+    const payload = { ...draft, t: draft.t ?? Date.now(), ...(draft.web_ver || !WEB_VER ? {} : { web_ver: WEB_VER }), aid };
     // 给了 timeoutMs（网页端 3 秒）：单次请求超时即算失败，不重试，由界面右下角提示
     const once = async (): Promise<{ err: string | null; retry: boolean }> => {
         const ctl = timeoutMs ? new AbortController() : null;
@@ -1267,7 +1291,7 @@ export async function submitReview(draft: ReviewDraft, aid: string, fetchImpl: t
             const res = await fetchImpl(CELLREVIEW_API, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ ...draft, aid }),
+                body: JSON.stringify(payload),
                 ...(ctl ? { signal: ctl.signal } : {}),
             });
             let body: { success?: boolean; error?: string } | null = null;
@@ -1289,6 +1313,133 @@ export async function submitReview(draft: ReviewDraft, aid: string, fetchImpl: t
         r = await once();
     }
     return r.err;
+}
+
+/** 一次批量提交最多几票（与边缘函数 BATCH_MAX 一致） */
+export const REVIEW_BATCH_MAX = 50;
+
+/**
+ * 批量提交（同字归并确认用）：一个请求交多票，边缘函数一次函数调用、一次验身份，逐票写库并逐票回结果。
+ * 返回与 drafts 等长的错误文案数组（null＝这票交成了）；整批没发出去（超时、断网、限速、5xx）时每票都是同一条错误。
+ * 每票各带自己的点选时刻 t；整批失败可由调用方整批重发（同票同键覆盖，不会多出票）。不抛。
+ */
+export async function submitReviewBatch(drafts: ReviewDraft[], aid: string, fetchImpl: typeof fetch = fetch, timeoutMs = 20000, retryDelayMs = 1500): Promise<(string | null)[]> {
+    if (!drafts.length) return [];
+    const all = (e: string) => drafts.map(() => e);
+    if (drafts.length > REVIEW_BATCH_MAX) return all(`一次最多交 ${REVIEW_BATCH_MAX} 格`);
+    const now = Date.now();
+    const body = JSON.stringify({ aid, votes: drafts.map(d => ({ ...d, t: d.t ?? now, ...(d.web_ver || !WEB_VER ? {} : { web_ver: WEB_VER }) })) });
+    const once = async (): Promise<{ errs: (string | null)[]; retry: boolean }> => {
+        const ctl = new AbortController();
+        const timer = setTimeout(() => ctl.abort(), timeoutMs);
+        try {
+            const res = await fetchImpl(CELLREVIEW_API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal: ctl.signal });
+            let j: { error?: string; results?: { ok?: boolean; error?: string }[] } | null = null;
+            try { j = await res.json(); } catch { /* 非 JSON：按状态码给文案 */ }
+            if (res.status === 429) return { errs: all('提交太频繁，请稍后再试'), retry: false };
+            if (Array.isArray(j?.results) && j!.results!.length === drafts.length) return { errs: j!.results!.map(r => (r?.ok ? null : r?.error || '提交失败')), retry: false };
+            return { errs: all(j?.error || `提交失败（${res.status}）`), retry: res.status >= 500 };
+        } catch {
+            return { errs: all(ctl.signal.aborted ? '超时（没有回应）' : '网络出错，请稍后再试'), retry: true };
+        } finally {
+            clearTimeout(timer);
+        }
+    };
+    // 整批没发成（5xx、断网、超时）再试一次：同票同键覆盖，重发不会多出票
+    let r = await once();
+    if (r.retry) { await new Promise((resolve) => setTimeout(resolve, retryDelayMs)); r = await once(); }
+    return r.errs;
+}
+
+// ---- 同字归并（Sheldon 12-22：待审页加批量确认）----
+// 同一个字的格排成一组，读者看每格裁图、剔除不对的，一次确认；确认后拆成每格一张普通票（choice=char、带各格自己的候选名次与 item／u／page_sha），后端不用懂「组」。
+
+/** 参校本（整理本）给这一格的字：`ref.c`，没有取候选里带 ref 来源的那个字；只收单字。与候选先后无关 */
+export function refCharOf(cell: PendingCell): string | null {
+    const one = (c?: string): string | null => (c && [...c].length === 1 ? c : null);
+    return one(cell.ref?.c) ?? one(cell.cands?.list.find(x => x.src?.includes('ref'))?.c) ?? null;
+}
+
+/** 这一格的候选带不带单字识别（glyph_ocr）名次：带了才说明识别那一路参与过 */
+export function hasOcr(cell: PendingCell): boolean {
+    return !!cell.cands?.list.some(x => x.ocr);
+}
+
+/**
+ * 一格「建议的字」：有参校本字就取参校本字（不看候选先后，12-23 manager 要调候选顺序、识别首选可能排到第一，不能让建议字跟着变）；
+ * 没有参校本字取候选名次第一的字，再没有取机器读字（都只收单字）
+ */
+export function proposedChar(cell: PendingCell): string | null {
+    const one = (c?: string): string | null => (c && [...c].length === 1 ? c : null);
+    return refCharOf(cell) ?? one(cell.cands?.list[0]?.c) ?? one(cell.c) ?? null;
+}
+
+/**
+ * 补充字表（主要靠 evidenceDisputed）：建议字在这张表里的格整个不进同字归并，仍逐格看。
+ * 從：图上刻「从」还是「從」，康熙书文照刻形录（GM4 12-23 查：03 册 从 99／從 9，04 册 从 96／從 36），建议字是「從」的格几乎都刻作「从」；
+ * 建议字是「从」的组照常进组。
+ */
+export const GROUP_EXCLUDED_CHARS: ReadonlySet<string> = new Set(['從']);
+
+/** 这一格能不能进同字归并：要有条目、有建议的字（不是〓□之类占位、不在字表、机器证据不与建议字打架）；复审格（再看一次／已有判断）、以前判过又切动了的格（stale）、切坏格都要读者逐格看，不收 */
+export function groupable(cell: PendingCell): boolean {
+    const c = proposedChar(cell);
+    return !!cell.item && !cell.prior && !cell.note && !cell.stale && !isSegDefect(cell) && c !== null && !isPlaceholder(c) && !GROUP_EXCLUDED_CHARS.has(c) && !ocrUnbacked(cell) && !evidenceDisputed(cell);
+}
+
+export interface SameCharGroup { char: string; items: PendingCell[] }
+
+/** 识别（glyph_ocr）首选与建议字不同、且把握不低于此值：这格不进归并 */
+export const GROUP_OCR_MIN = 0.95;
+/** 字形库相似度 a 最高的字与建议字不同、a 不低于此值、且比建议字自己的 a 高出 GROUP_LIB_GAP：这格不进归并 */
+export const GROUP_LIB_MIN = 0.99;
+export const GROUP_LIB_GAP = 0.02;
+
+/**
+ * 机器证据与建议字不一致：建议字来自整理本／参校本（如「從」），而单字识别或字形库的首选另是一个字、把握很高（如「从」0.998），
+ * 说明图上刻的多半是后者；整组确认会把这类格误并成建议字，所以不进归并、仍逐格看（12-23，GM4／KX 查康熙「从／從」）。
+ * 比简繁字表可靠（为／為、德／徳 同理）；只认 cands/1 里带分数的候选，旧单没有分数就不挡。
+ */
+export function evidenceDisputed(cell: PendingCell): boolean {
+    const list = cell.cands?.list;
+    const p = proposedChar(cell);
+    if (!list || !p) return false;
+    // 有参校本字时，识别首选（rank 1，不论把握多少）必须就是它：不同就逐格看（从／從 这类即使识别排第一、参校本排别处，也不整组确认）
+    if (refCharOf(cell) && hasOcr(cell) && list.find(x => x.c === p)?.ocr?.rank !== 1) return true;
+    if (list.some(x => x.c !== p && x.ocr?.rank === 1 && x.ocr.s >= GROUP_OCR_MIN)) return true;
+    const mine = list.find(x => x.c === p)?.a;
+    return list.some(x => x.c !== p && x.a !== undefined && x.a >= GROUP_LIB_MIN && (mine === undefined || mine < x.a - GROUP_LIB_GAP));
+}
+
+/**
+ * 有识别（glyph_ocr）名次、却没有参校本字：建议字只剩候选首位，而候选首位会被调成识别首选，整组就等于「全按识别确认」，没有第二路证据，不进归并。
+ * 没有识别名次的书（汉书等）照旧按候选首位。
+ */
+export function ocrUnbacked(cell: PendingCell): boolean {
+    return hasOcr(cell) && !refCharOf(cell);
+}
+
+/**
+ * 把能进归并的格按建议的字分组：只留 ≥2 格的组（一格的组没有「归并」可言），格数多的在前、同数按先出现的字排；组内保持原顺序。
+ * skip 决定哪些格不参与（已回应、已挪去细看、已在快速确认里的）。
+ */
+export function sameCharGroups(cells: PendingCell[], skip: (cell: PendingCell) => boolean): SameCharGroup[] {
+    const m = new Map<string, PendingCell[]>();
+    for (const cell of cells) {
+        if (skip(cell) || !groupable(cell)) continue;
+        const c = proposedChar(cell)!;
+        const arr = m.get(c);
+        if (arr) arr.push(cell); else m.set(c, [cell]);
+    }
+    return [...m.entries()].filter(([, items]) => items.length >= 2).map(([char, items]) => ({ char, items })).sort((a, b) => b.items.length - a.items.length);
+}
+
+/** 整组确认时某格的选字来源：字在这格卡上的候选里排第几（与点候选按钮同口径，己已巳卡取组内字），不在候选里的看是不是机器读字 */
+export function groupPick(cell: PendingCell, char: string): Pick {
+    const list = hardPairChoices(cell) ?? (() => { const { top, more } = shownCandidates(cell); return [...top, ...more].map(x => x.c); })();
+    const i = list.indexOf(char);
+    if (i >= 0) return { src: 'cand', rank: i + 1 };
+    return cell.c === char ? { src: 'machine' } : { src: 'custom' };
 }
 
 // ---- 本地记录（localStorage，读写都包 try/catch，没有也能用）----

@@ -23,6 +23,14 @@ on:
         description: 'book-text 取哪个 commit（完整 40 位）；空＝main 的 HEAD。演练时用来选一个离基线不远的提交'
         type: string
         default: ''
+      repair_since:
+        description: '补发（完整 40 位 commit，只正式前缀）：线上指针已在 book-text 的某个 commit，但从 repair_since 到它之间有书没传全（例如 12-22 compare 接口只给 300 个文件、漏了 3 部书）。填这个，就把这段区间里改过的书全部重做、按文件 md5 与线上对账补传，指针 commit 不动（缓存键会换）。空＝正常模式'
+        type: string
+        default: ''
+      hold_table:
+        description: '试跑用（只在 dry_run 时生效）：把这段 JSON 当作 book-text 的 publish-hold.json，看暂缓表的效果；空＝用 book-text 里的'
+        type: string
+        default: ''
       dry_run:
         description: '只读线上、打印计划，不写任何东西（含 COS 上传、指针）'
         type: boolean
@@ -35,7 +43,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: data-fast-${{ inputs.target == 'staging' && 'staging' || 'production' }}
+  group: data-fast-${{ inputs.dry_run && 'dry-run' || (inputs.target == 'staging' && 'staging' || 'production') }}
   cancel-in-progress: false
 
 jobs:
@@ -44,16 +52,21 @@ jobs:
     timeout-minutes: 120
     # 写正式前缀的锁与 data.yml 的 package 同名：同一时刻只有一个写者。演练用 data.yml 演练同一把锁
     concurrency:
-      group: ${{ inputs.target == 'staging' && 'deploy-edgeone-build-staging' || 'publish-data-writer' }}
+      group: ${{ inputs.target == 'staging' && 'deploy-edgeone-build-staging' || (inputs.dry_run && 'data-fast-job-dry-run' || 'publish-data-writer') }}
       cancel-in-progress: false
     permissions:
       contents: read
       actions: read
+      issues: write   # 暂缓超过 7 天没解除时开提醒单（ops/hold-stale-issue.mjs）
     env:
       TARGET: ${{ inputs.target || 'production' }}
     outputs:
       published: ${{ steps.sync.outputs.published }}
       prefix: ${{ steps.plan.outputs.prefix }}
+      # 快路径处理不了（新书、manifest 变、变动太多等，或前置核对没过）：交给下面的 fallback 任务派一次 data.yml 全量
+      need_full: ${{ steps.plan.outputs.need_full == 'true' || steps.sync.outputs.need_full == 'true' }}
+      # 暂缓表写坏了：整趟停下，别让兜底再派一次必然同样失败的全量
+      hold_error: ${{ steps.hold.outputs.hold_error }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -66,6 +79,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
           IN_HEAD: ${{ inputs.head_text }}
+          REPAIR_SINCE: ${{ inputs.repair_since }}
+          DRY_RUN_IN: ${{ inputs.dry_run }}
         run: |
           set -u
           PREFIX=''; [ "$TARGET" = staging ] && PREFIX=staging
@@ -74,19 +89,29 @@ jobs:
           # 全量在跑或排队：让路
           BUSY=$(gh run list --workflow data.yml --limit 20 --json databaseId,status \
                    --jq '[.[] | select(.status == "in_progress" or .status == "queued" or .status == "waiting" or .status == "pending")] | length' 2>/dev/null || echo 0)
-          if [ "${BUSY:-0}" -gt 0 ] && [ "$TARGET" != staging ]; then echo "· data.yml 有 $BUSY 个 run 在跑或排队：让路"; exit 0; fi
+          if [ "${BUSY:-0}" -gt 0 ] && [ "$TARGET" != staging ] && [ "$DRY_RUN_IN" != true ]; then echo "· data.yml 有 $BUSY 个 run 在跑或排队：让路"; exit 0; fi
           DATA_ORIGIN=$(node -e "import('./config/hosts.mjs').then(m=>console.log(m.DATA_ORIGIN))")
           P="${PREFIX:+$PREFIX/}"
           BASE=$(curl -sf --max-time 30 "$DATA_ORIGIN/${P}latest.json?cb=$(date +%s)" | python3 -c "import json,sys; print(json.load(sys.stdin).get('textCommitId',''))" 2>/dev/null || true)
           printf '%s' "$BASE" | grep -Eq '^[0-9a-f]{40}$' || { echo "· 取不到线上 textCommitId，不走快路径"; exit 0; }
-          HEAD="${IN_HEAD:-$(git ls-remote https://github.com/open-guji/book-text.git refs/heads/main | cut -f1)}"
-          printf '%s' "$HEAD" | grep -Eq '^[0-9a-f]{40}$' || { echo "· 取不到 book-text HEAD"; exit 0; }
-          echo "· 线上 ${BASE:0:12} → book-text ${HEAD:0:12}"
-          [ "$BASE" != "$HEAD" ] || { echo "· 没变"; exit 0; }
-          node ops/text-changed-items.mjs --base "$BASE" --head "$HEAD" --summary "$GITHUB_STEP_SUMMARY" > "$RUNNER_TEMP/changed.json"
+          if [ -n "$REPAIR_SINCE" ]; then
+            # 补发：线上指针已经在 BASE，重做 REPAIR_SINCE → BASE 之间改过的书（按文件 md5 与线上对账，已一致的不会再传）
+            printf '%s' "$REPAIR_SINCE" | grep -Eq '^[0-9a-f]{40}$' || { echo "❌ repair_since 要是完整 40 位 commit"; exit 1; }
+            [ "$TARGET" != staging ] || { echo "❌ 补发只用于正式前缀"; exit 1; }
+            HEAD="$BASE"; DIFF_BASE="$REPAIR_SINCE"
+            echo "· 补发模式：重做 ${REPAIR_SINCE:0:12} → ${BASE:0:12} 之间改过的书（线上指针已在后者）"
+          else
+            HEAD="${IN_HEAD:-$(git ls-remote https://github.com/open-guji/book-text.git refs/heads/main | cut -f1)}"
+            printf '%s' "$HEAD" | grep -Eq '^[0-9a-f]{40}$' || { echo "· 取不到 book-text HEAD"; exit 0; }
+            echo "· 线上 ${BASE:0:12} → book-text ${HEAD:0:12}"
+            [ "$BASE" != "$HEAD" ] || { echo "· 没变"; exit 0; }
+            DIFF_BASE="$BASE"
+          fi
+          node ops/text-changed-items.mjs --base "$DIFF_BASE" --head "$HEAD" --summary "$GITHUB_STEP_SUMMARY" > "$RUNNER_TEMP/changed.json"
           MODE=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['mode'])" "$RUNNER_TEMP/changed.json")
           echo "· 判定：$MODE"
-          if [ "$MODE" != fast ]; then exit 0; fi
+          # none＝这段提交没改任何进数据包的文件（例如只改了 publish-hold.json、文档）：不用全量，推进指针即可；暂缓表的新增／解除由后面的 Apply publish hold 处理
+          if [ "$MODE" != fast ] && [ "$MODE" != none ]; then echo "need_full=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           python3 -c "
           import json,sys
           d=json.load(open(sys.argv[1]))
@@ -130,6 +155,30 @@ jobs:
           clone_cached book-text book-text "${{ steps.plan.outputs.head }}"
           echo "text_sha=$(git -C book-text rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
+      # 按册暂缓表（12-23，GUJI-856）：book-text 根目录 publish-hold.json 里的册这趟不发——工作树里整册换回线上钉住的旧版，
+      # 解除了的书并进变动清单整书重做；状态（实际钉住了哪些册）写进 latest.json.heldVolumes。表写坏了＝退出 2，整趟停下。
+      - name: Apply publish hold
+        id: hold
+        if: ${{ steps.plan.outputs.go == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HOLD_TABLE_TEST: ${{ inputs.hold_table }}
+          DRY_RUN_IN: ${{ inputs.dry_run }}
+        run: |
+          DATA_ORIGIN=$(node -e "import('./config/hosts.mjs').then(m=>console.log(m.DATA_ORIGIN))")
+          P="${{ steps.plan.outputs.prefix }}"; P="${P:+$P/}"
+          if [ -n "$HOLD_TABLE_TEST" ] && [ "$DRY_RUN_IN" = true ]; then printf '%s' "$HOLD_TABLE_TEST" > book-text/publish-hold.json; echo "· 试跑：用输入的暂缓表代替 book-text 里的（只 dry_run）"; fi
+          set +e
+          node ops/apply-hold.mjs --text-dir book-text --latest-url "$DATA_ORIGIN/${P}latest.json" \
+            --state-out "$RUNNER_TEMP/hold-state.json" --fast-list "$RUNNER_TEMP/fast-list.json" --summary "$GITHUB_STEP_SUMMARY" > /dev/null
+          rc=$?
+          set -e
+          if [ "$rc" -eq 2 ]; then echo "hold_error=true" >> "$GITHUB_OUTPUT"; echo "❌ 暂缓表有问题，这趟不发布（见上面的报错）" | tee -a "$GITHUB_STEP_SUMMARY"; exit 2; fi
+          [ "$rc" -eq 0 ] || exit "$rc"
+          echo "state=$RUNNER_TEMP/hold-state.json" >> "$GITHUB_OUTPUT"
+          node ops/hold-stale-issue.mjs --state "$RUNNER_TEMP/hold-state.json" --repo "$GITHUB_REPOSITORY" \
+            --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" || true
+
       - name: Restore chapter-font cache
         if: ${{ steps.plan.outputs.go == 'true' }}
         continue-on-error: true
@@ -165,9 +214,12 @@ jobs:
           COS_SECRET_KEY: ${{ secrets.COS_SECRET_KEY }}
           COS_BUCKET: ${{ secrets.COS_BUCKET }}
           COS_REGION: ap-shanghai
+          # 12-22：标准域名上传被限速（并发 8 时单个 14 秒），改走全球加速域名；见 nextjs/scripts/lib/cos-domain.mjs。删这一行即退回标准域名
+          COS_UPLOAD_ACCELERATE: '1'
           COS_PATH_PREFIX: ${{ steps.plan.outputs.prefix }}
           BASE_TEXT_COMMIT: ${{ steps.plan.outputs.base }}
           NEW_TEXT_COMMIT: ${{ steps.clone.outputs.text_sha }}
+          HOLD_STATE_FILE: ${{ steps.hold.outputs.state }}
           DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
           ITEM_CHANGES_OUT: ${{ runner.temp }}/item-artifact/item-changes.json
         run: |
@@ -180,7 +232,7 @@ jobs:
           echo "✔ 同步用时 $((SECONDS - s)) 秒（exit $rc）"
           if [ "$rc" -eq 3 ]; then
             echo "· 前置核对没过，什么都没动；交给 data.yml 全量" | tee -a "$GITHUB_STEP_SUMMARY"
-            echo "published=false" >> "$GITHUB_OUTPUT"; exit 0
+            echo "published=false" >> "$GITHUB_OUTPUT"; echo "need_full=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
           [ "$rc" -eq 0 ] || exit "$rc"
           if [ "${DRY_RUN:-}" = 1 ]; then echo "published=false" >> "$GITHUB_OUTPUT"; else echo "published=true" >> "$GITHUB_OUTPUT"; fi
@@ -194,7 +246,36 @@ jobs:
           path: ${{ runner.temp }}/item-artifact
           retention-days: 3
 
-  # 刷新：清数据指针的 CDN 缓存、按改动集失效条目页（与 data.yml 的 refresh 同一套脚本）。都不拦。
+  # 兜底（12-22）：快路径处理不了、或跑失败了，自己派一次 data.yml 全量（flow=text），不用干等每小时的轻检查／别处的 cron 派发。
+  # 防反复派：data.yml 有 run 在跑或排队就不派；最近 90 分钟已经有过一趟 data.yml（不论成败）也不派——全量约 100 分钟，
+  # 失败的话间隔 90 分钟才会再试一次。只管正式前缀；演练（target=staging）不兜底。
+  fallback:
+    needs: fast
+    if: ${{ always() && !inputs.dry_run && (inputs.target || 'production') == 'production' && (needs.fast.outputs.need_full == 'true' || needs.fast.result == 'failure') && needs.fast.outputs.hold_error != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: Dispatch data.yml (flow=text) once
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          FAST_RESULT: ${{ needs.fast.result }}
+        run: |
+          echo "· 快路径：需要全量（need_full=${{ needs.fast.outputs.need_full }}，job 结果 $FAST_RESULT）"
+          BUSY=$(gh run list --workflow data.yml --limit 20 --json status \
+                   --jq '[.[] | select(.status == "in_progress" or .status == "queued" or .status == "waiting" or .status == "pending")] | length')
+          if [ "${BUSY:-0}" -gt 0 ]; then echo "· data.yml 已有 $BUSY 个 run 在跑或排队，不重复派" | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; fi
+          SINCE=$(date -u -d '90 minutes ago' +%Y-%m-%dT%H:%M:%SZ)
+          RECENT=$(gh run list --workflow data.yml --limit 20 --json createdAt \
+                   --jq "[.[] | select(.createdAt > \"$SINCE\")] | length")
+          if [ "${RECENT:-0}" -gt 0 ]; then echo "· 最近 90 分钟已有 $RECENT 趟 data.yml，不重复派（免得全量失败时反复重派）" | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; fi
+          gh workflow run data.yml --ref main -f flow=text -f target=production
+          echo "🚀 已派 data.yml flow=text 全量兜底（快路径 ${FAST_RESULT}）" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # 刷新：清数据指针的 CDN 缓存、按改动集失效条目页（与 data.yml 的 refresh 同一套脚本）。清缓存不拦；页面失效重试后仍不通过则变红。
   refresh:
     needs: fast
     if: ${{ !cancelled() && needs.fast.outputs.published == 'true' }}
@@ -226,9 +307,15 @@ jobs:
         with:
           name: item-changes
           path: ${{ runner.temp }}/item-artifact
+      # 阅读页是 ISR（revalidate 86400）：这一步没成，版本 chip／首屏种子最坏旧 24 小时，所以不再只告警——
+      # 每个站最多试 3 轮（间隔 30、60 秒），仍不通过就让这次运行变红（数据已经发出去了，红的是「页面没失效」这件事）
+      - name: Item changes missing (cannot revalidate)
+        if: ${{ steps.changes.outcome != 'success' }}
+        run: |
+          echo "::error::没拿到 item-changes 工件，阅读页／条目页没有失效：旧页要等 ISR 过期（最长 24 小时）或下次部署"
+          exit 1
       - name: Revalidate changed item pages
         if: ${{ steps.changes.outcome == 'success' }}
-        continue-on-error: true
         working-directory: nextjs
         env:
           PREFIX: ${{ needs.fast.outputs.prefix }}
@@ -241,8 +328,15 @@ jobs:
           SITE=$(node -e "import('../config/hosts.mjs').then(m=>console.log(m.SITE_ORIGIN))")
           STAGING=$(node -e "import('../config/hosts.mjs').then(m=>console.log(m.STAGING_ORIGIN))")
           if [ -z "$PREFIX" ]; then SITES="$SITE $STAGING"; else SITES="$STAGING"; fi
+          rc=0
           for site in $SITES; do
             echo "::group::条目页失效 · $site"
-            ITEM_SITE="$site" node scripts/item-revalidate.mjs || echo "::warning::$site 的条目页失效没通过（不拦，按 s-maxage 自然过期）"
+            ok=0
+            for round in 1 2 3; do
+              if ITEM_SITE="$site" node scripts/item-revalidate.mjs; then ok=1; break; fi
+              if [ "$round" -lt 3 ]; then echo "· 第 $round 轮没通过，$((30 * round)) 秒后再试"; sleep $((30 * round)); fi
+            done
             echo "::endgroup::"
+            if [ "$ok" -ne 1 ]; then echo "::error::$site 的条目页／阅读页失效 3 轮都没通过：旧页要等 ISR 过期（最长 24 小时）或下次部署，需手动补 /internal/revalidate"; rc=1; fi
           done
+          exit $rc

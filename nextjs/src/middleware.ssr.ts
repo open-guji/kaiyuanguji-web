@@ -23,13 +23,20 @@
 // 12-21：被并条目、已升格草稿的跳转不再在这里做（原 FX1／GUJI-540）。中间件跑在 CDN 缓存之前，现查条目（latest.json → entry，
 // 草稿还要查升格表）让每个 /item、/read 请求连缓存命中的都多约 0.9 秒首字节（Server-Timing 实测 0.88–1.05 秒，占总首字节六七成）。
 // 改由页面出 200 的提示页自己跳（components/common/RedirectNotice）；这里只剩不查数据的字符串换算与旧查询串换算。
+//
+// 12-23（Sheldon：非必要不调边缘函数）：/item、/read 整个退出中间件（matcher 不再列它们）。这两类是回源里进边缘函数最多的路径，
+// 而中间件对它们真要做事的请求很少（旧阅读地址、多余查询参数、旧域名）。原来的几件事换了地方：
+//   · /item/<id> 多余查询参数 308：不再跳，页面照常 200、canonical 指向干净地址（缓存层按带参地址各存一份；以后要收敛再让免费 zone 缓存键忽略查询串）；
+//   · /read/<id>/default[/章]、旧说明页 /read/<名>：页面出提示页自己跳（RedirectNotice），不再 308；
+//   · /read/<id>?kind=&key=&juan=：阅读页里的 LegacyReaderQuery 在浏览器里按 manifest 换算后整页 location.replace；
+//   · /item/<id>/read：页面自己的 permanentRedirect（动态页，单个 Location）；
+//   · 旧域名 /item、/read 的 301：不再跳，页面 canonical 指向 www.openguji.com，旧域名后续并进免费 zone 用重定向规则。
+// 这里仍管 /book-index、/index、sitemap。
 import { NextResponse, type NextRequest } from 'next/server';
-import { isValidItemId, parseItemId } from '@/lib/item-id';
+import { parseItemId } from '@/lib/item-id';
 import { createItemFetcher, edgeFetcherOptions } from '@/lib/server/item-data';
-import { legacyMarkdownName, markdownPagePath } from '@/lib/markdown-pages';
-import { cleanItemSearch, ITEM_QUERY_WHITELIST } from '@/lib/item-query';
-import { parseReaderSegments, readerPath, splitReaderPathname } from '@/lib/reader-route';
-import { legacyReaderTarget, parseLegacyReaderParams, parseLegacyTab, type LegacyReaderRef } from '@/lib/legacy-reader';
+import { ITEM_QUERY_WHITELIST } from '@/lib/item-query';
+import { legacyReaderTarget, parseLegacyTab, type LegacyReaderRef } from '@/lib/legacy-reader';
 import { getManifest } from '@/lib/server/reader-check';
 import { sitemapNameFromPath } from '@/lib/server/sitemap-proxy';
 import { canonicalRedirectTarget } from '@/lib/site-hosts';
@@ -60,32 +67,6 @@ let _fetcher: ReturnType<typeof createItemFetcher> | null = null;
 function fetcher() {
     if (!_fetcher) _fetcher = createItemFetcher(edgeFetcherOptions());
     return _fetcher;
-}
-
-async function itemRedirect(req: NextRequest): Promise<NextResponse> {
-    const id = req.nextUrl.pathname.slice('/item/'.length);
-    if (!isValidItemId(id)) return NextResponse.next();
-    // RSC 导航与预取不处理查询串（Next 在中间件里剥掉 _rsc 与请求头，这里只会看到站内链接本身的参数）
-    const dest = req.headers.get('sec-fetch-dest');
-    if (dest && dest !== 'document') return NextResponse.next();
-    return itemQueryRedirect(req);
-}
-
-/**
- * S1（overview#280）：条目页带白名单之外的查询参数 → 308 到只留白名单参数的地址，
- * 让 CDN 只缓存一份（见 lib/item-query.ts）。只处理整页导航；取数失败也照跳，与数据无关。
- */
-function itemQueryRedirect(req: NextRequest): NextResponse {
-    const cleaned = cleanItemSearch(req.nextUrl.searchParams);
-    if (cleaned === null) return NextResponse.next();
-    const url = req.nextUrl.clone();
-    url.search = cleaned;
-    const res = NextResponse.redirect(url, 308);
-    // 11-30：去查询串的 308 只取决于 URL 本身（目标是同路径的干净地址，被并／升格的跳转在上面已先判断），
-    // 带缓存头让边缘缓存同一个带参 URL 的 308，爬虫／外链重复请求不再每次进边缘函数（云函数额度已用尽，Deploy 实测此 308 之前无缓存头）。
-    res.headers.set('Cache-Control', 'public, max-age=0, s-maxage=86400');
-    res.headers.set('Eo-Cdn-Cache-Control', 's-maxage=86400');
-    return res;
 }
 
 /**
@@ -157,40 +138,6 @@ async function readerRedirect(req: NextRequest): Promise<NextResponse | null> {
     return ref ? legacyRedirect(req, ref) : null;
 }
 
-/**
- * 阅读页地址的整理（overview#267／#307）：
- *   - /item/<id>/read?…（上一版的阅读页地址）→ 按旧查询串（kind／key／juan）换算成新路径，没带旧参数就是 /read/<id>；
- *   - /read/<id>?kind=…&key=…&juan=…（上一版的查询串形式）→ 同上换算；
- *   - /read/<id>/default[/<章>] → 不带 default 的形式（只做字符串换算，不查数据）；
- *   - /read/<说明页名>（旧的 public/content 说明页，与阅读页同一层）→ 308 /read/md/<名>；
- * 页面里也有同样的跳转，这里先出一个只有单个 Location 的 308
- * （EdgeOne 上页面抛 redirect 会把 Location 写两遍，见上面 FX1）。
- */
-async function readerPathRedirect(req: NextRequest): Promise<NextResponse | null> {
-    const { pathname, searchParams } = req.nextUrl;
-    const legacyId = pathname.match(/^\/item\/([^/]+)\/read\/?$/)?.[1];
-    if (legacyId) {
-        const ref = parseLegacyReaderParams(legacyId, searchParams);
-        if (!ref) return NextResponse.redirect(new URL(readerPath(legacyId), req.url), 308);
-        return legacyRedirect(req, ref);
-    }
-    const p = splitReaderPathname(pathname);
-    if (!p) return null;
-    if (p.segs.length === 0) {
-        const md = legacyMarkdownName(p.id);
-        if (md) return NextResponse.redirect(new URL(markdownPagePath(md), req.url), 308);
-        const ref = parseLegacyReaderParams(p.id, searchParams);
-        // 阅读页是 ISR、不读查询串（overview#322），旧查询串只能在这里换算：取数出错就临时跳条目页，别发会被缓存的 308
-        if (ref) return (await legacyRedirect(req, ref)) ?? NextResponse.redirect(new URL(`/item/${p.id}`, req.url), 307);
-    }
-    const parsed = parseReaderSegments(p.id, p.segs);
-    if (!parsed) return null;
-    if ('redirect' in parsed) return NextResponse.redirect(new URL(parsed.redirect, req.url), 308);
-    return null;
-}
-
-const isReaderPath = (pathname: string) => /^\/item\/[^/]+\/read\/?$/.test(pathname) || /^\/read\/[^/]+(\/[^/]+)*\/?$/.test(pathname);
-
 // overview#470 P1：条目 sitemap 走路由代理（lib/server/sitemap-proxy.ts）。构建时设了 NEXT_PUBLIC_SITEMAP_PROXY=1 才改写；
 // 不设就是 public/ 里的静态文件（现行），这里放过。matcher 必须是字面量，所以路径总是进中间件，由这个开关决定动不动。
 const SITEMAP_PROXY = process.env.NEXT_PUBLIC_SITEMAP_PROXY === '1';
@@ -202,25 +149,9 @@ function sitemapRewrite(req: NextRequest): NextResponse {
 }
 
 const isHandledPath = (pathname: string) =>
-    pathname === '/book-index' || isMetaHomePath(pathname) || pathname === '/sitemap-index.xml' ||
-    pathname.startsWith('/item/') || pathname.startsWith('/read/') || pathname.startsWith('/sitemaps/');
+    pathname === '/book-index' || isMetaHomePath(pathname) || pathname === '/sitemap-index.xml' || pathname.startsWith('/sitemaps/');
 
-/**
- * 条目页／阅读页每个请求都先过这里再到 CDN 缓存，命中缓存的页面首字节也包含这里的耗时（现查 latest.json＋条目，冷边缘实例要好几跳）。
- * 12-21 正式站实测：/item、/read 缓存命中首字节 1.1–1.7 秒，同样命中的首页只要 0.15–0.35 秒。
- * 给这两类路径的响应带上 `Server-Timing: mw;dur=<毫秒>`（页面自己的缓存不含此头，每次请求现算），夜间性能任务和排查时可以直接读出中间件占了多少。
- */
 export async function middleware(req: NextRequest): Promise<NextResponse> {
-    const timed = req.nextUrl.pathname.startsWith('/item/') || req.nextUrl.pathname.startsWith('/read/');
-    const t0 = timed ? Date.now() : 0;
-    const res = await handle(req);
-    if (timed) {
-        try { res.headers.append('Server-Timing', `mw;dur=${Date.now() - t0}`); } catch { /* 只读响应头：不影响请求 */ }
-    }
-    return res;
-}
-
-async function handle(req: NextRequest): Promise<NextResponse> {
     // 主域名迁移（overview#275）：旧域名与新域名裸域的页面请求 301 到 www.openguji.com 的同一路径，必须最先判断
     const canonical = canonicalRedirectTarget({
         host: req.headers.get('x-forwarded-host') || req.headers.get('host') || req.nextUrl.host,
@@ -229,14 +160,13 @@ async function handle(req: NextRequest): Promise<NextResponse> {
         search: req.nextUrl.search,
     });
     if (canonical) return NextResponse.redirect(canonical, 301);
-    // matcher 里只有条目／阅读／目录／sitemap 这几类路径；isHandledPath 再判一次，别的直接放过
+    // matcher 里只有 /book-index、/index、sitemap；isHandledPath 再判一次，别的直接放过
     if (!isHandledPath(req.nextUrl.pathname)) return NextResponse.next();
     if (req.nextUrl.pathname === '/sitemap-index.xml' || req.nextUrl.pathname.startsWith('/sitemaps/')) return sitemapRewrite(req);
     if (isMetaHomePath(req.nextUrl.pathname)) return metaHomeRewrite(req);
-    if (isReaderPath(req.nextUrl.pathname)) return (await readerPathRedirect(req)) ?? NextResponse.next();
     const reader = await readerRedirect(req);
     if (reader) return reader;
-    return req.nextUrl.pathname.startsWith('/item/') ? itemRedirect(req) : bookIndexRedirect(req);
+    return bookIndexRedirect(req);
 }
 
 export const config = {
@@ -247,5 +177,5 @@ export const config = {
     // 代价：旧域名（www.kaiyuanguji.com、kaiyuanguji.com、openguji.com 裸域）上**别的页面**（/about、/discuss、/zi 等）不再由这里 301 到 www.openguji.com；
     // 条目、阅读、目录（/index、/book-index）、sitemap 仍在这里跳（搜索引擎收录的主要是这些）。其余页面的旧域名跳转交给 EdgeOne 站点规则（免费站点上配）。
     // 再往 matcher 里加项时：只用字面量与 :param／:path*，加完看一次产物里的 middleware.matcher（见 docs/EdgeOne-Pages费用暴涨排查-1221.md）。
-    matcher: ['/book-index', '/index', '/item/:id', '/item/:id/read', '/read/:id/:path*', '/sitemap-index.xml', '/sitemaps/:name'],
+    matcher: ['/book-index', '/index', '/sitemap-index.xml', '/sitemaps/:name'],
 };

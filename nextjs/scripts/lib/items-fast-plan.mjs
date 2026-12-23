@@ -70,8 +70,10 @@ export function fastCacheKey(oldKey, textCommit, changes) {
 }
 
 /** 新 latest.json：只推进 textCommitId、cacheKey 与时间；其余字段（commitId、productionCommitId 等）不动。contentDigest 已不对应当前产物，去掉。 */
-export function fastLatest(old, { cacheKey, textCommit, now = new Date() }) {
+export function fastLatest(old, { cacheKey, textCommit, now = new Date(), heldVolumes }) {
     const out = { ...old, textCommitId: textCommit, cacheKey, bundleDate: now.toISOString(), fastFrom: old.cacheKey };
     delete out.contentDigest;
+    // 按册暂缓表（ops/apply-hold.mjs）：这趟实际钉住旧版的册；不给＝沿用线上原来的
+    if (Array.isArray(heldVolumes)) out.heldVolumes = heldVolumes;
     return out;
 }

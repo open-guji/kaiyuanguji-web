@@ -73,6 +73,12 @@ jobs:
       - name: Data workflow checks (ops/tests/test_data_workflow.py)
         run: python3 -m unittest ops/tests/test_data_workflow.py -v
 
+      # 书文按册暂缓表（GUJI-856）：apply-hold 脚本（真 git 小仓）与快路径工作流
+      - name: Publish hold tests (ops/tests/apply-hold.test.mjs)
+        run: node --test ops/tests/apply-hold.test.mjs
+      - name: Data-fast workflow checks (ops/tests/test_data_fast_workflow.py)
+        run: python3 -m unittest ops/tests/test_data_fast_workflow.py -v
+
       # 克隆缓存（ops/clone-cached.sh）：内联副本与正本一致，并用本机假仓真跑一遍（overview#470 P1）
       - name: Clone cache tests (ops/tests/test_clone_cache.py)
         run: python3 -m unittest ops/tests/test_clone_cache.py -v
