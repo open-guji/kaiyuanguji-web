@@ -43,7 +43,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: data-fast-${{ inputs.target == 'staging' && 'staging' || 'production' }}
+  group: data-fast-${{ inputs.dry_run && 'dry-run' || (inputs.target == 'staging' && 'staging' || 'production') }}
   cancel-in-progress: false
 
 jobs:
