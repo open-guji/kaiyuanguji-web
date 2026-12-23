@@ -31,8 +31,9 @@ async function post(body) {
         }).catch((err) => ({ ok: false, status: 0, text: async () => err.message }));
         if (res.ok) return res.json();
         const detail = await res.text();
-        if (attempt >= 3 || res.status === 401 || res.status === 503) throw new Error(`HTTP ${res.status} ${detail.slice(0, 200)}`);
-        await new Promise((r) => setTimeout(r, 2000 * attempt));
+        // 401＝密钥不对、503＋提示没注入密钥＝构建配置问题，重试没用；其余（502/503/超时，边缘或函数偶发）多试几次
+        if (attempt >= 4 || res.status === 401 || (res.status === 503 && detail.includes('KYG_REVALIDATE_SECRET'))) throw new Error(`HTTP ${res.status} ${detail.slice(0, 200)}`);
+        await new Promise((r) => setTimeout(r, 3000 * attempt));
     }
 }
 

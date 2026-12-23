@@ -74,6 +74,17 @@ class DataFastWorkflow(unittest.TestCase):
         r = self.wf['jobs']['refresh']
         self.assertIn("needs.fast.outputs.published == 'true'", r['if'])
 
+    def test_refresh_revalidate_retries_and_turns_red(self):
+        # 阅读页是 ISR（86400 秒）：失效没成最坏旧 24 小时，所以重试、仍不通过就让这次运行变红，不能再只告警
+        steps = {s.get('name'): s for s in self.wf['jobs']['refresh']['steps']}
+        reval = steps['Revalidate changed item pages']
+        self.assertFalse(reval.get('continue-on-error'))
+        self.assertIn('for round in 1 2 3', reval['run'])
+        self.assertIn('exit $rc', reval['run'])
+        missing = steps['Item changes missing (cannot revalidate)']
+        self.assertIn('exit 1', missing['run'])
+        self.assertFalse(missing.get('continue-on-error'))
+
 
 if __name__ == '__main__':
     unittest.main()

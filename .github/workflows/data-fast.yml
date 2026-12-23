@@ -275,7 +275,7 @@ jobs:
           gh workflow run data.yml --ref main -f flow=text -f target=production
           echo "🚀 已派 data.yml flow=text 全量兜底（快路径 ${FAST_RESULT}）" | tee -a "$GITHUB_STEP_SUMMARY"
 
-  # 刷新：清数据指针的 CDN 缓存、按改动集失效条目页（与 data.yml 的 refresh 同一套脚本）。都不拦。
+  # 刷新：清数据指针的 CDN 缓存、按改动集失效条目页（与 data.yml 的 refresh 同一套脚本）。清缓存不拦；页面失效重试后仍不通过则变红。
   refresh:
     needs: fast
     if: ${{ !cancelled() && needs.fast.outputs.published == 'true' }}
@@ -307,9 +307,15 @@ jobs:
         with:
           name: item-changes
           path: ${{ runner.temp }}/item-artifact
+      # 阅读页是 ISR（revalidate 86400）：这一步没成，版本 chip／首屏种子最坏旧 24 小时，所以不再只告警——
+      # 每个站最多试 3 轮（间隔 30、60 秒），仍不通过就让这次运行变红（数据已经发出去了，红的是「页面没失效」这件事）
+      - name: Item changes missing (cannot revalidate)
+        if: ${{ steps.changes.outcome != 'success' }}
+        run: |
+          echo "::error::没拿到 item-changes 工件，阅读页／条目页没有失效：旧页要等 ISR 过期（最长 24 小时）或下次部署"
+          exit 1
       - name: Revalidate changed item pages
         if: ${{ steps.changes.outcome == 'success' }}
-        continue-on-error: true
         working-directory: nextjs
         env:
           PREFIX: ${{ needs.fast.outputs.prefix }}
@@ -322,8 +328,15 @@ jobs:
           SITE=$(node -e "import('../config/hosts.mjs').then(m=>console.log(m.SITE_ORIGIN))")
           STAGING=$(node -e "import('../config/hosts.mjs').then(m=>console.log(m.STAGING_ORIGIN))")
           if [ -z "$PREFIX" ]; then SITES="$SITE $STAGING"; else SITES="$STAGING"; fi
+          rc=0
           for site in $SITES; do
             echo "::group::条目页失效 · $site"
-            ITEM_SITE="$site" node scripts/item-revalidate.mjs || echo "::warning::$site 的条目页失效没通过（不拦，按 s-maxage 自然过期）"
+            ok=0
+            for round in 1 2 3; do
+              if ITEM_SITE="$site" node scripts/item-revalidate.mjs; then ok=1; break; fi
+              if [ "$round" -lt 3 ]; then echo "· 第 $round 轮没通过，$((30 * round)) 秒后再试"; sleep $((30 * round)); fi
+            done
             echo "::endgroup::"
+            if [ "$ok" -ne 1 ]; then echo "::error::$site 的条目页／阅读页失效 3 轮都没通过：旧页要等 ISR 过期（最长 24 小时）或下次部署，需手动补 /internal/revalidate"; rc=1; fi
           done
+          exit $rc
