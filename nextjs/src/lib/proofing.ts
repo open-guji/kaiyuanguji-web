@@ -753,6 +753,8 @@ export function parseFrame(raw: unknown): FrameGeom | null {
 
 export interface CordIndex {
     boxes: Map<string, Box>;
+    /** 字格永久编号 u → 框（册内唯一；cord 的格带 `u` 才有）。格号会随主切分／alt-view 错开 1–2 格，有 u 先按 u 取框（12-23，脉经 1 册 11、14 页） */
+    byU?: Map<number, { a: string; box: Box }>;
     /** 格位 → 框几何（只有 cv 认出在框里的格才有） */
     frames?: Map<string, FrameGeom>;
     /** 页序 → IIIF 页序与 canvas 宽高（坐标系的宽高，用来换算原图缩放、在整页上画框） */
@@ -763,7 +765,7 @@ export interface CordIndex {
 
 /** cord.json（guji-cord）→ 格位到框、页到 IIIF 页序。坏数据不抛 */
 export function parseCord(raw: unknown): CordIndex {
-    const out: CordIndex = { boxes: new Map(), frames: new Map(), pages: new Map(), iiifVol: null };
+    const out: CordIndex = { boxes: new Map(), byU: new Map(), frames: new Map(), pages: new Map(), iiifVol: null };
     const pages = asObject(raw)?.pages;
     for (const p of Array.isArray(pages) ? pages : []) {
         const po = asObject(p);
@@ -784,6 +786,7 @@ export function parseCord(raw: unknown): CordIndex {
         for (const c of Array.isArray(po.cells) ? po.cells : []) {
             const co = asObject(c);
             if (co && typeof co.a === 'string' && isBox(co.box)) out.boxes.set(co.a, co.box);
+            if (co && typeof co.a === 'string' && Number.isInteger(co.u) && (co.u as number) >= 0 && isBox(co.box) && !out.byU!.has(co.u as number)) out.byU!.set(co.u as number, { a: co.a as string, box: co.box });
             const raw = co ? (typeof co.fr === 'number' ? table[co.fr] : co.fr) : null;
             const fr = co && typeof co.a === 'string' ? parseFrame(raw) : null;
             if (co && fr) out.frames!.set(co.a as string, fr);
@@ -875,15 +878,16 @@ export function estimateBox(a: string, cord: CordIndex): Box | null {
     return [Math.round(cx - w / 2), Math.round(y - h / 2), Math.round(w), Math.round(h)];
 }
 
-/** 这一格能不能裁图：pending 的 box 优先，其次 cord；页序只能来自 cord，缺了就不裁 */
+/** 这一格能不能裁图：条目自带 box 优先；其次 cord 里按 u 找（有 u 且 cord 的格带 u）；再按格号；页序只能来自 cord，缺了就不裁 */
 export function resolveCrop(cell: PendingCell, cord: CordIndex | null): CellCrop | null {
     if (!cord) return null;
     const ra = rawA(cell.a);
     const page = cord.pages.get(Number(ra.split(':')[0]));
     if (!page) return null;
-    const box = cell.box ?? cord.boxes.get(ra);
+    const byU = typeof cell.u === 'number' && Number.isInteger(cell.u) ? cord.byU?.get(cell.u) : undefined;
+    const box = cell.box ?? byU?.box ?? cord.boxes.get(ra);
     if (box) {
-        const frame = cord.frames?.get(ra);
+        const frame = cord.frames?.get(cell.box ? ra : byU?.a ?? ra);
         return { box, seq: page.seq, canvasWidth: page.width, canvasHeight: page.height, ...(frame ? { frame } : {}) };
     }
     // 格号不带 a/b 后缀、cord 只有 a／b 两个半格框（并排小字、备选列）：取两框外接，不要退回整列估位
