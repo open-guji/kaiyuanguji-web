@@ -20,6 +20,7 @@
 import { test, expect, type APIRequestContext, type APIResponse } from '../fixtures/test';
 import { ANCHORS, DATA_BASE, TARGET } from '../fixtures/anchors';
 import { SITE } from '../fixtures/site-profile';
+import { SITE_ORIGIN as PROD_ORIGIN } from '../../config/hosts.mjs';
 import { dataUrl, fetchLatest, versionKey } from '../fixtures/version';
 import { requireNewTextData, requireUiVersion } from '../fixtures/preconditions';
 
@@ -237,20 +238,19 @@ test.describe('新架构：条目页服务端 HTML', () => {
 test.describe('新架构：跳转与 404', () => {
     test.skip(!SITE.fullstack, `${SITE.host} 是静态站，没有中间件与 /item/ 路由`);
 
-    test('/book-index?id=<正式 id> 站外来访 308 到 /item/<id>', async ({ request }) => {
+    // 12-23 起中间件整个退出，/book-index 的旧地址由页面里自己跳（app/book-index/BookIndexEntry.tsx），
+    // 服务端只回 200，要看浏览器最终落在哪。
+    test('/book-index?id=<正式 id> 站外来访：页面里跳到 /item/<id>', async ({ page }) => {
         const id = ANCHORS.work.id;
-        const res = await request.get(`${TARGET}/book-index?id=${id}`, noFollow);
-        expect(res.status()).toBe(308);
-        expect(locationTargets(res)).toEqual([`/item/${id}`]);
+        await page.goto(`${TARGET}/book-index?id=${id}`);
+        await expect(page).toHaveURL(new RegExp(`/item/${id}$`), { timeout: 30_000 });
     });
 
-    test('/book-index 带白名单参数（tab/juan…）：308 到 /item/<id> 且参数原样带上（web#389）', async ({ request }) => {
+    test('/book-index 带白名单参数（tab/juan…）：跳到 /item/<id> 且参数原样带上（web#389）', async ({ page }) => {
         const id = ANCHORS.work.id;
-        const res = await request.get(`${TARGET}/book-index?id=${id}&tab=books&juan=2`, noFollow);
-        expect(res.status()).toBe(308);
-        const loc = res.headers()['location'] ?? '';
-        const u = new URL(loc, TARGET);
-        expect(u.pathname).toBe(`/item/${id}`);
+        await page.goto(`${TARGET}/book-index?id=${id}&tab=books&juan=2`);
+        await expect(page).toHaveURL(new RegExp(`/item/${id}\\?`), { timeout: 30_000 });
+        const u = new URL(page.url());
         expect(u.searchParams.get('tab')).toBe('books');
         expect(u.searchParams.get('juan')).toBe('2');
     });
@@ -409,16 +409,11 @@ test.describe('新架构：阅读页 /read/<id>[/<key>][/<章>]（overview#307�
         }
     });
 
-    test('旧入口 /book-index?…&tab=collated 一步 308 到新地址，保留章号，不先跳 /item/<id>/read', async ({ request }) => {
+    test('旧入口 /book-index?…&tab=collated：页面里读 manifest 一步跳到新阅读页地址，保留章号', async ({ page, request }) => {
         await requireNewTextData(request, C.id, '旧入口重定向');
-        const cases: [string, string][] = [
-            [`/book-index?id=${C.id}&tab=collated&juan=${encodeURIComponent(juan)}`, `/read/${C.id}/${chapter}`],
-        ];
-        for (const [from, to] of cases) {
-            const res = await request.get(`${TARGET}${from}`, noFollow);
-            expect(res.status(), `${from} 应 308`).toBe(308);
-            expect(locationOf(res), `${from}（Location 须只有一个值，且带上章号）`).toEqual([to]);
-        }
+        await page.goto(`${TARGET}/book-index?id=${C.id}&tab=collated&juan=${encodeURIComponent(juan)}`);
+        // 整理本是 default 不列，落到维基版时地址带版本 key（/wikisource/004），所以 key 可有可无
+        await expect(page).toHaveURL(new RegExp(`/read/${C.id}/(?:[a-z0-9-]+/)?${chapter}$`), { timeout: 30_000 });
     });
 
     test('旧阅读页地址 /item/<id>/read 308 到新路径，一步到位（页面级，动态页只出一个 Location）', async ({ request }) => {
@@ -514,14 +509,12 @@ test.describe('用户意见（overview#267、#322）：分支页有页脚、页�
         expect(html).not.toMatch(/<a[^>]*>元数据<\/a>/);
         expect(html).not.toContain('>古籍索引<');
     });
-    test('/index 直接 200；旧 /book-index（无 id）308 到 /index，检索词带过去', async ({ request }) => {
+    test('/index 直接 200；旧 /book-index（无 id）页面里跳到 /index，检索词带过去', async ({ request, page }) => {
         expect((await request.get(`${TARGET}/index`, noFollow)).status()).toBe(200);
-        const r = await request.get(`${TARGET}/book-index?q=${encodeURIComponent('史記')}`, noFollow);
-        expect(r.status()).toBe(308);
-        expect(new URL(r.headers()['location'], TARGET).pathname + new URL(r.headers()['location'], TARGET).search).toBe(`/index?q=${encodeURIComponent('史記')}`);
-        const r2 = await request.get(`${TARGET}/book-index`, noFollow);
-        expect(r2.status()).toBe(308);
-        expect(new URL(r2.headers()['location'], TARGET).pathname).toBe('/index');
+        await page.goto(`${TARGET}/book-index?q=${encodeURIComponent('史記')}`);
+        await expect(page).toHaveURL(new RegExp(`/index\\?q=${encodeURIComponent('史記')}$`), { timeout: 30_000 });
+        await page.goto(`${TARGET}/book-index`);
+        await expect(page).toHaveURL(new RegExp('/index$'), { timeout: 30_000 });
     });
 });
 
@@ -549,18 +542,13 @@ test.describe('QA 回归 P2（overview#267）：条目页直出简体、旧入�
         });
     }
 
-    // 詩序考（d59f2pra0vsw）：Work，条目 JSON 里没有 has_collated／has_text
+    // 詩序考（d59f2pra0vsw）：Work，条目 JSON 里没有 has_collated／has_text。
+    // 旧页签地址不能跳阅读页（那里只会 404）：页面里读 manifest，没有文本就跳条目页（原来中间件 308 /item/<id>）
     const NO_CONTENT = 'd59f2pra0vsw';
-    for (const [from, to] of [
-        [`/book-index?id=${NO_CONTENT}&tab=collated`, `/item/${NO_CONTENT}`],
-        [`/book-index?id=${NO_CONTENT}&tab=fulltext`, `/item/${NO_CONTENT}`],
-    ]) {
-        test(`条目没有这类内容：${from} → 308 ${to}（不跳只会 404 的阅读页）`, async ({ request }) => {
-            const res = await request.get(`${TARGET}${from}`, noFollow);
-            expect(res.status(), `${from} 应 308`).toBe(308);
-            const loc = (res.headers()['location'] ?? '').split(',').map((v) => v.trim()).filter(Boolean)
-                .map((v) => { const u = new URL(v, TARGET); return u.pathname + u.search; });
-            expect(loc).toEqual([to]);
+    for (const tab of ['collated', 'fulltext']) {
+        test(`条目没有这类内容：/book-index?id=${NO_CONTENT}&tab=${tab} → 条目页（不跳只会 404 的阅读页）`, async ({ page }) => {
+            await page.goto(`${TARGET}/book-index?id=${NO_CONTENT}&tab=${tab}`);
+            await expect(page).toHaveURL(new RegExp(`/item/${NO_CONTENT}$`), { timeout: 30_000 });
         });
     }
 });
@@ -631,13 +619,16 @@ test.describe('站点自己的 404 页（overview#267 P2-4）', () => {
 
 test.describe('新架构：sitemap', () => {
     test.skip(!SITE.fullstack, `${SITE.host} 是静态站，没有 sitemap 分片`);
+    // 本地 next start 没有免费站点缓存层规则（/sitemap-index.xml 由规则回源数据站），只在有缓存层的站（测试站、正式站）上测
+    test.skip(SITE.host === 'localhost' || SITE.host === '127.0.0.1', '本地没有缓存层规则，sitemap 不在这里出');
 
     test('sitemap-index.xml 可取，条目分片条数合理', async ({ request }) => {
         const res = await request.get(`${TARGET}/sitemap-index.xml`);
         expect(res.status()).toBe(200);
         const locs = [...(await res.text()).matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
         expect(locs.length, 'sitemap 索引为空').toBeGreaterThan(0);
-        for (const l of locs) expect(l.startsWith(`${SITE.canonicalOrigin}/`), `索引里的 ${l} 不在 ${SITE.canonicalOrigin}`).toBe(true);
+        // 12-23 起 sitemap 由缓存层规则直接回源数据站，<loc> 是数据流程存的正式站地址，不再换成本站（测试站也一样）
+        for (const l of locs) expect(l.startsWith(`${PROD_ORIGIN}/`), `索引里的 ${l} 不在 ${PROD_ORIGIN}`).toBe(true);
 
         const paths = locs.map((l) => new URL(l).pathname);
         expect(paths, '索引里没有静态页 sitemap.xml').toContain('/sitemap.xml');
@@ -655,7 +646,7 @@ test.describe('新架构：sitemap', () => {
             const urls = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
             expect(urls.length, `${p} 是空的`).toBeGreaterThan(0);
             expect(urls.length, `${p} 超过单片 5 万条上限`).toBeLessThanOrEqual(50_000);
-            expect(urls[0], `${p} 的地址形态不对`).toMatch(new RegExp(`^${SITE.canonicalOrigin.replace(/\./g, '\\.')}/item/[0-9a-z]{6,20}$`));
+            expect(urls[0], `${p} 的地址形态不对`).toMatch(new RegExp(`^${PROD_ORIGIN.replace(/\./g, '\\.')}/item/[0-9a-z]{6,20}$`));
             return urls.length;
         }));
         const total = counts.reduce((a, b) => a + b, 0);

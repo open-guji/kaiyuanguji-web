@@ -1,5 +1,5 @@
 import { describe, it, expect } from '@jest/globals';
-import { bookIndexRedirectTarget } from '../book-index-redirect';
+import { bookIndexRedirectTarget, legacyTabRef } from '../book-index-redirect';
 
 const OFFICIAL = 'd59f20aowb9c'; // 正式 work id（原中间件测试用的同一个）
 
@@ -20,15 +20,12 @@ describe('bookIndexRedirectTarget（原中间件 /book-index 的规则搬到页�
             .toBe(`/item/${OFFICIAL}?tab=info&page=2`);
     });
 
-    it('旧页签 tab=fulltext／collated：站内站外都到 /read/<id>?kind=…（阅读页再按 manifest 换算）', () => {
-        for (const externalLoad of [true, false]) {
-            expect(bookIndexRedirectTarget({ search: `?id=${OFFICIAL}&tab=collated&juan=004`, externalLoad }))
-                .toBe(`/read/${OFFICIAL}?kind=collated&juan=004`);
-            expect(bookIndexRedirectTarget({ search: `?tab=fulltext&id=${OFFICIAL}`, externalLoad }))
-                .toBe(`/read/${OFFICIAL}?kind=fulltext`);
-        }
-        // 升格横幅往返的参数在场时放过
-        expect(bookIndexRedirectTarget({ search: `?id=${OFFICIAL}&tab=collated&no_redirect=1`, externalLoad: false })).toBeNull();
+    it('旧页签 tab=fulltext／collated：认出旧阅读引用（站内站外都跳，由页面读 manifest 换算）', () => {
+        expect(legacyTabRef(`?id=${OFFICIAL}&tab=collated&juan=004`)).toEqual({ id: OFFICIAL, kind: 'collated', juan: '004' });
+        expect(legacyTabRef(`?tab=fulltext&id=${OFFICIAL}`)).toEqual({ id: OFFICIAL, kind: 'fulltext', juan: undefined });
+        // 别的页签、升格横幅往返的参数在场时不是旧阅读入口
+        expect(legacyTabRef(`?id=${OFFICIAL}&tab=info`)).toBeNull();
+        expect(legacyTabRef(`?id=${OFFICIAL}&tab=collated&no_redirect=1`)).toBeNull();
     });
 
     it('站内导航（详情组件自己推的 /book-index?id=）不跳', () => {
