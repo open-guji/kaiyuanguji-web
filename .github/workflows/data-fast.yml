@@ -27,6 +27,10 @@ on:
         description: '补发（完整 40 位 commit，只正式前缀）：线上指针已在 book-text 的某个 commit，但从 repair_since 到它之间有书没传全（例如 12-22 compare 接口只给 300 个文件、漏了 3 部书）。填这个，就把这段区间里改过的书全部重做、按文件 md5 与线上对账补传，指针 commit 不动（缓存键会换）。空＝正常模式'
         type: string
         default: ''
+      hold_table:
+        description: '试跑用（只在 dry_run 时生效）：把这段 JSON 当作 book-text 的 publish-hold.json，看暂缓表的效果；空＝用 book-text 里的'
+        type: string
+        default: ''
       dry_run:
         description: '只读线上、打印计划，不写任何东西（含 COS 上传、指针）'
         type: boolean
@@ -39,7 +43,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: data-fast-${{ inputs.target == 'staging' && 'staging' || 'production' }}
+  group: data-fast-${{ inputs.dry_run && 'dry-run' || (inputs.target == 'staging' && 'staging' || 'production') }}
   cancel-in-progress: false
 
 jobs:
@@ -48,11 +52,12 @@ jobs:
     timeout-minutes: 120
     # 写正式前缀的锁与 data.yml 的 package 同名：同一时刻只有一个写者。演练用 data.yml 演练同一把锁
     concurrency:
-      group: ${{ inputs.target == 'staging' && 'deploy-edgeone-build-staging' || 'publish-data-writer' }}
+      group: ${{ inputs.target == 'staging' && 'deploy-edgeone-build-staging' || (inputs.dry_run && 'data-fast-job-dry-run' || 'publish-data-writer') }}
       cancel-in-progress: false
     permissions:
       contents: read
       actions: read
+      issues: write   # 暂缓超过 7 天没解除时开提醒单（ops/hold-stale-issue.mjs）
     env:
       TARGET: ${{ inputs.target || 'production' }}
     outputs:
@@ -60,6 +65,8 @@ jobs:
       prefix: ${{ steps.plan.outputs.prefix }}
       # 快路径处理不了（新书、manifest 变、变动太多等，或前置核对没过）：交给下面的 fallback 任务派一次 data.yml 全量
       need_full: ${{ steps.plan.outputs.need_full == 'true' || steps.sync.outputs.need_full == 'true' }}
+      # 暂缓表写坏了：整趟停下，别让兜底再派一次必然同样失败的全量
+      hold_error: ${{ steps.hold.outputs.hold_error }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -73,6 +80,7 @@ jobs:
           RUN_ID: ${{ github.run_id }}
           IN_HEAD: ${{ inputs.head_text }}
           REPAIR_SINCE: ${{ inputs.repair_since }}
+          DRY_RUN_IN: ${{ inputs.dry_run }}
         run: |
           set -u
           PREFIX=''; [ "$TARGET" = staging ] && PREFIX=staging
@@ -81,7 +89,7 @@ jobs:
           # 全量在跑或排队：让路
           BUSY=$(gh run list --workflow data.yml --limit 20 --json databaseId,status \
                    --jq '[.[] | select(.status == "in_progress" or .status == "queued" or .status == "waiting" or .status == "pending")] | length' 2>/dev/null || echo 0)
-          if [ "${BUSY:-0}" -gt 0 ] && [ "$TARGET" != staging ]; then echo "· data.yml 有 $BUSY 个 run 在跑或排队：让路"; exit 0; fi
+          if [ "${BUSY:-0}" -gt 0 ] && [ "$TARGET" != staging ] && [ "$DRY_RUN_IN" != true ]; then echo "· data.yml 有 $BUSY 个 run 在跑或排队：让路"; exit 0; fi
           DATA_ORIGIN=$(node -e "import('./config/hosts.mjs').then(m=>console.log(m.DATA_ORIGIN))")
           P="${PREFIX:+$PREFIX/}"
           BASE=$(curl -sf --max-time 30 "$DATA_ORIGIN/${P}latest.json?cb=$(date +%s)" | python3 -c "import json,sys; print(json.load(sys.stdin).get('textCommitId',''))" 2>/dev/null || true)
@@ -102,7 +110,8 @@ jobs:
           node ops/text-changed-items.mjs --base "$DIFF_BASE" --head "$HEAD" --summary "$GITHUB_STEP_SUMMARY" > "$RUNNER_TEMP/changed.json"
           MODE=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['mode'])" "$RUNNER_TEMP/changed.json")
           echo "· 判定：$MODE"
-          if [ "$MODE" != fast ]; then echo "need_full=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          # none＝这段提交没改任何进数据包的文件（例如只改了 publish-hold.json、文档）：不用全量，推进指针即可；暂缓表的新增／解除由后面的 Apply publish hold 处理
+          if [ "$MODE" != fast ] && [ "$MODE" != none ]; then echo "need_full=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           python3 -c "
           import json,sys
           d=json.load(open(sys.argv[1]))
@@ -146,6 +155,30 @@ jobs:
           clone_cached book-text book-text "${{ steps.plan.outputs.head }}"
           echo "text_sha=$(git -C book-text rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
+      # 按册暂缓表（12-23，GUJI-856）：book-text 根目录 publish-hold.json 里的册这趟不发——工作树里整册换回线上钉住的旧版，
+      # 解除了的书并进变动清单整书重做；状态（实际钉住了哪些册）写进 latest.json.heldVolumes。表写坏了＝退出 2，整趟停下。
+      - name: Apply publish hold
+        id: hold
+        if: ${{ steps.plan.outputs.go == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HOLD_TABLE_TEST: ${{ inputs.hold_table }}
+          DRY_RUN_IN: ${{ inputs.dry_run }}
+        run: |
+          DATA_ORIGIN=$(node -e "import('./config/hosts.mjs').then(m=>console.log(m.DATA_ORIGIN))")
+          P="${{ steps.plan.outputs.prefix }}"; P="${P:+$P/}"
+          if [ -n "$HOLD_TABLE_TEST" ] && [ "$DRY_RUN_IN" = true ]; then printf '%s' "$HOLD_TABLE_TEST" > book-text/publish-hold.json; echo "· 试跑：用输入的暂缓表代替 book-text 里的（只 dry_run）"; fi
+          set +e
+          node ops/apply-hold.mjs --text-dir book-text --latest-url "$DATA_ORIGIN/${P}latest.json" \
+            --state-out "$RUNNER_TEMP/hold-state.json" --fast-list "$RUNNER_TEMP/fast-list.json" --summary "$GITHUB_STEP_SUMMARY" > /dev/null
+          rc=$?
+          set -e
+          if [ "$rc" -eq 2 ]; then echo "hold_error=true" >> "$GITHUB_OUTPUT"; echo "❌ 暂缓表有问题，这趟不发布（见上面的报错）" | tee -a "$GITHUB_STEP_SUMMARY"; exit 2; fi
+          [ "$rc" -eq 0 ] || exit "$rc"
+          echo "state=$RUNNER_TEMP/hold-state.json" >> "$GITHUB_OUTPUT"
+          node ops/hold-stale-issue.mjs --state "$RUNNER_TEMP/hold-state.json" --repo "$GITHUB_REPOSITORY" \
+            --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" || true
+
       - name: Restore chapter-font cache
         if: ${{ steps.plan.outputs.go == 'true' }}
         continue-on-error: true
@@ -186,6 +219,7 @@ jobs:
           COS_PATH_PREFIX: ${{ steps.plan.outputs.prefix }}
           BASE_TEXT_COMMIT: ${{ steps.plan.outputs.base }}
           NEW_TEXT_COMMIT: ${{ steps.clone.outputs.text_sha }}
+          HOLD_STATE_FILE: ${{ steps.hold.outputs.state }}
           DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
           ITEM_CHANGES_OUT: ${{ runner.temp }}/item-artifact/item-changes.json
         run: |
@@ -217,7 +251,7 @@ jobs:
   # 失败的话间隔 90 分钟才会再试一次。只管正式前缀；演练（target=staging）不兜底。
   fallback:
     needs: fast
-    if: ${{ always() && (inputs.target || 'production') == 'production' && (needs.fast.outputs.need_full == 'true' || needs.fast.result == 'failure') }}
+    if: ${{ always() && !inputs.dry_run && (inputs.target || 'production') == 'production' && (needs.fast.outputs.need_full == 'true' || needs.fast.result == 'failure') && needs.fast.outputs.hold_error != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

@@ -257,6 +257,8 @@ jobs:
       old_text_commit: ${{ steps.old_commits.outputs.text }}
       new_prod_commit: ${{ steps.clone.outputs.index_sha }}
       new_text_commit: ${{ steps.clone.outputs.text_sha }}
+      # 按册暂缓表：超过 7 天没解除的行（JSON 数组），hold-remind 任务据此开提醒单
+      hold_stale: ${{ steps.hold.outputs.stale }}
     steps:
       # 不把 GITHUB_TOKEN 留在工作区的 git 配置里：下面会跑数据仓里的 build_derived.py（所选 ref 的代码），不该让它读得到令牌
       - uses: actions/checkout@v4
@@ -406,6 +408,23 @@ jobs:
           clone_cached book-text book-text "${{ steps.refs.outputs.text_ref }}"
           echo "index_sha=$(git -C book-index rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "text_sha=$(git -C book-text rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      # 按册暂缓表（12-23，GUJI-856）：book-text 根目录 publish-hold.json 里的册这趟不发——工作树里整册换回线上钉住的旧版，
+      # 之后的 build_derived／入库／打包读到的就是和线上一致的整本书。flow=index 把 book-text 钉在线上提交，表就取线上 latest.json 记的
+      # heldVolumes（--from-live），保持线上这几册原样。状态写进 latest.json.heldVolumes（bundle-data 读 HOLD_STATE_FILE）。
+      # 表写坏了＝退出 2，这趟停下（发布被拦住好过把该暂缓的册放出去）。
+      - name: Apply publish hold
+        id: hold
+        env:
+          PREFIX: ${{ steps.gate.outputs.prefix }}
+          PINNED: ${{ steps.flow.outputs.pinned }}
+        run: |
+          P="${PREFIX:+$PREFIX/}"
+          EXTRA=""; [ "$PINNED" = text ] && EXTRA="--from-live"
+          node ops/apply-hold.mjs --text-dir book-text --latest-url "$HOST_DATA/${P}latest.json" $EXTRA \
+            --state-out "$RUNNER_TEMP/hold-state.json" --summary "$GITHUB_STEP_SUMMARY" > /dev/null
+          echo "HOLD_STATE_FILE=$RUNNER_TEMP/hold-state.json" >> "$GITHUB_ENV"
+          python3 -c "import json,sys; print('stale=' + json.dumps(json.load(open(sys.argv[1]))['stale'], ensure_ascii=False))" "$RUNNER_TEMP/hold-state.json" >> "$GITHUB_OUTPUT"
 
       - name: Save git cache — book-index
         if: ${{ steps.gc_index.outputs.cache-hit != 'true' && steps.clone.outputs.index_sha != '' }}
@@ -957,6 +976,27 @@ jobs:
   # 它读的是 bundle-data.mjs 打出来的整个 items/，所以要在这里按 package 用的同一对 commit 重新克隆＋build_derived＋打包
   # （缓存命中约 +3～4 分钟，与 refresh／verify-live 并行）。只在「线上 h1 文本指针记的 book-text commit ≠ 这次的」时才做；
   # 演练勾了 force_sync（只 staging 生效）则一定做。写的前缀与 package 一致（演练＝staging/）。
+  # 按册暂缓表：超过 7 天没解除的行开一张提醒单（已有同名未关的单就不重复开）。独立任务：只有这里带 issues: write
+  hold-remind:
+    needs: package
+    if: ${{ !cancelled() && needs.package.outputs.hold_stale != '' && needs.package.outputs.hold_stale != '[]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    env:
+      STALE: ${{ needs.package.outputs.hold_stale }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          printf '{"stale":%s}' "$STALE" > "$RUNNER_TEMP/stale.json"
+          node ops/hold-stale-issue.mjs --state "$RUNNER_TEMP/stale.json" --repo "$GITHUB_REPOSITORY" \
+            --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" || true
+
   # 2026-12-08 用户定：h1 文本生产没有读者，停写并删掉 COS 上的 h1/text*（约 10 GB）。仓库变量 H1_TEXT_ENABLED=true 才重新开
   # （开前要等 NEXT_PUBLIC_DATA_LAYOUT=hashed 真要上线；第一次会整份重传约 3.7 GB）。
   h1-text:
@@ -1043,6 +1083,11 @@ jobs:
           source ops/clone-cached.sh
           clone_cached book-index book-index "$NEW_PROD"
           clone_cached book-text book-text "$NEW_TEXT"
+
+      # 按册暂缓表：package 任务已把这趟钉住的册写进线上 latest.json.heldVolumes，这里照线上记的钉住（--from-live），h1 文本与 current/ 同一版
+      - name: Apply publish hold (from live state)
+        if: ${{ steps.decide.outputs.run == 'true' }}
+        run: node ops/apply-hold.mjs --text-dir book-text --latest-url "$HOST_DATA/${PREFIX:+$PREFIX/}latest.json" --from-live > /dev/null
 
       - name: Build derived data (schema-v2)
         if: ${{ steps.decide.outputs.run == 'true' }}

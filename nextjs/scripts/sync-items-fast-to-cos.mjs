@@ -166,7 +166,9 @@ await runPool(copyJobs, 8);
 console.log(`  搜索分片 ${searchFiles.size} 个 copy 到 v/${newKey}/search/`);
 
 // ─── 5. 翻指针 ───
-const newLatest = fastLatest(oldLatest, { cacheKey: newKey, textCommit: NEW_TEXT_COMMIT });
+// 按册暂缓表（ops/apply-hold.mjs 写的状态文件）：没给文件＝没跑暂缓逻辑，沿用线上记的
+const holdState = process.env.HOLD_STATE_FILE ? JSON.parse(readFileSync(process.env.HOLD_STATE_FILE, 'utf8')) : null;
+const newLatest = fastLatest(oldLatest, { cacheKey: newKey, textCommit: NEW_TEXT_COMMIT, heldVolumes: holdState ? holdState.held : undefined });
 await ops.putObjectText(latestKey, JSON.stringify(newLatest, null, 2) + '\n', { contentType: CT.json, cacheControl: LATEST_CACHE });
 await guard.finish(generation, newKey);
 console.log(`✓ latest.json 已指向 textCommitId ${NEW_TEXT_COMMIT.slice(0, 12)}（cacheKey ${newKey}）`);

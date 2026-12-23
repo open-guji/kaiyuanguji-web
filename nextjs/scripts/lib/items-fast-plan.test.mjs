@@ -54,3 +54,11 @@ test('fastLatest：只推进 textCommitId／cacheKey／时间，其余不动，c
     assert.deepEqual(n, { commitId: 'abc', fullCommitId: old.fullCommitId, productionCommitId: 'p', textCommitId: 'new', cacheKey: 'K1', bundleDate: '2026-12-08T00:00:00.000Z', fastFrom: 'K0' });
     assert.equal(old.cacheKey, 'K0');
 });
+
+test('fastLatest：heldVolumes 给了就写（含空数组＝全部解除），不给就沿用线上的', () => {
+    const old = { cacheKey: 'K0', textCommitId: 'old', heldVolumes: [{ book: 'b1', vol: '09', pin: 'p' }] };
+    assert.deepEqual(fastLatest(old, { cacheKey: 'K1', textCommit: 'n' }).heldVolumes, old.heldVolumes);
+    assert.deepEqual(fastLatest(old, { cacheKey: 'K1', textCommit: 'n', heldVolumes: [] }).heldVolumes, []);
+    const held = [{ book: 'b2', vol: '12', pin: 'q' }];
+    assert.deepEqual(fastLatest(old, { cacheKey: 'K1', textCommit: 'n', heldVolumes: held }).heldVolumes, held);
+});
