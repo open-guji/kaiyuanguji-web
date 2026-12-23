@@ -1,0 +1,46 @@
+name: edgeone-rules
+# 免费 zone（openguji.com）上「退函数」缓存层规则的建／改／删，见 docs/edge-functions-exit.md。
+# 规则改的是线上域名的行为（/index、sitemap 回源），apply 到 www.openguji.com 要先在测试站验证。
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'show（列出）、apply（建／改）、delete（删本类规则）'
+        type: choice
+        options: [show, apply, delete]
+        default: show
+      hosts:
+        description: '域名，逗号分隔'
+        default: 'staging.openguji.com,www.openguji.com'
+permissions:
+  contents: read
+concurrency:
+  group: edgeone-rules
+jobs:
+  rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m pip install --user tencentcloud-sdk-python-teo -q
+      - name: 规则
+        env:
+          TENCENT_SECRET_ID: ${{ secrets.TENCENT_SECRET_ID }}
+          TENCENT_SECRET_KEY: ${{ secrets.TENCENT_SECRET_KEY }}
+          MODE: ${{ inputs.mode }}
+          HOSTS: ${{ inputs.hosts }}
+        run: python3 ops/edgeone-rules/apply.py
+      - name: 验证（apply 后）
+        if: inputs.mode == 'apply'
+        env:
+          HOSTS: ${{ inputs.hosts }}
+        run: |
+          sleep 50
+          bad=0
+          for h in ${HOSTS//,/ }; do
+            for p in /index /sitemap-index.xml /sitemaps/work-001.xml; do
+              code=$(curl -s -m 25 -o /tmp/b -w '%{http_code}' "https://$h$p")
+              echo "$h$p → $code"; [ "$code" = 200 ] || bad=1
+            done
+          done
+          exit $bad

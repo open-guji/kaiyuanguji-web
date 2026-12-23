@@ -8,7 +8,7 @@
 // W2-2：头部按 31 卡 §A.5 字段表出（title／description／canonical／OpenGraph／JSON-LD）；
 //   被并条目跳到目标页（12-21 起由页面出提示页自己跳，不再 308，见 RedirectNotice）；其余查不到的 id 真 404（noindex）。
 // PH：查不到的草稿 id 查 h1 升格对照表分片，升格了就一跳 308 到正式 id；对照表确定
-//   没有它就 404；查不了（旧 root、h1 故障）才照旧 307 回 /book-index 由客户端查表。/book-index?id= → /item/ 的 308 在 middleware.ssr.ts。
+//   没有它就 404；查不了（旧 root、h1 故障）才照旧 307 回 /book-index 由客户端查表。/book-index?id= → /item/ 的跳转在 app/book-index/BookIndexEntry.tsx（浏览器里换算）。
 // 按改动清缓存与 sitemap 归 W2-3。
 import '@/lib/server/local-public-data'; // 本地联调读 public/data/（KYG_LOCAL_PUBLIC_DATA=1）；正式构建不生效
 import type { Metadata } from 'next';

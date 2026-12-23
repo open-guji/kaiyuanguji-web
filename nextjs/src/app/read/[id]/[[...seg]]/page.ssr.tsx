@@ -8,7 +8,7 @@
 // 第二段纯数字＝章号，字母开头＝版本 key；`/read/<id>/default/…` 308 到不带 default 的形式。地址约定见 lib/reader-route.ts。
 // 只认新结构（manifest＋<key>/，用户 09-30 定）：条目没有 manifest ＝ 没有文本 ＝ 真 404。
 // 旧地址（?kind=&key=&juan=）换算成新地址 308，见 lib/legacy-reader.ts；旧的 /item/<id>/read 见 app/item/[id]/read/page.ssr.tsx；
-// 条目页页签（?tab=）与 /read/<说明页名> 的跳转在 middleware.ssr.ts。
+// 条目页页签（?tab=）与 /read/<说明页名> 的跳转：页面里自己跳（RedirectNotice／BookIndexEntry）。
 //
 // 文件放在可选全捕获段 [[...seg]] 下（/read/<id> 也落在这里）；文件名带 .ssr：与条目页一样只在全栈构建里是页面
 // （静态导出没有动态路由），切站（#79）后上线。
@@ -19,7 +19,7 @@
 //   查不了（网络错）照常渲染，canonical 回落到不带章号的地址。
 // - 本页走 ISR，CDN 按 s-maxage 缓存（overview#322：原先 force-dynamic、每次访问都冷渲染，
 //   首访 1.5–4.5 秒、约 5% 超过 EdgeOne 回源时限回 503）。页面因此不能读查询串：
-//   旧查询串地址（?kind=&key=&juan=）的换算只在 middleware.ssr.ts 里做（取数出错时 307 条目页）。
+//   旧查询串地址（?kind=&key=&juan=）的换算只在 LegacyReaderQuery 里做（浏览器里读 location.search）。
 //   被并条目、草稿升格不再由中间件现查（12-21：每个请求连 CDN 命中的都多 0.9 秒首字节），页面抛 redirect 在 ISR 未命中时又会把 Location 写两遍
 //   （vercel/next.js#82117），所以页面出 200 的提示页（noindex、canonical 指向目标、meta refresh 与客户端 replace），浏览器自己跳。数据发版后由 /internal/revalidate 的 read 开关整体失效。
 // - 首屏数据（WEB2，overview#249）：服务端把 manifest、版本目录与首章正文一起交给 ReaderClient，

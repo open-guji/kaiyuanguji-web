@@ -1,7 +1,8 @@
 // overview#470 P1：条目 sitemap 的路由代理（见 lib/server/sitemap-proxy.ts）。
 //
-// 文件名带 .ssr：只在全栈构建里存在。不直接对外——站点上的 /sitemap-index.xml、/sitemaps/<名>.xml 由
-// middleware.ssr.ts 改写到这里（只在构建时设了 NEXT_PUBLIC_SITEMAP_PROXY=1 才改写）。
+// 文件名带 .ssr：只在全栈构建里存在。不直接对外。
+// 12-23 起站点上的 /sitemap-index.xml、/sitemaps/<名>.xml 由免费站点缓存层规则直接回源数据站（ops/edgeone-rules/apply.py），
+// 中间件已删，这个路由已无调用方，留作回退（部署检查仍要求它在云函数路由里）。
 // 数据在数据前缀的 sitemaps/ 下，由数据流程生成上传；<loc> 换成本站地址后回，s-maxage 一小时。
 import { NextResponse, type NextRequest } from 'next/server';
 import { SITE_URL } from '@/lib/constants';
