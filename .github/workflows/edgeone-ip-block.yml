@@ -1,20 +1,20 @@
 name: EdgeOne IP block
 
-# 手动：免费 EdgeOne 站点（openguji.com）按 IP 段拦爬虫。mode=show／plan（只读）／add／remove（回滚）。说明见 ops/edgeone_ip_block.py。
+# 手动：免费 EdgeOne 站点（openguji.com）按 IP 段拦爬虫。mode=scan（找够标准的网段）／show／plan 只读，add／append 拦，remove 回滚。拦截标准与说明见 ops/edgeone_ip_block.py。
 on:
   workflow_dispatch:
     inputs:
       mode:
-        description: show / plan / add / remove
+        description: scan / show / plan / add / append / remove
         required: true
         default: show
         type: choice
-        options: [show, plan, add, remove]
+        options: [scan, show, plan, add, append, remove]
       name:
-        description: 规则名（plan／add／remove 要填）
+        description: 规则名（plan／add／append／remove 要填）
         required: false
       cidrs:
-        description: IP 段，逗号分隔（plan／add 要填）
+        description: IP 段，逗号分隔（plan／add／append 要填）
         required: false
 
 permissions:

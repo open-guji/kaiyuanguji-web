@@ -44,6 +44,25 @@ class IpBlockTests(unittest.TestCase):
         x, y = {'M': {'L': [{'Id': '1'}, {'Id': '2'}]}}, {'M': {'L': [{'Id': '2'}, {'Id': '1'}]}}
         self.assertEqual(b.other_changes(x, y), [])
 
+    def test_append_keeps_old_cidrs(self):
+        out = b.with_appended(OLD, '旧', ['1.2.3.0/24', '39.101.88.0/21'])
+        self.assertEqual(b.rule_cidrs(out[0]), ['1.2.3.0/24', '39.101.88.0/21'])
+        self.assertEqual(out[0]['Id'], '1')
+        for name, cidrs in (('没有', ['39.101.88.0/21']), ('旧', ['1.2.3.0/24'])):
+            with self.assertRaises(ValueError):
+                b.with_appended(OLD, name, cidrs)
+        with self.assertRaises(ValueError):
+            b.with_appended([dict(OLD[0], Condition="${http.request.headers['user-agent']} in ['x']")], '旧', ['39.101.88.0/21'])
+
+    def test_protected_refused(self):
+        for c in ('43.153.0.0/18', '170.106.0.0/16', '66.249.66.0/24'):
+            with self.assertRaises(ValueError):
+                b.parse_cidrs(c)
+
+    def test_segments_smallest_cover(self):
+        out = b.segments({'39.101.88.1': 30, '39.101.95.250': 20, '8.8.8.8': 5, '2001:db8::1': 99})
+        self.assertEqual([(str(n), c, k) for n, c, k in out], [('39.101.88.0/21', 50, 2), ('8.8.8.8/32', 5, 1)])
+
 
 if __name__ == '__main__':
     unittest.main()
