@@ -18,7 +18,7 @@ from common import passages,stream
 SCHEMA_VERSION=2
 SHORT_CHAPTER=30   # 章总长（码点）小于此为短章，排序降权；与 service/ranking.py 同值
 CHARMAP=os.path.join(os.path.dirname(HERE),'charmap.json')
-CHARMAP_ENTRIES=5255   # build/gen_charmap.py 生成（繁简＋全站异体表＋variants-extra.json）
+CHARMAP_ENTRIES=5263   # build/gen_charmap.py 生成（繁简＋全站异体表＋variants-extra.json）
 def die(code,msg):
     print(f'ERROR[{code}] {msg}',file=sys.stderr); sys.exit(code)
 def sha256_file(p):
