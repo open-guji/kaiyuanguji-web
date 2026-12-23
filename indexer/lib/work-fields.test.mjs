@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { editionCoverageProblem, classificationRatioProblem, derivedInputProblem, classificationCoverageProblem, classificationL1, derivedClassification, editionCount } from './work-fields.mjs';
+import { editionCoverageProblem, classificationRatioProblem, derivedInputProblem, classificationCoverageProblem, classificationL1, derivedClassification, editionCount, hasExtTextValue } from './work-fields.mjs';
 
 test('分类：build 产物 _classifications 优先（zongmu），再回退分片行；详情里的旧 classification 不再读', () => {
     const detail = { classification: { l1: '舊部' }, _classifications: [{ scheme: 'x', l1: '乙部' }, { scheme: 'zongmu', l1: '史部' }] };
@@ -56,4 +56,13 @@ test('版本数覆盖闸：带 _edition_count <95% 拒；>0 比例 <15% 拒；�
     assert.match(editionCoverageProblem({ total: 100, present: 100, positive: 14 }), /_edition_count>0/);
     assert.match(editionCoverageProblem({ total: 100, present: 100, positive: 0 }), /下限 15\.0%/);
     assert.equal(editionCoverageProblem({ total: 0, present: 0, positive: 0 }), null);
+});
+
+test('hasExtTextValue：resources 里有 types 含 text 才算站外有文本', () => {
+    assert.equal(hasExtTextValue({ resources: [{ name: '識典', types: ['image', 'text'] }] }), true);
+    assert.equal(hasExtTextValue({ resources: [{ name: '館藏', types: ['image'] }] }), false);
+    assert.equal(hasExtTextValue({ resources: [{ name: '旧写法', type: 'text' }] }), false);
+    assert.equal(hasExtTextValue({ resources: [] }), false);
+    assert.equal(hasExtTextValue({}), false);
+    assert.equal(hasExtTextValue(null), false);
 });

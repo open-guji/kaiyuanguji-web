@@ -41,7 +41,7 @@ export function headTokens(text) {
 
 const NAME_FIELDS = ['title_search', 'author_search', 'aliases_search', 'edition_search', 'holder_search', 'name_search', 'pinyin'];
 const DESC_FIELDS = ['description_search', 'indexed_by_search'];
-const PAYLOAD_FIELDS = ['work_id', 'edition', 'era', 'sort_year', 'role', 'juan_count', 'birth_year', 'death_year', 'cbdb_id', 'holder'];
+const PAYLOAD_FIELDS = ['work_id', 'edition', 'era', 'sort_year', 'role', 'juan_count', 'birth_year', 'death_year', 'cbdb_id', 'holder', 'has_site_text', 'has_ext_text'];
 const joinFields = (d, fields) => fields.map((k) => d[k] || '').join(' ');
 const nz = (v) => (v === undefined || v === '' ? null : v);
 

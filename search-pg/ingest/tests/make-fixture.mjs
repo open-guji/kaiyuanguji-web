@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 const out = process.argv[2];
 mkdirSync(`${out}/docs`, { recursive: true });
 const docs = {
-  works: [1, 2, 3].map((i) => ({ id: `w${i}`, type: 'work', is_draft: false, title: ['史記', '漢書', '三國志'][i - 1], author: '某', dynasty: '漢', has_text: true, completeness: i, title_chars: i === 3 ? 3 : 2, era_rank: i, title_search: ['史記 史记', '漢書 汉书', '三國志 三国志'][i - 1], title_sort: 'x', description_search: '紀傳體' })),
+  works: [1, 2, 3].map((i) => ({ id: `w${i}`, type: 'work', is_draft: false, title: ['史記', '漢書', '三國志'][i - 1], author: '某', dynasty: '漢', has_text: true, completeness: i, title_chars: i === 3 ? 3 : 2, era_rank: i, title_search: ['史記 史记', '漢書 汉书', '三國志 三国志'][i - 1], title_sort: 'x', description_search: '紀傳體', has_site_text: i === 1, has_ext_text: i === 2 })),
   books: [
     { id: 'b1', type: 'book', title: '史記', work_id: 'w1', edition: '宋建安黃善夫家塾刻本', era: '宋', sort_year: 1195, holder_search: '國家圖書館', title_search: '史記', edition_search: '宋建安黃善夫家塾刻本', has_image: true, has_site_text: true, completeness: 5, title_chars: 2 },
     { id: 'b2', type: 'book', title: '史記', work_id: 'w1', edition: '清乾隆武英殿刻本', era: '清', sort_year: 1739, title_search: '史記', edition_search: '清乾隆武英殿刻本', has_image: true, completeness: 2, title_chars: 2 },
