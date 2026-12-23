@@ -250,7 +250,7 @@ jobs:
   # 失败的话间隔 90 分钟才会再试一次。只管正式前缀；演练（target=staging）不兜底。
   fallback:
     needs: fast
-    if: ${{ always() && (inputs.target || 'production') == 'production' && (needs.fast.outputs.need_full == 'true' || needs.fast.result == 'failure') && needs.fast.outputs.hold_error != 'true' }}
+    if: ${{ always() && !inputs.dry_run && (inputs.target || 'production') == 'production' && (needs.fast.outputs.need_full == 'true' || needs.fast.result == 'failure') && needs.fast.outputs.hold_error != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
