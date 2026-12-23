@@ -37,6 +37,11 @@ class IpBlockTests(unittest.TestCase):
         self.assertEqual(b.same_rules(OLD, OLD), [])
         self.assertEqual(b.same_rules(OLD, []), ['1'])
 
+    def test_other_changes_ignores_custom_rules_and_empty_values(self):
+        a = {'CustomRules': {'Rules': OLD}, 'ManagedRules': {'Enabled': 'on', 'X': None}}
+        self.assertEqual(b.other_changes(a, {'ManagedRules': {'Enabled': 'on'}}), [])
+        self.assertEqual(b.other_changes(a, {'ManagedRules': {'Enabled': 'off'}}), ['ManagedRules'])
+
 
 if __name__ == '__main__':
     unittest.main()
