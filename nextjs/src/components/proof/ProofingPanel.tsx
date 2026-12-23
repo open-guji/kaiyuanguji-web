@@ -1351,7 +1351,7 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
         // 乐观：先全部记为已确认、从快速确认里收起，接口在后台逐格排队发；哪格最终失败，哪格恢复为待审并报错
         const sent: string[] = [];
         for (const { cell, char } of ok) {
-            if (submitOptimistic(cell, { choice: 'char', char, pick: { src: 'cand', rank: 1 } })) continue;   // 参校本字就是卡片上第一个候选
+            if (submitOptimistic(cell, { choice: 'char', char, pick: groupPick(cell, char) })) continue;   // 名次按这个字在这张卡候选里的位置查（候选先后可以调，不再假定参校本字排第一）
             sent.push(cell.a);
         }
         if (sent.length) setHiddenDone(prev => new Set([...prev, ...sent]));   // 快速确认过的不再到下面露面

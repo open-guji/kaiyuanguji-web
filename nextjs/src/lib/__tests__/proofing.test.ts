@@ -3,7 +3,7 @@
  */
 import {
     itemFields, parsePending, parseCord, alignFacsToCord, resolveCrop, estimateBox, resolvePage, cropRect, versionKeys, pickProofingChapter, loadProofing, submitReview, candsShownOf,
-    proposedChar, groupable, sameCharGroups, groupPick, submitReviewBatch, evidenceDisputed, GROUP_EXCLUDED_CHARS,
+    proposedChar, refCharOf, ocrUnbacked, groupable, sameCharGroups, groupPick, submitReviewBatch, evidenceDisputed, GROUP_EXCLUDED_CHARS,
     parseExtras, parseCands, pickFields, candSourceWord, hardPairChoices, parsePending, whyLabel, whyLabels, boxInCrop, shownCandidates, preselect, ctxWorthShowing, proofInvite,
     readingOrder, cutConflict, chapterFileVariants, contextAround, attachPunct, positionIndex, pageColOf, classLabel, refOpLabel,
     parseProofIndex, proofState, loadProofIndex, loadLiveCounts, applyLiveCounts, loadProofIndexLive, resetProofIndexCache, loadPendingDoc, pickChapterByStem, canonicalProofVol, ALT_MAX,
@@ -258,7 +258,7 @@ describe('同字归并（12-22 批量确认）', () => {
     const cell = (a: string, extra: Record<string, unknown> = {}) => ({ a, item: `pi_${a.replace(/\D/g, '').padStart(12, '0')}`, ...extra });
     const withCands = (a: string, ...cs: string[]) => cell(a, { c: cs[0], cands: { top: 3, list: cs.map(c => ({ c })) } });
 
-    it('proposedChar：候选名次第一的字，没有候选取参校本字，再取机器读字；不是单字不收', () => {
+    it('proposedChar：有参校本字取参校本字，没有取候选名次第一的字，再取机器读字；不是单字不收', () => {
         expect(proposedChar(withCands('1:1:1', '曰', '日'))).toBe('曰');
         expect(proposedChar(cell('1:1:2', { c: '日', ref: { c: '曰' } }))).toBe('曰');
         expect(proposedChar(cell('1:1:3', { c: '日' }))).toBe('日');
@@ -303,6 +303,42 @@ describe('同字归并（12-22 批量确认）', () => {
         expect(evidenceDisputed(cell('1:1:7', { c: '從' }) as never)).toBe(false);                           // 旧单没有分数不挡
         const cells = [mk('1:1:1', [{ c: '爾' }, ocr('尔', 0.99)]), mk('1:1:2', [{ c: '爾' }, ocr('尔', 0.99)]), mk('1:1:3', [{ c: '爾' }]), mk('1:1:4', [{ c: '爾' }])];
         expect(sameCharGroups(cells as never, () => false).map(g => g.items.map(c => c.a))).toEqual([['1:1:3', '1:1:4']]);
+    });
+
+    it('参校本字（整理本）与识别首选不同：不进组，不管候选先后；候选先后对建议字、分组、确认的字都没有影响', () => {
+        const ocr1 = (c: string, s = 0.9) => ({ c, ocr: { rank: 1, s } });
+        const ocr2 = (c: string, s = 0.5) => ({ c, ocr: { rank: 2, s } });
+        const mk = (a: string, ref: string, list: unknown[]) => ({ ...cell(a), ref: { c: ref }, cands: { top: 3, list } });
+        // 参校本 從、识别首选 从（把握只有 0.6，现有规则不挡）：无论 从 排第几都不进组
+        const d1 = mk('1:1:1', '從', [{ c: '從', ...ocr2('從') }, ocr1('从', 0.6)]);
+        const d2 = { ...d1, cands: { top: 3, list: [...d1.cands.list].reverse() } };
+        expect(groupable(d1 as never)).toBe(false);
+        expect(groupable(d2 as never)).toBe(false);
+        // 参校本 美、识别首选也是美：成组；调换候选先后，建议字与分组不变
+        const mkOk = (a: string, order: 'fwd' | 'rev') => {
+            const l = [{ c: '美', ...ocr1('美', 0.9) }, ocr2('羨'), { c: '善' }];
+            return mk(a, '美', order === 'fwd' ? l : [...l].reverse());
+        };
+        const fwd = [mkOk('1:1:1', 'fwd'), mkOk('1:1:2', 'fwd')], rev = [mkOk('1:1:1', 'rev'), mkOk('1:1:2', 'rev')];
+        expect(proposedChar(fwd[0] as never)).toBe('美');
+        expect(proposedChar(rev[0] as never)).toBe('美');
+        const g = (cs: unknown[]) => sameCharGroups(cs as never, () => false).map(x => [x.char, x.items.map(c => c.a)]);
+        expect(g(fwd)).toEqual([['美', ['1:1:1', '1:1:2']]]);
+        expect(g(rev)).toEqual(g(fwd));
+        // 确认出去的字相同，名次随各自的候选位置（fwd 第 1、rev 第 3）
+        expect(groupPick(fwd[0] as never, '美')).toEqual({ src: 'cand', rank: 1 });
+        expect(groupPick(rev[0] as never, '美')).toEqual({ src: 'cand', rank: 3 });
+        // 识别首选没有落在候选里（参校字自己的识别名次不是 1）：也不进组
+        expect(groupable(mk('1:1:3', '美', [{ c: '美' }, ocr2('羨')]) as never)).toBe(false);
+    });
+
+    it('有识别名次、没有参校本字的格不进组（没有第二路证据）；没有识别名次的书照旧按候选首位', () => {
+        const noRef = { ...cell('1:1:1'), cands: { top: 3, list: [{ c: '美', ocr: { rank: 1, s: 0.99 } }, { c: '羨' }] } };
+        expect(ocrUnbacked(noRef as never)).toBe(true);
+        expect(groupable(noRef as never)).toBe(false);
+        expect(groupable(withCands('1:1:2', '美', '羨') as never)).toBe(true);
+        expect(refCharOf({ ...cell('1:1:3'), cands: { top: 3, list: [{ c: '羨' }, { c: '美', src: ['ref'] }] } } as never)).toBe('美');
+        expect(refCharOf(cell('1:1:4', { ref: { c: '曰日' } }) as never)).toBeNull();
     });
 
     it('字表 GROUP_EXCLUDED_CHARS：建议字是「從」的格整个不进组，不管候选里有没有「从」', () => {

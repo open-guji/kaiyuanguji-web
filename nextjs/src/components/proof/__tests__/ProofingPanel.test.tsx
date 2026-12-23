@@ -879,7 +879,7 @@ describe('同字归并（12-22 批量确认）', () => {
     });
 
     it('建议從的格整个不进组（字表）；识别首选与建议字不同且把握高的格不进组（爾／尔），建议字就是识别首选的（从）照常成组', async () => {
-        const withOcr = (a: string, ...list: unknown[]) => ({ a, c: (list[0] as { c: string }).c, cands: { top: 3, list } });
+        const withOcr = (a: string, ...list: unknown[]) => ({ a, c: (list[0] as { c: string }).c, ref: { c: (list.find(x => (x as { ref?: boolean }).ref) as { c: string } | undefined)?.c ?? (list[0] as { c: string }).c }, cands: { top: 3, list } });
         loadProofing.mockResolvedValue(okc([
             cd('3:1:1', '從', '久'), cd('3:1:2', '從', '久'),                                   // 字表挡住
             withOcr('3:4:1', { c: '爾' }, { c: '尔', ocr: { rank: 1, s: 0.99 } }), withOcr('3:4:2', { c: '爾' }, { c: '尔', ocr: { rank: 1, s: 0.99 } }),   // 识别首选是尔：不成组
@@ -927,6 +927,19 @@ describe('快速确认（用户 10-24）', () => {
         expect(quickPick({ a: '1', cls: 'other', ref: { c: '天' }, libTop: [{ c: '天', s: 0.9 }] })).toBeNull();
         expect(quickPick({ ...occ('1', '欽'), prior: { c: '歆' } })).toBeNull();
         expect(quickPick({ ...occ('1', '欽'), stale: { c: '歆' } })).toBeNull();
+    });
+
+    it('快速確認的名次按参校本字在这张卡候选里的位置记，候选先后调了也不记错（识别首选排前面时参校字是第 3）', async () => {
+        const fetchSpy = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ success: true }) });
+        (global as { fetch?: unknown }).fetch = fetchSpy;
+        const mk = (a: string) => ({ ...occ(a, '欽'), cands: { top: 3, list: [{ c: '歆', ocr: { rank: 1, s: 0.9 } }, { c: '飲' }, { c: '欽' }] } });
+        loadProofing.mockResolvedValue(ok([mk('3:1:1'), mk('3:1:2')]));
+        render(<ProofingClient book="b1" vol="vol01" />);
+        await screen.findAllByTestId('quick-tile');
+        fireEvent.click(screen.getByTestId('quick-confirm'));
+        await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2));
+        const bodies = fetchSpy.mock.calls.map(c => JSON.parse(c[1].body));
+        expect(bodies.map(b => [b.char, b.pick_src, b.pick_rank])).toEqual([['欽', 'cand', 3], ['欽', 'cand', 3]]);
     });
 
     it('合条件的格进网格、不进逐格卡片；勾一格存疑后确认：其余按参校本提交，存疑的挪到下面逐格细看', async () => {
