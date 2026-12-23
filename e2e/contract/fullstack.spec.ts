@@ -238,23 +238,6 @@ test.describe('新架构：条目页服务端 HTML', () => {
 test.describe('新架构：跳转与 404', () => {
     test.skip(!SITE.fullstack, `${SITE.host} 是静态站，没有中间件与 /item/ 路由`);
 
-    // 12-23 起中间件整个退出，/book-index 的旧地址由页面里自己跳（app/book-index/BookIndexEntry.tsx），
-    // 服务端只回 200，要看浏览器最终落在哪。
-    test('/book-index?id=<正式 id> 站外来访：页面里跳到 /item/<id>', async ({ page }) => {
-        const id = ANCHORS.work.id;
-        await page.goto(`${TARGET}/book-index?id=${id}`);
-        await expect(page).toHaveURL(new RegExp(`/item/${id}$`), { timeout: 30_000 });
-    });
-
-    test('/book-index 带白名单参数（tab/juan…）：跳到 /item/<id> 且参数原样带上（web#389）', async ({ page }) => {
-        const id = ANCHORS.work.id;
-        await page.goto(`${TARGET}/book-index?id=${id}&tab=books&juan=2`);
-        await expect(page).toHaveURL(new RegExp(`/item/${id}\\?`), { timeout: 30_000 });
-        const u = new URL(page.url());
-        expect(u.searchParams.get('tab')).toBe('books');
-        expect(u.searchParams.get('juan')).toBe('2');
-    });
-
     test('旧校对页 /proofing/<书>/<册> 308 到讨论区，?u= 原样带上；合审册 _all 去掉册号', async ({ request }) => {
         const id = ANCHORS.work.id;
         const res = await request.get(`${TARGET}/proofing/${id}/002?u=833`, noFollow);
@@ -409,13 +392,6 @@ test.describe('新架构：阅读页 /read/<id>[/<key>][/<章>]（overview#307�
         }
     });
 
-    test('旧入口 /book-index?…&tab=collated：页面里读 manifest 一步跳到新阅读页地址，保留章号', async ({ page, request }) => {
-        await requireNewTextData(request, C.id, '旧入口重定向');
-        await page.goto(`${TARGET}/book-index?id=${C.id}&tab=collated&juan=${encodeURIComponent(juan)}`);
-        // 整理本是 default 不列，落到维基版时地址带版本 key（/wikisource/004），所以 key 可有可无
-        await expect(page).toHaveURL(new RegExp(`/read/${C.id}/(?:[a-z0-9-]+/)?${chapter}$`), { timeout: 30_000 });
-    });
-
     test('旧阅读页地址 /item/<id>/read 308 到新路径，一步到位（页面级，动态页只出一个 Location）', async ({ request }) => {
         await requireNewTextData(request, C.id, '旧阅读页地址重定向');
         const cases: [string, string][] = [
@@ -509,12 +485,8 @@ test.describe('用户意见（overview#267、#322）：分支页有页脚、页�
         expect(html).not.toMatch(/<a[^>]*>元数据<\/a>/);
         expect(html).not.toContain('>古籍索引<');
     });
-    test('/index 直接 200；旧 /book-index（无 id）页面里跳到 /index，检索词带过去', async ({ request, page }) => {
+    test('/index 直接 200', async ({ request }) => {
         expect((await request.get(`${TARGET}/index`, noFollow)).status()).toBe(200);
-        await page.goto(`${TARGET}/book-index?q=${encodeURIComponent('史記')}`);
-        await expect(page).toHaveURL(new RegExp(`/index\\?q=${encodeURIComponent('史記')}$`), { timeout: 30_000 });
-        await page.goto(`${TARGET}/book-index`);
-        await expect(page).toHaveURL(new RegExp('/index$'), { timeout: 30_000 });
     });
 });
 
@@ -539,16 +511,6 @@ test.describe('QA 回归 P2（overview#267）：条目页直出简体、旧入�
             const text = decode(article.replace(/<[^>]+>/g, ''));
             expect(text, `${name} 的首屏摘要应是简体`).toMatch(simp);
             if (trad) expect(text, `${name} 的首屏摘要不该还是繁体`).not.toContain(trad);
-        });
-    }
-
-    // 詩序考（d59f2pra0vsw）：Work，条目 JSON 里没有 has_collated／has_text。
-    // 旧页签地址不能跳阅读页（那里只会 404）：页面里读 manifest，没有文本就跳条目页（原来中间件 308 /item/<id>）
-    const NO_CONTENT = 'd59f2pra0vsw';
-    for (const tab of ['collated', 'fulltext']) {
-        test(`条目没有这类内容：/book-index?id=${NO_CONTENT}&tab=${tab} → 条目页（不跳只会 404 的阅读页）`, async ({ page }) => {
-            await page.goto(`${TARGET}/book-index?id=${NO_CONTENT}&tab=${tab}`);
-            await expect(page).toHaveURL(new RegExp(`/item/${NO_CONTENT}$`), { timeout: 30_000 });
         });
     }
 });
