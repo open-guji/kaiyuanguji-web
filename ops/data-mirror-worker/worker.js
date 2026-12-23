@@ -13,9 +13,10 @@
 const COS = 'https://book-index-data-1394555822.cos.ap-shanghai.myqcloud.com';
 const IMMUTABLE = /^\/h1\/(entry|manifest|roots|promotions)\/[^/]+$/;
 const CURRENT = /^\/current\//;
-// 12-22：h1/entry 有上百万个、绝大多数只被读一两次，而 R2 每次写（Class A）$4.5/百万，比它省下的那次 COS 回源贵 30 倍以上，
-// 每月多花几十美元。所以 entry 不再写 R2，只放节点边缘缓存（Cache API，免费）；manifest/roots/promotions 与 current/ 数量小、读得多，仍写 R2。
-const EDGE_ONLY = /^\/h1\/entry\//;
+// 按条目分的文件（h1/entry、current/{entry,items,vers,mentions}）数量上百万、绝大多数只被读一两次，而 R2 每次写（Class A）
+// $4.5/百万，比它省下的那次 COS 回源贵 30 倍以上。这些不写 R2，只放节点边缘缓存（Cache API，免费）。
+// 仍写 R2 的只有数量小、读得多的：h1/{manifest,roots,promotions}、current/promotions 与 current/ 根下的汇总文件。
+const EDGE_ONLY = /^\/(h1\/entry|current\/(entry|items|vers|mentions))\//;
 const MAX_CACHE_BYTES = 8 * 1024 * 1024;   // 更大的文件不进 R2，直接转发
 const COS_TIMEOUT_MS = 8000;
 
@@ -54,7 +55,7 @@ export default {
         if (IMMUTABLE.test(path)) { key = path.slice(1); cacheControl = 'public, max-age=31536000, immutable'; }
         else if (CURRENT.test(path) && v && /^[A-Za-z0-9._-]{1,64}$/.test(v)) { key = `${path.slice(1)}@v=${v}`; cacheControl = 'public, max-age=31536000, immutable'; }
 
-        // entry：先看本节点边缘缓存（命中就不碰 R2，也省一次 Class B）
+        // 按条目分的文件：先看本节点边缘缓存（命中就不碰 R2，也省一次 Class B）
         const longEdge = key && EDGE_ONLY.test(path) && request.method === 'GET' && !request.headers.get('range') ? caches.default : null;
         if (longEdge) {
             const c = await longEdge.match(request.url);
