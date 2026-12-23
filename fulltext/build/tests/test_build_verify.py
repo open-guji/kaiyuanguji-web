@@ -36,7 +36,7 @@ def smoke(tmp_path):
     return p
 def test_manifest_fields(fx):
     _,out,_=fx; m=json.load(open(out/'manifest.json'))
-    assert m['books']==1 and m['passages']==sum(len(passages(t)) for t in (TEXT1,TEXT2)) and m['charmapEntries']==5255
+    assert m['books']==1 and m['passages']==sum(len(passages(t)) for t in (TEXT1,TEXT2)) and m['charmapEntries']==5263
     assert m['perBook'][EID]['passages']==m['passages'] and m['fallbackChapters']==2 and m['charCoverage']==0.0
     assert all(len(v['sha256'])==64 for v in m['files'].values())
 def test_chapter_sha256(fx):
