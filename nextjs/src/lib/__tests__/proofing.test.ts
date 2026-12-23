@@ -6,7 +6,7 @@ import {
     proposedChar, refCharOf, ocrUnbacked, groupable, sameCharGroups, groupPick, submitReviewBatch, evidenceDisputed, GROUP_EXCLUDED_CHARS, MIXED_USE_CHARS,
     parseExtras, parseCands, pickFields, candSourceWord, hardPairChoices, parsePending, whyLabel, whyLabels, boxInCrop, shownCandidates, preselect, ctxWorthShowing, proofInvite,
     readingOrder, cutConflict, chapterFileVariants, contextAround, attachPunct, positionIndex, pageColOf, classLabel, refOpLabel,
-    isStaleUnrecDone, parseProofIndex, proofState, loadProofIndex, loadLiveCounts, applyLiveCounts, loadProofIndexLive, resetProofIndexCache, loadPendingDoc, pickChapterByStem, canonicalProofVol, ALT_MAX,
+    isStaleDone, parseProofIndex, proofState, loadProofIndex, loadLiveCounts, applyLiveCounts, loadProofIndexLive, resetProofIndexCache, loadPendingDoc, pickChapterByStem, canonicalProofVol, ALT_MAX,
 } from '../proofing';
 import type { PendingCell } from '../proofing';
 
@@ -1059,19 +1059,29 @@ describe('glyph_ocr1（单字识别首位）', () => {
     });
 });
 
-describe('isStaleUnrecDone：旧票「认不出的字」、现在有候选 → 重新出现', () => {
+describe('isStaleDone：重新挂出／有了候选的卡重新出现，没重挂的维持隐藏', () => {
     const withCands = { cands: { list: [{ c: '水' }] } };
     it('只有「认不出的字」且已有候选：作废', () => {
-        expect(isStaleUnrecDone('认不出的字', withCands)).toBe(true);
+        expect(isStaleDone('认不出的字', withCands)).toBe(true);
+        expect(isStaleDone('认不出的字', {})).toBe(false);
+        expect(isStaleDone('认不出的字', { cands: { list: [] } })).toBe(false);
     });
-    it('没有候选：仍算已回应', () => {
-        expect(isStaleUnrecDone('认不出的字', {})).toBe(false);
-        expect(isStaleUnrecDone('认不出的字', { cands: { list: [] } })).toBe(false);
+    it('选了字、符号等回应，没重挂：不动', () => {
+        expect(isStaleDone('「水」', withCands)).toBe(false);
+        expect(isStaleDone('符号、篆字等', { ...withCands, itemVer: 9 }, 3)).toBe(false);
+        expect(isStaleDone(undefined, withCands)).toBe(false);
     });
-    it('选了字、符号等其他回应：不动', () => {
-        expect(isStaleUnrecDone('「水」', withCands)).toBe(false);
-        expect(isStaleUnrecDone('符号、篆字等', withCands)).toBe(false);
-        expect(isStaleUnrecDone('「水」＋认不出的字', withCands)).toBe(false);
-        expect(isStaleUnrecDone(undefined, withCands)).toBe(false);
+    it('recheck 卡：老记录（没记回应时版本）→ 重新出现', () => {
+        expect(isStaleDone('字框切分错误', { recheck: true, itemVer: 9 })).toBe(true);
+        expect(isStaleDone('「疾」', { recheck: true, itemVer: 7 })).toBe(true);
+    });
+    it('recheck 卡：回应之后版本变大 → 重新出现；没变 → 继续隐藏', () => {
+        expect(isStaleDone('「疾」', { recheck: true, itemVer: 10 }, 9)).toBe(true);
+        expect(isStaleDone('「疾」', { recheck: true, itemVer: 9 }, 9)).toBe(false);
+        expect(isStaleDone('「疾」', { recheck: true }, 9)).toBe(false);
+    });
+    it('parsePending 读出 recheck', () => {
+        const p = parsePending({ cells: [{ cell: '1:1:1', recheck: true, id: 'pi_d87940921a68', ver: 9 }, { cell: '1:1:2', id: 'pi_922076666f7c', ver: 2 }] });
+        expect(p.cells.map(c => [c.recheck, c.itemVer])).toEqual([[true, 9], [undefined, 2]]);
     });
 });
