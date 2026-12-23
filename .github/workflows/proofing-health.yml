@@ -31,6 +31,9 @@ jobs:
       - name: Check
         id: check
         continue-on-error: true
+        env:
+          # 每个 /api/pending 都是一次边缘函数调用：全取每小时几百次（12-23 查明），改成每次抽 20 章、按小时轮转，几个小时覆盖全部
+          SMOKE_SAMPLE: '20'
         run: |
           set -o pipefail
           ( cd nextjs && node scripts/proofing-smoke.mjs ) 2>&1 | tee "$RUNNER_TEMP/out.txt"

@@ -11,10 +11,14 @@
  * @param base  数据域名根（config/hosts.json 的 data；staging 再加 /staging）：读 proof/index.json
  * @param site  网站根：读 /api/pending?book=&vol=（条目现拼的待审格）
  * @param fetchFn  (url, {method}) → {ok, status}
+ * @param sample  可选正整数：每次只取这么多章（按 rotate 轮转起点，连续取），不给＝全取。每个 /api/pending 都是一次边缘函数调用，
+ *                每小时全取要几百次（12-23 查明占正式域名函数调用的一半以上），所以每小时的健康检查只抽一部分、按小时轮转，
+ *                几个小时覆盖全部章；发布后的全量检查（proofing-sync）仍全取
+ * @param rotate  可选整数：轮转序号（健康检查传小时序号），起点＝(rotate×sample) mod 章数
  * @param only  可选 (entry{book,chap}) → boolean；给了就只把所指章节的问题算失败，别的章节有问题进 warnings，不算失败
  * @returns {{lists: number, problems: string[], warnings: string[]}}
  */
-export async function runProofingSmoke({ base, site, fetchFn, concurrency = 8, only = null }) {
+export async function runProofingSmoke({ base, site, fetchFn, concurrency = 8, only = null, sample = null, rotate = 0 }) {
     const problems = [];
     const warnings = [];
     const idxRes = await fetchFn(`${base}/proof/index.json`, { method: 'GET' });
@@ -27,6 +31,12 @@ export async function runProofingSmoke({ base, site, fetchFn, concurrency = 8, o
         for (const [chap, meta] of Object.entries(cs)) {
             if (meta?.n) chaps.push({ book, chap });       // 空章（全审完）不用看
         }
+    }
+    if (sample && sample > 0 && chaps.length > sample) {
+        const start = (Math.abs(Math.trunc(rotate)) * sample) % chaps.length;
+        const picked = Array.from({ length: sample }, (_, k) => chaps[(start + k) % chaps.length]);
+        chaps.length = 0;
+        chaps.push(...picked);
     }
     const statuses = new Array(chaps.length);
     for (let i = 0; i < chaps.length; i += concurrency) {
