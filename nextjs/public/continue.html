@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>请点一下继续 · 开源古籍</title>
+<style>
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#faf7f0;color:#2b2622;font:17px/1.8 serif}
+main{max-width:26em;padding:2em;text-align:center}
+h1{font-size:1.4em}
+.go{display:inline-block;margin:1em 0;padding:.6em 2em;background:#7a2e1f;color:#fff;border-radius:6px;text-decoration:none}
+small{color:#6b625a}
+</style>
+</head>
+<body>
+<main>
+<h1>开源古籍</h1>
+<p>近来有程序大量自动抓取本站，您的浏览器标识恰好与它相同。点一下就可以继续阅读。</p>
+<a class="go" id="go" href="/">继续阅读</a>
+<p><small>需要整批数据，请到 <a href="https://github.com/open-guji">GitHub</a> 下载，不必逐页抓取。</small></p>
+</main>
+<script>
+// 边缘规则（ops/edgeone_rule_reader_gate.py）把原网址放在 ?p=；只认站内的条目页、阅读页，其余回首页
+(function () {
+  var p = new URLSearchParams(location.search).get('p') || '';
+  if (/^\/(item|read)\/[^\\]*$/.test(p)) document.getElementById('go').href = p + location.hash;
+})();
+</script>
+</body>
+</html>
