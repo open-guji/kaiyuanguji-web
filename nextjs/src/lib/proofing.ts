@@ -1407,13 +1407,13 @@ export async function submitReview(draft: ReviewDraft, aid: string, fetchImpl: t
     return r.err;
 }
 
-/** 一次批量提交最多几票（与边缘函数 BATCH_MAX 一致） */
-export const REVIEW_BATCH_MAX = 50;
+/** 一次批量提交最多几票：页面按这个分块、一块一块顺序发（边缘函数 BATCH_MAX＝8；12-24 实测一个请求写超过 8 票会 524、后面的票丢） */
+export const REVIEW_BATCH_MAX = 6;
 
 /**
  * 批量提交（同字归并确认用）：一个请求交多票，边缘函数一次函数调用、一次验身份，逐票写库并逐票回结果。
  * 返回与 drafts 等长的错误文案数组（null＝这票交成了）；整批没发出去（超时、断网、限速、5xx）时每票都是同一条错误。
- * 每票各带自己的点选时刻 t；整批失败可由调用方整批重发（同票同键覆盖，不会多出票）。不抛。
+ * 每票各带自己的点选时刻 t（边缘函数用它定票 id，重发＝同一个 id，不会多出行）；重发时沿用原 t。不抛。
  */
 export async function submitReviewBatch(drafts: ReviewDraft[], aid: string, fetchImpl: typeof fetch = fetch, timeoutMs = 20000, retryDelayMs = 1500): Promise<(string | null)[]> {
     if (!drafts.length) return [];

@@ -528,9 +528,26 @@ describe('批量提交 votes（同字归并整组确认，12-22）', () => {
         expect(j).toEqual({ success: true, results: [{ ok: true }, { ok: true }, { ok: true }] });
         expect(inbox.ballots).toHaveLength(3);
         expect(new Set(inbox.ballots.map(b => b.vote.voter)).size).toBe(1);
-        expect(new Set(inbox.ballots.map(b => b.vote.ts)).size).toBe(3);   // ts 错开，票 id 不撞
+        // 有可信点选时刻的票：ts＝点选时刻 t（同一张票重发＝同一个票 id，不多出行）
+        expect(inbox.ballots.every(b => b.vote.ts === b.vote.t)).toBe(true);
         expect(inbox.ballots.every(b => b.vote.via === 'group' && b.vote.role === 'anon' && typeof b.vote.t === 'number')).toBe(true);
         expect(inbox.ballots.map(b => b.vote.item).sort()).toEqual(['pi_000000000001', 'pi_000000000002', 'pi_000000000003']);
+    });
+
+    it('没有点选时刻的票（老前端）：ts 取收到时刻＋下标，各票错开不撞', async () => {
+        const res = await fn.onRequestPost(postBatch({ aid: AID, votes: [vote(1, { t: undefined }), vote(2, { t: undefined }), vote(3, { t: undefined })] }));
+        expect((await json(res)).success).toBe(true);
+        expect(new Set(inbox.ballots.map(b => b.vote.ts)).size).toBe(3);
+    });
+
+    it('同一批原样重发（点选时刻不变）：票 id 相同，不多出行', async () => {
+        const votes = [vote(1), vote(2), vote(3)];
+        await fn.onRequestPost(postBatch({ aid: AID, votes }));
+        await new Promise(r => setTimeout(r, 5));
+        await fn.onRequestPost(postBatch({ aid: AID, votes }));
+        const ids = inbox.ballots.map(b => `${b.vote.item}~${b.vote.ts}`);
+        expect(ids).toHaveLength(6);
+        expect(new Set(ids).size).toBe(3);
     });
 
     it('某票校验不过只影响它自己；顶层 aid 代每票的 aid；via 只认 group', async () => {
@@ -563,21 +580,22 @@ describe('批量提交 votes（同字归并整组确认，12-22）', () => {
 
     it('票数 0 或超过上限、补描述等特殊票、aid 不一致：拒', async () => {
         expect((await fn.onRequestPost(postBatch({ aid: AID, votes: [] }))).status).toBe(400);
-        expect((await fn.onRequestPost(postBatch({ aid: AID, votes: Array.from({ length: 51 }, (_, i) => vote(i + 1)) }))).status).toBe(400);
+        expect((await fn.onRequestPost(postBatch({ aid: AID, votes: Array.from({ length: 9 }, (_, i) => vote(i + 1)) }))).status).toBe(400);   // 12-24：一请求写超过 8 票会 524，服务端只收 8 票内
+        expect(inbox.ballots).toHaveLength(0);
         const j = await json(await fn.onRequestPost(postBatch({ aid: AID, votes: [vote(1), vote(2, { kind: 'unk_desc', u: 5 }), vote(3, { aid: 'aid_otherother9' })] })));
         expect(j.results.map((r: { ok: boolean }) => r.ok)).toEqual([true, false, false]);
         expect(inbox.ballots).toHaveLength(1);
     });
 
-    it('限速按票数计：一批 50 票占 50 个名额；超了整批回 429、一票不写', async () => {
-        for (let k = 0; k < 2; k += 1) {
-            const r = await fn.onRequestPost(postBatch({ aid: AID, votes: Array.from({ length: 50 }, (_, i) => vote(i + 1 + k * 50)) }));
+    it('限速按票数计：一批 N 票占 N 个名额；超了整批回 429、一票不写', async () => {
+        for (let k = 0; k < 15; k += 1) {
+            const r = await fn.onRequestPost(postBatch({ aid: AID, votes: Array.from({ length: 8 }, (_, i) => vote(i + 1 + k * 8)) }));
             expect(r.status).toBe(200);
         }
-        expect(inbox.ballots).toHaveLength(100);
-        const over = await fn.onRequestPost(postBatch({ aid: AID, votes: Array.from({ length: 30 }, (_, i) => vote(i + 1)) }));
+        expect(inbox.ballots).toHaveLength(120);
+        const over = await fn.onRequestPost(postBatch({ aid: AID, votes: Array.from({ length: 8 }, (_, i) => vote(i + 1)) }));
         expect(over.status).toBe(429);
-        expect(inbox.ballots).toHaveLength(100);
+        expect(inbox.ballots).toHaveLength(120);
     });
 
     it('Worker 写某票失败：那票回错、别的照常', async () => {

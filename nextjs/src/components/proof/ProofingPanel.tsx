@@ -1359,32 +1359,49 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
         return null;
     }, [submitCell, enqueueCell]);
 
+    /** 批量请求一块一块顺序发（同时只有一个在路上）：每块 ≤ REVIEW_BATCH_MAX 票，边缘函数一个请求写太多票会超时 */
+    const sendChain = useRef<Promise<unknown>>(Promise.resolve());
+    const sendSeq = useCallback((drafts: ReviewDraft[]): Promise<(string | null)[]> => {
+        const p = sendChain.current.then(() => submitReviewBatch(drafts, getAid()));
+        sendChain.current = p.catch(() => undefined);
+        return p;
+    }, []);
+
     /**
-     * 同字归并整组确认：每格一张普通的单字票（带各自候选名次、item、u、page_sha 与同一个点选时刻 t），打包成一个请求发出（最多 REVIEW_BATCH_MAX 票一批）。
+     * 同字归并整组确认：每格一张普通的单字票（带各自候选名次、item、u、page_sha 与同一个点选时刻 t），打包成请求一块一块顺序发出（每块最多 REVIEW_BATCH_MAX 票）。
      * 乐观：先全部记为已确认，请求在后台发；某票失败只恢复那一格。返回已发出的格号与交不了的格数（缺条目、字格编号冲突）。
      */
     const submitGroupOptimistic = useCallback((items: { cell: PendingCell; char: string }[], pair?: { grp: string; shown: string[] }): { sent: string[]; rejected: number } => {
         const clickT = Date.now();
         let rejected = 0;
         const sent: string[] = [];
+        // 整簇结果汇总：多块发完后，部分没存上时给一句「已存 X／Y 格」，用户知道再点一次只会重发没存的
+        const tally = { total: 0, ok: 0, bad: 0 };
+        const settle = (err: string | null) => {
+            if (err) tally.bad++; else tally.ok++;
+            if (pair && tally.ok + tally.bad === tally.total && tally.bad > 0) {
+                setToast(prev => ({ n: (prev?.n ?? 0) + 1, msg: `已存 ${tally.ok}／${tally.total} 格，其餘 ${tally.bad} 格沒存上，已回到待審，請再點一次` }));
+            }
+        };
         for (let from = 0; from < items.length; from += REVIEW_BATCH_MAX) {
             const chunk = items.slice(from, from + REVIEW_BATCH_MAX);
             const built = chunk.map(({ cell, char }) => buildDraft(cell, { choice: 'char', char, pick: groupPick(cell, char), t: clickT, ...(pair ? { via: 'pair' as const, grp: pair.grp, grp_n: pair.shown.length, grp_shown: pair.shown.join(',') } : { via: 'group' as const }) }));
             const drafts = built.flatMap(b => ('draft' in b ? [b.draft] : []));
             // 整批只发一次：第一格的任务轮到时发请求，其余格等同一个结果
             let req: Promise<(string | null)[]> | null = null;
-            const send = () => (req ??= submitReviewBatch(drafts, getAid()));
+            const send = () => (req ??= sendSeq(drafts));
             let k = 0;
             chunk.forEach(({ cell, char }, i) => {
                 const b = built[i];
                 if ('error' in b) { rejected++; setFailed(prev => ({ ...prev, [cell.a]: b.error })); return; }
                 const mine = k++;
                 sent.push(cell.a);
-                enqueueCell(cell, doneLabel('char', char), async () => (await send())[mine]);
+                tally.total++;
+                enqueueCell(cell, doneLabel('char', char), async () => { const e = (await send())[mine]; settle(e); return e; });
             });
         }
         return { sent, rejected };
-    }, [buildDraft, enqueueCell]);
+    }, [buildDraft, enqueueCell, sendSeq]);
 
     // 离开页面前还有没发完的提交：浏览器弹确认
     useEffect(() => {
@@ -1506,7 +1523,7 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
         for (let from = 0; from < items.length; from += REVIEW_BATCH_MAX) {
             const chunk = items.slice(from, from + REVIEW_BATCH_MAX);
             let req: Promise<(string | null)[]> | null = null;
-            const send = () => (req ??= submitReviewBatch(chunk.map(x => x.b.draft), getAid()));
+            const send = () => (req ??= sendSeq(chunk.map(x => x.b.draft)));
             const res = await Promise.all(chunk.map(({ cell }, k) => q.enqueue(cell.a, async () => (await send())[k]).then(r => (r.skipped ? null : r.err))));
             errs.push(...res);
         }
@@ -1525,7 +1542,7 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
         }
         setPairLog(prev => bad ? prev.map(x => (x.id === id ? { ...x, cells: ent.cells.filter(c => !okCells.includes(c)), state: 'err' } : x)) : prev.filter(x => x.id !== id));
         if (bad) setToast(prev => ({ n: (prev?.n ?? 0) + 1, msg: `有 ${bad} 格没撤销成功，可以再点一次「撤銷」` }));
-    }, [pairLog, buildDraft, volOf, book]);
+    }, [pairLog, buildDraft, volOf, book, sendSeq]);
     const onPairConfirm = useCallback((items: { cell: PendingCell; char: string }[], meta: { grp: string; shown: string[] }): number => {
         const { sent, rejected } = submitGroupOptimistic(items, meta);
         if (sent.length) {
