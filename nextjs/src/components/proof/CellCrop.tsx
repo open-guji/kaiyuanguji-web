@@ -61,11 +61,13 @@ export const PAD_BIG = 0.5;
 export const OUTSIDE_DIM = 0.3;
 
 /** 只负责把整页图的一块画出来，不读回像素。裁图带四周方便认字，红框标出这一格实际识别的范围（用户 2026-10-20） */
-export default function CellCrop({ src, crop, estimated, size = 160 }: { src: string; crop: { box: [number, number, number, number]; canvasWidth: number; frame?: FrameGeom }; estimated?: boolean; size?: number }) {
+export default function CellCrop({ src, crop, estimated, size = 160, onResult }: { /** 画好了（true）或图没取到（false）时通知一次；整簇确认靠它把没图的格挡在外面 */ onResult?: (ok: boolean) => void; src: string; crop: { box: [number, number, number, number]; canvasWidth: number; frame?: FrameGeom }; estimated?: boolean; size?: number }) {
     const [bx, by, bw, bh] = crop.box;
     const cw = crop.canvasWidth;
     const ref = useRef<HTMLCanvasElement>(null);
     const [failed, setFailed] = useState(false);
+    const report = useRef(onResult);
+    report.current = onResult;
     const big = size >= BIG_CARD;                       // 小缩略图（64）保持原样
     const pad = big ? PAD_BIG : PAD_SMALL;
     useEffect(() => {
@@ -73,14 +75,14 @@ export default function CellCrop({ src, crop, estimated, size = 160 }: { src: st
         loadPageImage(src).then(img => {
             const cv = ref.current;
             if (cancelled || !cv) return;
-            if (!img) return setFailed(true);
+            if (!img) { report.current?.(false); return setFailed(true); }
             const c = { box: [bx, by, bw, bh] as [number, number, number, number], seq: '', canvasWidth: cw };
             const [sx, sy, sw, sh] = cropRect(c, img.naturalWidth, img.naturalHeight, pad);
             const scale = Math.min(2, size / Math.max(sw, sh));
             cv.width = Math.max(1, Math.round(sw * scale));
             cv.height = Math.max(1, Math.round(sh * scale));
             const g = cv.getContext('2d');
-            if (!g) return;
+            if (!g) { report.current?.(true); return; }   // 没有画布环境（测试）：不挡
             g.drawImage(img, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
             const [ix, iy, iw, ih] = boxInCrop(c, img.naturalWidth, img.naturalHeight, pad).map(n => n * scale);
             if (crop.frame) eraseFrame(g, cv.width, cv.height, crop.frame, (img.naturalWidth / (cw > 0 ? cw : img.naturalWidth)), sx, sy, scale, [ix, iy, iw, ih]);
@@ -95,6 +97,7 @@ export default function CellCrop({ src, crop, estimated, size = 160 }: { src: st
             if (estimated) g.setLineDash([5, 4]);   // 推算的位置画虚线，别当成实测框
             g.lineWidth = 2;
             g.strokeRect(ix - 1, iy - 1, iw + 2, ih + 2);
+            report.current?.(true);
         });
         return () => { cancelled = true; };
     }, [src, bx, by, bw, bh, cw, estimated, size, crop.frame, big, pad]);

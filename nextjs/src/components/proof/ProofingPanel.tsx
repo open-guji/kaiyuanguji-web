@@ -775,17 +775,20 @@ function PairReview({ groups, cropOf, onConfirm }: {
     const [out, setOut] = useState<Set<string>>(new Set());
     const [passed, setPassed] = useState<Set<string>>(new Set());
     const [err, setErr] = useState<string | null>(null);
+    const [ready, setReady] = useState<Set<string>>(new Set());   // 裁图已画好的格；没图、还在载入的格不算进「這 N 格」
+    const [noImg, setNoImg] = useState<Set<string>>(new Set());
     const live = groups.map(g => ({ ...g, items: g.items.filter(c => !passed.has(c.a)) })).filter(g => g.items.length >= 2);
     if (!live.length) return null;
     const idOf = (x: PairGroup) => `${x.key}${x.opts ? '?' : ''}${x.no ? `#${x.no}` : ''}`;
     const g = live.find(x => idOf(x) === gk) ?? live[0];
     const page = g.items.slice(0, GROUP_PAGE);
-    const okItems = page.filter(c => !out.has(c.a));
+    const okItems = page.filter(c => !out.has(c.a) && ready.has(c.a));
+    const waiting = page.filter(c => !out.has(c.a) && !ready.has(c.a) && !noImg.has(c.a)).length;
     const toggle = (a: string) => setOut(prev => { const n = new Set(prev); if (n.has(a)) n.delete(a); else n.add(a); return n; });
     const confirm = (char: string) => {
         const rejected = onConfirm(okItems.map(cell => ({ cell, char })), { grp: g.key, shown: page.map(c => rawA(c.a)) });
         setErr(rejected ? `有 ${rejected} 格交不了（缺條目編號或字格編號衝突），已留在下面逐格處理` : null);
-        setPassed(prev => new Set([...prev, ...page.filter(c => out.has(c.a)).map(c => c.a)]));
+        setPassed(prev => new Set([...prev, ...page.filter(c => out.has(c.a) || noImg.has(c.a)).map(c => c.a)]));
         setOut(new Set());
     };
     const Z = ({ c }: { c: string }) => <span data-no-convert="" style={{ fontFamily: ZI_FONT }}>{zis(c)}</span>;
@@ -810,6 +813,7 @@ function PairReview({ groups, cropOf, onConfirm }: {
                 {page.map(cell => {
                     const on = out.has(cell.a);
                     const cr = cropOf(cell);
+                    const bad = noImg.has(cell.a);
                     return (
                         <li key={cell.a} style={{ listStyle: 'none' }}>
                             <button type="button" data-testid="pair-tile" aria-pressed={on} onClick={() => toggle(cell.a)}
@@ -817,9 +821,11 @@ function PairReview({ groups, cropOf, onConfirm }: {
                                 style={{ width: '100%', padding: 3, borderRadius: 6, cursor: 'pointer', position: 'relative',
                                     border: on ? '2px solid #d33' : '1px solid #ddd', background: on ? '#fdecec' : '#fff', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
                                 {cr
-                                    ? <CellCrop src={cr.src} crop={cr.crop} estimated={cr.crop.estimated} size={64} />
+                                    ? <CellCrop src={cr.src} crop={cr.crop} estimated={cr.crop.estimated} size={64}
+                                        onResult={ok => (ok ? setReady : setNoImg)(prev => (prev.has(cell.a) ? prev : new Set(prev).add(cell.a)))} />
                                     : <span style={{ width: 67, height: 67, fontSize: 11, color: '#999', display: 'flex', alignItems: 'center' }}>沒有圖</span>}
                                 <span style={{ fontSize: 10, lineHeight: 1.4, color: on ? '#c33' : '#8a7a66' }}>{rawA(cell.a)}</span>
+                                {bad && <small style={{ position: 'absolute', top: 2, right: 2, fontSize: 10, lineHeight: 1.4, padding: '0 3px', borderRadius: 3, color: '#fff', background: '#999' }}>無圖</small>}
                                 {on && <small style={{ position: 'absolute', top: 2, right: 2, fontSize: 10, lineHeight: 1.4, padding: '0 3px', borderRadius: 3, color: '#fff', background: '#d33' }}>剔除</small>}
                             </button>
                         </li>
@@ -828,12 +834,13 @@ function PairReview({ groups, cropOf, onConfirm }: {
             </ul>
             <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
                 <button type="button" data-testid="pair-confirm-ask" disabled={!okItems.length} onClick={() => confirm(g.ask)} className={BTN_CLASS} style={btnStyle('primary', false, !okItems.length)}>
-                    {okItems.length ? <>這 {okItems.length} 格都是「<Z c={g.ask} />」{out.size ? `，${out.size} 格剔除` : ''}</> : '這批全剔除了，點上面的格可以取消剔除'}
+                    {okItems.length ? <>{`這 ${okItems.length} 格都是「`}<Z c={g.ask} />」{out.size ? `，${out.size} 格剔除` : ''}</> : '這批全剔除了，點上面的格可以取消剔除'}
                 </button>
                 <button type="button" data-testid="pair-confirm-cur" disabled={!okItems.length} onClick={() => confirm(g.cur)} className={BTN_CLASS} style={btnStyle('small', false, !okItems.length)}>
-                    這 {okItems.length} 格都是「<Z c={g.cur} />」{g.opts ? '' : '（書文不改）'}
+                    {`這 ${okItems.length} 格都是「`}<Z c={g.cur} />」{g.opts ? '' : '（書文不改）'}
                 </button>
                 {!okItems.length && <button type="button" data-testid="pair-skip" onClick={() => { setPassed(prev => new Set([...prev, ...page.map(c => c.a)])); setOut(new Set()); }} className={BTN_CLASS} style={btnStyle('small')}>這批都留給逐格看</button>}
+                {(waiting > 0 || noImg.size > 0) && <span data-testid="pair-pending" style={{ fontSize: 12, color: '#8a7a66' }}>{waiting > 0 ? `${waiting} 格的圖還在載入，載入好才會算進去。` : ''}{noImg.size > 0 ? `沒有圖的格不會被確認（${noImg.size} 格），留在下面逐格處理。` : ''}</span>}
                 {err && <span role="alert" style={{ fontSize: 12, color: '#c33' }}>{err}</span>}
             </div>
         </section>

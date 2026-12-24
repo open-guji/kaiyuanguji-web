@@ -12,6 +12,11 @@ jest.mock('next/navigation', () => ({ useRouter: () => ({ replace: routerReplace
 jest.mock('book-index-ui', () => ({ createTextApi: () => ({}), adaptCharCord: () => [] }));
 jest.mock('@/lib/transport', () => ({ getTransport: () => ({}) }));
 jest.mock('@/components/common/SourceContext', () => ({ useSource: () => ({ source: 'cos' }) }));
+// 裁图：jsdom 里图不会加载；桩按 src 里带 broken 的算「没取到」，其余算画好
+jest.mock('@/components/proof/CellCrop', () => {
+    const React = require('react');
+    return { __esModule: true, default: ({ src, onResult }: { src: string; onResult?: (ok: boolean) => void }) => { React.useEffect(() => { onResult?.(!src.includes('broken')); }, []); return React.createElement('canvas'); }, loadPageImage: async () => null, readingTierOf: () => null, BIG_CARD: 120, PAD_SMALL: 0.35, PAD_BIG: 0.5, OUTSIDE_DIM: 0.3 };
+});
 jest.mock('@/lib/text-file', () => ({ getJson: async () => null }));
 jest.mock('@/lib/facsimile', () => ({ loadFacsimile: (...a: unknown[]) => loadFacsimile(...a) }));
 jest.mock('@/lib/proofing', () => ({ ...jest.requireActual('@/lib/proofing'), loadProofing: (...a: unknown[]) => loadProofing(...a), loadProofIndex: () => loadProofIndex(), loadProofIndexLive: () => loadProofIndex() }));
@@ -821,6 +826,21 @@ describe('同字归并（12-22 批量确认）', () => {
         const body = JSON.parse(fetchSpy.mock.calls[0][1].body);
         expect(body.votes.map((v: { a: string }) => v.a)).toEqual(['3:1:1', '3:1:2']);
         expect(body.votes.every((v: { choice: string; char: string; via: string; grp: string; grp_n: number; grp_shown: string }) => v.choice === 'char' && v.char === '蘇' && v.via === 'pair' && v.grp === '蘇蓆' && v.grp_n === 3 && v.grp_shown === '3:1:1,3:1:2,3:1:3')).toBe(true);
+    });
+
+    it('字对整簇：裁图没取到的格不算进「這 N 格」，也不会被确认', async () => {
+        const fetchSpy = jest.fn().mockResolvedValue(okBatch(2));
+        (global as { fetch?: unknown }).fetch = fetchSpy;
+        loadFacsimile.mockResolvedValue(Array.from({ length: 12 }, (_, i) => { const seq = String(i + 1).padStart(4, '0'); return { seq, url: `https://x/${seq}/1200.webp`, hiresUrl: i === 2 ? `https://x/broken${seq}/1000.webp` : `https://x/${seq}/1000.webp` }; }));
+        const pr = (a: string) => ({ ...cd(a, '蓆', '蘇'), askChar: '蘇', curChar: '蓆' });
+        loadProofing.mockResolvedValue(okc([pr('1:1:1'), pr('2:1:1'), pr('3:1:1')]));
+        render(<ProofingClient book="b1" vol="vol01" />);
+        await screen.findAllByTestId('pair-tile');
+        await waitFor(() => expect(screen.getByTestId('pair-confirm-ask').textContent).toBe('這 2 格都是「蘇」'));
+        expect(screen.getByTestId('pair-pending').textContent).toContain('沒有圖的格不會被確認（1 格）');
+        fireEvent.click(screen.getByTestId('pair-confirm-ask'));
+        await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+        expect(JSON.parse(fetchSpy.mock.calls[0][1].body).votes.map((v: { a: string }) => v.a)).toEqual(['1:1:1', '2:1:1']);
     });
 
     it('建议同字的格排成一组（≥2 格才有）；剔除一格后确认：一个请求交其余各格，每票带 via=group、各自候选名次，剔除的留在下面逐格卡', async () => {
