@@ -825,7 +825,7 @@ describe('同字归并（12-22 批量确认）', () => {
         await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
         const body = JSON.parse(fetchSpy.mock.calls[0][1].body);
         expect(body.votes.map((v: { a: string }) => v.a)).toEqual(['3:1:1', '3:1:2']);
-        expect(body.votes.every((v: { choice: string; char: string; via: string; grp: string; grp_n: number; grp_shown: string }) => v.choice === 'char' && v.char === '蘇' && v.via === 'pair' && v.grp === '蘇蓆' && v.grp_n === 3 && v.grp_shown === '3:1:1,3:1:2,3:1:3')).toBe(true);
+        expect(body.votes.every((v: { choice: string; char: string; via: string; grp: string; grp_n: number; grp_shown: string }) => v.choice === 'char' && v.char === '蘇' && v.via === 'pair' && v.grp === '蓆蘇' && v.grp_n === 3 && v.grp_shown === '3:1:1,3:1:2,3:1:3')).toBe(true);
     });
 
     it('字对整簇：裁图没取到的格不算进「這 N 格」，也不会被确认', async () => {
@@ -858,7 +858,7 @@ describe('同字归并（12-22 批量确认）', () => {
         await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2));
         const undo = JSON.parse(fetchSpy.mock.calls[1][1].body);
         expect(undo.votes.every((v: { char?: string }) => v.char === undefined)).toBe(true);   // 撤销票不带 char（带了会被下游挂起成 guess）
-        expect(undo.votes.map((v: { a: string; choice: string; via: string; grp: string }) => [v.a, v.choice, v.via, v.grp])).toEqual([['1:1:1', 'unsure', 'pair_undo', '蘇蓆'], ['2:1:1', 'unsure', 'pair_undo', '蘇蓆']]);
+        expect(undo.votes.map((v: { a: string; choice: string; via: string; grp: string }) => [v.a, v.choice, v.via, v.grp])).toEqual([['1:1:1', 'unsure', 'pair_undo', '蓆蘇'], ['2:1:1', 'unsure', 'pair_undo', '蓆蘇']]);
         await waitFor(() => expect(screen.getAllByTestId('pair-tile')).toHaveLength(2));   // 两格回到簇里
         expect(screen.queryByTestId('pair-log-item')).toBeNull();
     });
