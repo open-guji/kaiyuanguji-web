@@ -1,0 +1,22 @@
+name: "Shanghai proxy reachability probe (read-only)"
+# 12-25 只读：从 GitHub 托管 runner（外网）探上海搜索机代理端口通不通、鉴权头对不对。不改任何配置。
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          E: ${{ secrets.EDGE_PROXY_SECRET }}
+        run: |
+          IP=124.223.58.113
+          echo "::add-mask::$E"
+          for t in "https 7701" "http 7702" "https 7700" "http 7700"; do
+            set -- $t
+            echo "== $1://$IP:$2"
+            echo -n "  无密钥头：";  curl -sk -o /dev/null -w "%{http_code} %{time_total}s\n" --max-time 12 "$1://$IP:$2/api/search?q=a" || echo "不通"
+            echo -n "  带对密钥：";  curl -sk -o /dev/null -w "%{http_code} %{time_total}s\n" --max-time 20 -H "X-Kyg-Edge: $E" "$1://$IP:$2/api/search?q=%E5%8F%B2%E8%A8%98&limit=1" || echo "不通"
+          done
