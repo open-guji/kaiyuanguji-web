@@ -555,6 +555,12 @@ describe('批量提交 votes（同字归并整组确认，12-22）', () => {
         expect(v(3).grp).toBeUndefined();
     });
 
+    it('撤销整簇票：via=pair_undo（unsure）带簇信息照收', async () => {
+        const res = await fn.onRequestPost(postBatch({ aid: AID, votes: [vote(1, { via: 'pair_undo', choice: 'unsure', char: undefined, note: '撤销整簇点选', grp: '蘇蓆', grp_n: 2, grp_shown: '1:1:1,2:1:1' })] }));
+        expect((await json(res)).success).toBe(true);
+        expect(inbox.ballots[0].vote).toMatchObject({ via: 'pair_undo', choice: 'unsure', grp: '蘇蓆', grp_n: 2 });
+    });
+
     it('票数 0 或超过上限、补描述等特殊票、aid 不一致：拒', async () => {
         expect((await fn.onRequestPost(postBatch({ aid: AID, votes: [] }))).status).toBe(400);
         expect((await fn.onRequestPost(postBatch({ aid: AID, votes: Array.from({ length: 51 }, (_, i) => vote(i + 1)) }))).status).toBe(400);

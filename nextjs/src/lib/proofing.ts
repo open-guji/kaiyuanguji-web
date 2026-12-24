@@ -1351,7 +1351,7 @@ export interface ReviewDraft {
     /** 网站构建号（NEXT_PUBLIC_WEB_COMMIT 前 40 位）；页面模板改版后可追口径，submitReview 自动补 */
     web_ver?: string;
     /** 这票是怎么交的：group＝「同字归并」卡上整组确认（读者看过每格裁图、剔除不对的格后一次交）；单格卡点的不带 */
-    via?: 'group' | 'pair';
+    via?: 'group' | 'pair' | 'pair_undo';
     /** via=pair：字对簇的键（建议字＋书文字，如「蘇蓆」）、提交时簇里展示的格数、展示的格（格号，逗号分隔）；只作记录 */
     grp?: string;
     grp_n?: number;
