@@ -1111,3 +1111,19 @@ describe('字对整簇：二选一（ask_opts）', () => {
         expect(gs.map(g => [g.key, !!g.opts, g.items.length])).toEqual([['增増', false, 2], ['增増', true, 2]]);
     });
 });
+
+describe('字对整簇：簇内排序与聚类簇号', () => {
+    const c = (a: string, extra: object = {}) => ({ a, item: `pi_${a.replace(/:/g, '')}`, askChar: '增', curChar: '増', ...extra }) as never;
+    it('cluster_ord 升序（0 最不像在前）；没写次序的排最前；混版本只信最新版', () => {
+        const gs = pairGroups([c('1:1:1', { clusterOrd: 2, clusterVer: 'v2' }), c('1:1:2'), c('1:1:3', { clusterOrd: 0, clusterVer: 'v2' }), c('1:1:4', { clusterOrd: 0, clusterVer: 'v1' }), c('1:1:5', { clusterOrd: 1, clusterVer: 'v2' })], () => false);
+        expect(gs[0].items.map(x => x.a)).toEqual(['1:1:2', '1:1:4', '1:1:3', '1:1:5', '1:1:1']);
+    });
+    it('同字对内 cluster_no 不同才拆簇，不写就一簇', () => {
+        const gs = pairGroups([c('1:1:1', { clusterNo: 1 }), c('1:1:2', { clusterNo: 1 }), c('1:1:3', { clusterNo: 2 }), c('1:1:4', { clusterNo: 2 })], () => false);
+        expect(gs.map(g => [g.no, g.items.length])).toEqual([[1, 2], [2, 2]]);
+    });
+    it('parseExtras 读 cluster_ord／cluster_no／cluster_ver', () => {
+        expect(parseExtras({ cluster_ord: 3, cluster_no: 2, cluster_ver: 'cv3-x-v1' })).toMatchObject({ clusterOrd: 3, clusterNo: 2, clusterVer: 'cv3-x-v1' });
+        expect(parseExtras({ cluster_ord: -1 }).clusterOrd).toBeUndefined();
+    });
+});

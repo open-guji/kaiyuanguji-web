@@ -180,6 +180,10 @@ export interface PendingExtras {
     curChar?: string;
     /** 只有字对、没有「书文现为」的二选一格（doc.ask_opts=[X,Y]；KX 看不准刻形时用）：askChar＝X、curChar＝Y，簇头只问「圖上是 X 還是 Y」 */
     pairOpts?: boolean;
+    /** CV3 字形聚类写进 doc 的簇内次序（0＝最不像，排最前）、簇号（同字对内不同簇号才拆开）、聚类版本串（同簇混着新旧版时只信最新版的次序） */
+    clusterOrd?: number;
+    clusterNo?: number;
+    clusterVer?: string;
     /** 这张复审卡最近一次被重新挂出的时间（毫秒；Worker 带出的 recheck_since，补框、改候选不刷新） */
     recheckSince?: number;
     /** 这格所在的、带标点专名号的句子（`sent[]` 里按 cells 找到的那句；没有就不显示） */
@@ -302,6 +306,9 @@ export function parseExtras(raw: unknown): PendingExtras {
         if (why.length) out.why = why;
     }
     if (it.recheck === true) out.recheck = true;
+    if (Number.isInteger(it.cluster_ord) && (it.cluster_ord as number) >= 0) out.clusterOrd = it.cluster_ord as number;
+    if (Number.isInteger(it.cluster_no) && (it.cluster_no as number) >= 1) out.clusterNo = it.cluster_no as number;
+    if (str(it.cluster_ver)) out.clusterVer = str(it.cluster_ver);
     {   // 字对：两个都是单字且不同才收
         const one = (c: unknown): string | undefined => (typeof c === 'string' && [...c].length === 1 ? c : undefined);
         const ask = one(it.ask_char); const cur = one(it.cur_char);
@@ -1529,7 +1536,7 @@ export function sameCharGroups(cells: PendingCell[], skip: (cell: PendingCell) =
 // ---- 字对整簇（Sheldon 12-24 两次提出：审字时要能一下把整簇都选了）----
 
 /** 一簇：同一对（ask, cur）的格，如「图上是蘇还是蓆」 */
-export interface PairGroup { key: string; ask: string; cur: string; /** 二选一簇（没有「书文现为」） */ opts?: boolean; items: PendingCell[] }
+export interface PairGroup { key: string; ask: string; cur: string; /** 二选一簇（没有「书文现为」） */ opts?: boolean; /** 聚类簇号（同字对被 CV3 拆成几簇时才有） */ no?: number; items: PendingCell[] }
 
 /**
  * 这一格能不能进字对簇：有条目、有字对；不是切分缺陷、不是过期格、字对里没有混用字（只能按上下文判）；
@@ -1541,15 +1548,24 @@ export function pairable(cell: PendingCell): boolean {
         && !isPlaceholder(a) && !isPlaceholder(c) && !MIXED_USE_CHARS.has(a) && !MIXED_USE_CHARS.has(c);
 }
 
-/** 按字对分簇：只留 ≥2 格的簇，格多的在前；簇内保持原顺序（页序）。skip 同 sameCharGroups */
+/**
+ * 按字对分簇：只留 ≥2 格的簇，格多的在前。skip 同 sameCharGroups。
+ * 同字对尽量一簇（KX 12-24）；只有 CV3 写了不同的 cluster_no 才拆开。簇内排序：有 cluster_ord 的按它升序（0＝最不像排最前），
+ * 没写次序的格（聚不进的、旧聚类版本的）排在最前，同序保持页序；一簇里混着几个 cluster_ver 时只信最新版（字符串最大）的次序。
+ */
 export function pairGroups(cells: PendingCell[], skip: (cell: PendingCell) => boolean): PairGroup[] {
     const m = new Map<string, PairGroup>();
     for (const cell of cells) {
         if (skip(cell) || !pairable(cell)) continue;
         const key = `${cell.askChar}${cell.curChar}`;
-        const mk = cell.pairOpts ? `${key}?` : key;   // 二选一簇与「书文现为」簇分开（同一对字也不混）
+        const mk = `${key}${cell.pairOpts ? '?' : ''}${cell.clusterNo ? `#${cell.clusterNo}` : ''}`;   // 二选一簇、不同聚类簇号都分开
         const g = m.get(mk);
-        if (g) g.items.push(cell); else m.set(mk, { key, ask: cell.askChar!, cur: cell.curChar!, ...(cell.pairOpts ? { opts: true } : {}), items: [cell] });
+        if (g) g.items.push(cell); else m.set(mk, { key, ask: cell.askChar!, cur: cell.curChar!, ...(cell.pairOpts ? { opts: true } : {}), ...(cell.clusterNo ? { no: cell.clusterNo } : {}), items: [cell] });
+    }
+    for (const g of m.values()) {
+        const newest = g.items.reduce((v, c) => (c.clusterVer && c.clusterVer > v ? c.clusterVer : v), '');
+        const ord = (c: PendingCell) => (c.clusterOrd !== undefined && c.clusterVer === newest && newest ? c.clusterOrd : -1);
+        g.items = g.items.map((c, i) => ({ c, i })).sort((x, y) => ord(x.c) - ord(y.c) || x.i - y.i).map(x => x.c);
     }
     return [...m.values()].filter(g => g.items.length >= 2).sort((a, b) => b.items.length - a.items.length);
 }
