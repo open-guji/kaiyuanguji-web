@@ -41,8 +41,10 @@ describe('討論歷史', () => {
         render(<DiscussContent />);
         const list = await screen.findByTestId('history-list');
         expect(list.children).toHaveLength(4);
-        expect(screen.getByText('判字：選了「於」')).toBeInTheDocument();
-        expect(screen.getByText('改字：「己」→「已」')).toBeInTheDocument();
+        expect(list.textContent).toContain('判字：選了「於」');
+        // 「」里的字是数据：不随简体界面转换（蘇／蘓 不能并成一个字），括外的固定文本照转
+        expect([...list.querySelectorAll('span[data-no-convert]')].map(e => e.textContent)).toEqual(expect.arrayContaining(['「於」', '「己」', '「已」']));
+        expect(list.textContent).toContain('改字：「己」→「已」');
         expect(screen.getByText('我看是己')).toBeInTheDocument();
         expect(screen.getByText('站方回覆：收到')).toBeInTheDocument();
         await waitFor(() => expect(screen.getAllByText(/欽定四庫全書總目/)[0].closest('a')).toHaveAttribute('href', '/discuss?book=96mid1ogzk&vol=002'));

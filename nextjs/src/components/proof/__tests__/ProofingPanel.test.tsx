@@ -17,6 +17,7 @@ jest.mock('@/lib/facsimile', () => ({ loadFacsimile: (...a: unknown[]) => loadFa
 jest.mock('@/lib/proofing', () => ({ ...jest.requireActual('@/lib/proofing'), loadProofing: (...a: unknown[]) => loadProofing(...a), loadProofIndex: () => loadProofIndex(), loadProofIndexLive: () => loadProofIndex() }));
 
 import { ProofingPanel, hotkeyTarget } from '../ProofingPanel';
+import { applyUiLocale } from '@/lib/ui-locale';
 
 /** 讨论区里的用法：册号规整、目录链接都走 hrefOf */
 const hrefOf = (book: string) => (v: string) => `/discuss?book=${book}&vol=${v}`;
@@ -1133,7 +1134,7 @@ describe('框过期提示（12-23，条目带框与 cord 页切分指纹）', ()
     it('条目带框、切分指纹与 cord 页现行的不等：卡上提示；相等或 cord 不知道：不提示', async () => {
         load([{ a: '3:1:1', c: '己', cutbox: cb('OLD') }], 'NEW');
         const { unmount } = render(<ProofingClient book="b1" vol="vol01" />);
-        expect((await screen.findByTestId('crop-stale')).textContent).toContain('框可能已過期');
+        expect((await screen.findByTestId('crop-stale')).textContent).toContain('框可能已过期');
         unmount();
         load([{ a: '3:1:1', c: '己', cutbox: cb('NEW') }], 'NEW');
         const r2 = render(<ProofingClient book="b1" vol="vol01" />);
@@ -1169,5 +1170,21 @@ describe('书影请求被取消后重取（12-23，带 ?u= 深链整页卡「没
         release(facs);
         await new Promise(r => setTimeout(r, 300));
         expect(screen.queryAllByText('这格没有页图')).toHaveLength(0);
+    });
+});
+
+describe('简体界面下待审卡上的数据原样显示（12-24，蘇／蘓、從／从 被全页繁简转换并成一个字）', () => {
+    beforeEach(() => { loadProofing.mockResolvedValue(ok([{ a: '3:1:1', c: '蘇', note: '刻「蘇」，书文现「蘓」；异体字刻什么录什么', ref: { c: '蘓' }, cands: { list: [{ c: '蘇' }, { c: '蘓' }] }, ai: { c: '從', s: '图上刻「从」不是「從」', st: 'pending' } }])); });
+    it('备注、参校本字、AI 摘要里的字不被 applyUiLocale 转简；卡外的繁体固定文本照转', async () => {
+        const { container } = render(<main id="m"><p data-testid="fixed">這個選擇請確認</p><ProofingClient book="b1" vol="vol01" /></main>);
+        const note = await screen.findByTestId('recheck-note');
+        const stop = applyUiLocale(container.querySelector('#m')!, 'zh-Hans');
+        await waitFor(() => expect(screen.getByTestId('fixed').textContent).toBe('这个选择请确认'));
+        expect(note.textContent).toContain('刻「蘇」，书文现「蘓」');
+        const card = screen.getByTestId('cell-card');
+        expect(card.textContent).toContain('参校本作「蘓」');
+        expect(card.textContent).toContain('图上刻「从」不是「從」');
+        expect(card.textContent).not.toContain('苏');
+        stop();
     });
 });
