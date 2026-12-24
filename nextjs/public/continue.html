@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
+<link rel="icon" href="data:,">
 <title>请点一下继续 · 开源古籍</title>
 <style>
 body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#faf7f0;color:#2b2622;font:17px/1.8 serif}
@@ -21,10 +22,12 @@ small{color:#6b625a}
 <p><small>需要整批数据，请到 <a href="https://github.com/open-guji">GitHub</a> 下载，不必逐页抓取。</small></p>
 </main>
 <script>
-// 边缘规则（ops/edgeone_rule_reader_gate.py）把原网址放在 ?p=；只认站内的条目页、阅读页，其余回首页
+// 边缘规则（ops/edgeone_rule_reader_gate.py）把原网址放在 # 后面：不发给服务器，所以全部请求共用一份缓存。
+// 只认站内的条目页、阅读页，其余回首页。?p= 是旧写法，规则改完之前两种都认。
 (function () {
-  var p = new URLSearchParams(location.search).get('p') || '';
-  if (/^\/(item|read)\/[^\\]*$/.test(p)) document.getElementById('go').href = p + location.hash;
+  var p = location.hash.slice(1), q = new URLSearchParams(location.search).get('p');
+  if (q) p = q + location.hash;
+  if (/^\/(item|read)\/[^\\]*$/.test(p)) document.getElementById('go').href = p;
 })();
 </script>
 </body>

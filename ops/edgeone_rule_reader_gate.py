@@ -5,7 +5,7 @@
   1. UA 恰好是「Windows 10 ＋ 纯 Chrome 120～154 整数版本」（12-24 时真 Chrome 已是 158～160；360 等浏览器也会用这种 UA，所以不能直接拒绝）；
   2. 不带 Referer（从搜索引擎或站内点进来的读者都带）；
   3. 直接打开 /item/… 或 /read/…。
-原网址放在提示页的 ?p= 里，点击后请求自带 Referer，不再符合第 2 条，直接放行，不用 cookie。
+原网址放在提示页的 # 后面（不发给服务器，全部跳转共用一份边缘缓存；12-24 起初用 ?p=，每个网址都要回源到付费 Pages），点击后请求自带 Referer，不再符合第 2 条，直接放行，不用 cookie。
 免费站点不支持「HTTP 应答」动作（实测 FailedOperation），所以用跳转。规则改动约 2～3 分钟才在各节点生效。
 
 环境变量：MODE=show|apply|disable|delete，HOSTS=逗号分隔（默认只有测试站；正式站开关要 Sheldon 点头），
@@ -40,7 +40,7 @@ def rule(want, status='enable'):
     return {'RuleName': NAME, 'Status': status, 'Branches': [{'Condition': cond, 'Actions': [
         {'Name': 'AccessURLRedirect', 'AccessURLRedirectParameters': {
             'StatusCode': 302, 'Protocol': 'https', 'HostName': {'Action': 'follow'},
-            'URLPath': {'Action': 'regex', 'Regex': '^/(.*)$', 'Value': PAGE + '?p=/$1'}, 'QueryString': {'Action': 'ignore'}}}]}]}
+            'URLPath': {'Action': 'regex', 'Regex': '^/(.*)$', 'Value': PAGE + '#/$1'}, 'QueryString': {'Action': 'ignore'}}}]}]}
 
 
 def main():
