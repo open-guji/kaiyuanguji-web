@@ -1,0 +1,18 @@
+name: "EdgeOne origin IPs (read-only)"
+# 12-24 只读：打印 openguji.com zone 的 EdgeOne 回源 IP 段（给上海搜索机防火墙只放回源用）。不改任何配置。
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ips:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m pip install --user tencentcloud-sdk-python-teo -q
+      - env:
+          TENCENT_SECRET_ID: ${{ secrets.TENCENT_SECRET_ID }}
+          TENCENT_SECRET_KEY: ${{ secrets.TENCENT_SECRET_KEY }}
+          EDGEONE_DATA_ZONE_ID: ${{ secrets.EDGEONE_DATA_ZONE_ID }}
+        run: python3 ops/edgeone_origin_ips.py
