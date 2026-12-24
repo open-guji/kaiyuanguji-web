@@ -890,6 +890,76 @@ describe('同字归并（12-22 批量确认）', () => {
         expect(screen.getByTestId('pair-log').textContent).toContain('8');                  // 已存的 8 格仍可撤销
     });
 
+    it('同字逐图确认组：现字＝候选首位、被备注挡出同字歸並的格成组，备注摆在图下；确认票 via=group、带 grp，出「撤銷」入口；图没画好前不能确认', async () => {
+        const fetchSpy = jest.fn().mockResolvedValue(okBatch(2));
+        (global as { fetch?: unknown }).fetch = fetchSpy;
+        const vc = (a: string, note: string) => ({ ...cd(a, '戟', '㦸'), note });
+        loadProofing.mockResolvedValue(okc([vc('1:1:1', '候选戟'), vc('2:1:1', '书文㦸'), vc('3:1:1', '另一条')]));
+        render(<ProofingClient book="b1" vol="vol01" />);
+        const tiles = await screen.findAllByTestId('view-char-tile');
+        expect(tiles).toHaveLength(3);
+        expect(screen.queryByTestId('same-char-review')).toBeNull();
+        expect(screen.getAllByTestId('view-char-note').map(n => n.textContent)).toEqual(['候选戟', '书文㦸', '另一条']);
+        expect(screen.getByTestId('view-char-review').textContent).toContain('請逐張看圖');
+        await waitFor(() => expect((screen.getByTestId('view-char-confirm') as HTMLButtonElement).disabled).toBe(false));   // 图都画好了才能点
+        fireEvent.click(tiles[2]);                                                        // 剔除第三格
+        fireEvent.click(screen.getByTestId('view-char-confirm'));
+        await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+        const body = JSON.parse(fetchSpy.mock.calls[0][1].body);
+        expect(body.votes.map((v: { a: string }) => v.a)).toEqual(['1:1:1', '2:1:1']);
+        expect(body.votes.every((v: { choice: string; char: string; via: string; grp: string; grp_n: number }) => v.choice === 'char' && v.char === '戟' && v.via === 'group' && v.grp === '戟戟' && v.grp_n === 3)).toBe(true);
+        expect(await screen.findByTestId('pair-undo')).toBeTruthy();                      // 撤销入口与整簇共用
+    });
+
+    it('同字逐图确认组：备注提示可能是别的字（文意读作、图上像、原图是…）的格默认剔除；「都是別的字」填字后把默认剔除的格确认成那个字，其余格仍可确认成现字', async () => {
+        const fetchSpy = jest.fn().mockImplementation(async (_u: string, init: { body: string }) => okBatch(JSON.parse(init.body).votes.length));
+        (global as { fetch?: unknown }).fetch = fetchSpy;
+        const vc = (a: string, note: string) => ({ ...cd(a, '太', '大'), note });
+        loadProofing.mockResolvedValue(okc([vc('1:1:1', '书文疑错，文意读作大'), vc('2:1:1', '图上像大'), vc('3:1:1', '备注一'), vc('4:1:1', '备注二')]));
+        render(<ProofingClient book="b1" vol="vol01" />);
+        const tiles = await screen.findAllByTestId('view-char-tile');
+        expect(tiles).toHaveLength(4);
+        expect(tiles.map(t => t.getAttribute('aria-pressed'))).toEqual(['true', 'true', 'false', 'false']);   // 备注提示别的字的两格默认剔除
+        expect(tiles[0].textContent).toContain('默認剔除');
+        await waitFor(() => expect((screen.getByTestId('view-char-confirm') as HTMLButtonElement).disabled).toBe(false));
+        expect(screen.getByTestId('view-char-confirm').textContent).toBe('確認這 2 格都是「太」，2 格剔除');
+        // 备注指出是「大」→ 一个按钮把默认剔除的两格确认成大
+        expect(screen.getByTestId('view-char-other-confirm').textContent).toContain('這 2 格（默認剔除的）都是「大」');
+        fireEvent.click(screen.getByTestId('view-char-other-confirm'));
+        await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+        const body = JSON.parse(fetchSpy.mock.calls[0][1].body);
+        expect(body.votes.map((v: { a: string; char: string; via: string; grp: string }) => [v.a, v.char, v.via, v.grp])).toEqual([['1:1:1', '大', 'group', '太太'], ['2:1:1', '大', 'group', '太太']]);
+    });
+
+    it('同字逐图确认组：默认剔除的格按备注指的字分堆（像「去」的、像「土」的各一个按钮），备注没指出字的单独填字；备注关键词在 200 字之后（noteFlag）也默认剔除', async () => {
+        const fetchSpy = jest.fn().mockImplementation(async (_u: string, init: { body: string }) => okBatch(JSON.parse(init.body).votes.length));
+        (global as { fetch?: unknown }).fetch = fetchSpy;
+        const vc = (a: string, note: string, extra: object = {}) => ({ ...cd(a, '上', '去'), note, ...extra });
+        loadProofing.mockResolvedValue(okc([vc('1:1:1', '图上像「去」'), vc('2:1:1', '图上像去'), vc('3:1:1', '图上像土'), vc('4:1:1', '备注很长', { noteFlag: true }), vc('5:1:1', '备注')]));
+        render(<ProofingClient book="b1" vol="vol01" />);
+        const tiles = await screen.findAllByTestId('view-char-tile');
+        expect(tiles.map(t => t.getAttribute('aria-pressed'))).toEqual(['true', 'true', 'true', 'true', 'false']);   // 第 4 格关键词在被截断的备注之外，靠 noteFlag 默认剔除
+        const btns = screen.getAllByTestId('view-char-other-confirm');
+        expect(btns.map(b => [b.getAttribute('data-alt'), b.textContent])).toEqual([['去', '這 2 格（默認剔除的）都是「去」'], ['土', '這 1 格（默認剔除的）都是「土」']]);
+        await waitFor(() => expect((btns[0] as HTMLButtonElement).disabled).toBe(false));
+        fireEvent.click(btns[0]);                                                          // 只把像「去」的两格定成去
+        await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+        expect(JSON.parse(fetchSpy.mock.calls[0][1].body).votes.map((v: { a: string; char: string }) => [v.a, v.char])).toEqual([['1:1:1', '去'], ['2:1:1', '去']]);
+        // 备注没指出字的格（第 4 格）单独填字
+        fireEvent.change(await screen.findByTestId('view-char-other-input'), { target: { value: '土' } });
+        expect(screen.getByTestId('view-char-free').textContent).toContain('1 格備註沒指出是哪個字');
+    });
+
+    it('同字逐图确认组：默认剔除后一堆里不足 2 格的不成组（1 格提示别的字＋1 格没提示）；全是提示别的字的格仍成组', async () => {
+        loadProofing.mockResolvedValue(okc([{ ...cd('1:1:1', '作', '俗'), note: '图上像俗' }, { ...cd('2:1:1', '作', '俗'), note: '备注' },
+            { ...cd('3:1:1', '太', '大'), note: '图上像大' }, { ...cd('4:1:1', '太', '大'), note: '文意读作大' }]));
+        render(<ProofingClient book="b1" vol="vol01" />);
+        const tiles = await screen.findAllByTestId('view-char-tile');
+        expect(tiles).toHaveLength(2);                                                    // 只有太组（两格都默认剔除）
+        expect(screen.getByTestId('view-char-groups').textContent).toContain('太');
+        expect(screen.getByTestId('view-char-groups').textContent).not.toContain('作');
+    });
+
     it('字对整簇：整簇提交失败时不留「撤銷」入口（格已恢复为待审）', async () => {
         const fetchSpy = jest.fn().mockResolvedValue({ ok: false, status: 400, json: async () => ({ success: false, error: '坏了' }) });
         (global as { fetch?: unknown }).fetch = fetchSpy;
