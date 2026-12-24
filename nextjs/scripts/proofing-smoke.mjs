@@ -15,8 +15,8 @@ import { onlyFilter } from './lib/proofing-sync-run.mjs';
 const base = DATA_ORIGIN.replace(/\/$/, '') + (process.env.PROOF_STAGING === '1' ? '/staging' : '');
 const fetchFn = async (url, { method }) => {
     const r = await fetch(url, { method, headers: { 'User-Agent': 'kaiyuanguji-web/proofing-smoke' } });
-    await r.arrayBuffer().catch(() => null);   // 读完放掉连接
-    return { ok: r.ok, status: r.status };
+    const body = await r.text().catch(() => '');   // 读完放掉连接；proof/index.json 要解析，所以连正文一起带回（lib 里 idxRes.json()）
+    return { ok: r.ok, status: r.status, json: async () => JSON.parse(body) };
 };
 const site = (process.env.SITE_BASE || SITE_ORIGIN).replace(/\/+$/, '');
 const only = onlyFilter(process.env.ONLY);
