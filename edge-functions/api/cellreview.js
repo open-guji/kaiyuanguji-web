@@ -221,8 +221,15 @@ export function validateReview(body) {
     if (cs.length > 0 && cs.length <= CANDS_SHOWN_MAX && cs.every((c) => !/\s/.test(c))) candsShown = cs.join('');
   }
   const webVer = typeof body.web_ver === 'string' && WEB_VER_RE.test(body.web_ver) ? body.web_ver : '';
-  // via：这票怎么交的，只认 group（同字归并卡上整组确认，12-22）；别的值丢掉，不拒票
-  const via = body.via === 'group' ? 'group' : '';
+  // via：这票怎么交的，只认 group（同字归并卡上整组确认，12-22）与 pair（字对整簇点选，12-24）；别的值丢掉，不拒票
+  const via = body.via === 'group' || body.via === 'pair' ? body.via : '';
+  // pair 票带簇信息（只作记录，格式不对就丢掉）：grp＝簇键（两个字）、grp_n＝提交时簇里展示的格数、grp_shown＝展示的格号（逗号分隔）
+  const grp = {};
+  if (via === 'pair') {
+    if (typeof body.grp === 'string' && [...body.grp].length === 2) grp.grp = body.grp;
+    if (Number.isInteger(body.grp_n) && body.grp_n >= 1 && body.grp_n <= 200) grp.grp_n = body.grp_n;
+    if (typeof body.grp_shown === 'string' && body.grp_shown.length <= 2000 && /^[\w:.|,-]*$/.test(body.grp_shown)) grp.grp_shown = body.grp_shown;
+  }
   let shown = '';
   if (body.shown !== undefined && body.shown !== null) {
     if (typeof body.shown !== 'string' || [...body.shown].length > SHOWN_MAX) return { error: 'shown 无效' };
@@ -252,7 +259,7 @@ export function validateReview(body) {
       pick.pick_shown = body.pick_shown;
     }
   }
-  return { value: { book, vol: normalizeVol(vol), ...(a ? { a } : {}), ...(uv.value ? { u: uv.value } : {}), ...(unkDesc ? { kind: 'unk_desc' } : {}), ...itemF, choice, ...(char ? { char } : {}), ...(alt ? { alt } : {}), ...(unk ? { unk } : {}), ...(noGlyphLib ? { no_glyph_lib: true } : {}), ...(fmtv.value ? { fmt: fmtv.value } : {}), note, shown, ...(tClient !== undefined ? { t_client: tClient } : {}), ...(candsShown ? { cands_shown: candsShown } : {}), ...(webVer ? { web_ver: webVer } : {}), ...(via ? { via } : {}), ...pick, aid: body.aid } };
+  return { value: { book, vol: normalizeVol(vol), ...(a ? { a } : {}), ...(uv.value ? { u: uv.value } : {}), ...(unkDesc ? { kind: 'unk_desc' } : {}), ...itemF, choice, ...(char ? { char } : {}), ...(alt ? { alt } : {}), ...(unk ? { unk } : {}), ...(noGlyphLib ? { no_glyph_lib: true } : {}), ...(fmtv.value ? { fmt: fmtv.value } : {}), note, shown, ...(tClient !== undefined ? { t_client: tClient } : {}), ...(candsShown ? { cands_shown: candsShown } : {}), ...(webVer ? { web_ver: webVer } : {}), ...(via ? { via } : {}), ...grp, ...pick, aid: body.aid } };
 }
 
 /** 按 IP 的固定窗口限速；max／prefix 缺省是精校的口径，charfix 传自己的（互不占名额） */

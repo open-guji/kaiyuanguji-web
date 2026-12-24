@@ -543,6 +543,18 @@ describe('批量提交 votes（同字归并整组确认，12-22）', () => {
         expect(inbox.ballots.find(b => b.vote.item === 'pi_000000000003')!.vote.via).toBeUndefined();
     });
 
+    it('字对整簇票：via=pair 带簇键、展示数、展示的格；格式不对的簇字段丢掉不拒票', async () => {
+        const res = await fn.onRequestPost(postBatch({ aid: AID, votes: [
+            vote(1, { via: 'pair', grp: '蘇蓆', grp_n: 3, grp_shown: '3:1:1,3:1:2,3:1:3' }),
+            vote(2, { via: 'pair', grp: '蘇蓆蘓', grp_n: 0, grp_shown: 'a b' }),
+            vote(3, { via: 'group', grp: '蘇蓆', grp_n: 3 })] }));
+        expect((await json(res)).success).toBe(true);
+        const v = (n: number) => inbox.ballots.find(b => b.vote.item === `pi_${String(n).padStart(12, '0')}`)!.vote;
+        expect(v(1)).toMatchObject({ via: 'pair', grp: '蘇蓆', grp_n: 3, grp_shown: '3:1:1,3:1:2,3:1:3' });
+        expect(v(2).via).toBe('pair'); expect(v(2).grp).toBeUndefined(); expect(v(2).grp_n).toBeUndefined(); expect(v(2).grp_shown).toBeUndefined();
+        expect(v(3).grp).toBeUndefined();
+    });
+
     it('票数 0 或超过上限、补描述等特殊票、aid 不一致：拒', async () => {
         expect((await fn.onRequestPost(postBatch({ aid: AID, votes: [] }))).status).toBe(400);
         expect((await fn.onRequestPost(postBatch({ aid: AID, votes: Array.from({ length: 51 }, (_, i) => vote(i + 1)) }))).status).toBe(400);

@@ -175,6 +175,11 @@ export interface PendingExtras {
     note?: string;
     /** 复审出单：这格被特意重新挂出来请人再看（pending 单上的 recheck:true） */
     recheck?: boolean;
+    /** 字对整簇（12-24，KX 出单写 doc.ask_char／cur_char）：图上要认的字（ask）与书文现在的字（cur），都是单字、互不相同；同一对（ask, cur）的格并成一簇一次选 */
+    askChar?: string;
+    curChar?: string;
+    /** 只有字对、没有「书文现为」的二选一格（doc.ask_opts=[X,Y]；KX 看不准刻形时用）：askChar＝X、curChar＝Y，簇头只问「圖上是 X 還是 Y」 */
+    pairOpts?: boolean;
     /** 这张复审卡最近一次被重新挂出的时间（毫秒；Worker 带出的 recheck_since，补框、改候选不刷新） */
     recheckSince?: number;
     /** 这格所在的、带标点专名号的句子（`sent[]` 里按 cells 找到的那句；没有就不显示） */
@@ -297,6 +302,15 @@ export function parseExtras(raw: unknown): PendingExtras {
         if (why.length) out.why = why;
     }
     if (it.recheck === true) out.recheck = true;
+    {   // 字对：两个都是单字且不同才收
+        const one = (c: unknown): string | undefined => (typeof c === 'string' && [...c].length === 1 ? c : undefined);
+        const ask = one(it.ask_char); const cur = one(it.cur_char);
+        if (ask && cur && ask !== cur) { out.askChar = ask; out.curChar = cur; }
+        else if (!ask && Array.isArray(it.ask_opts) && it.ask_opts.length === 2) {
+            const [x, y] = [one(it.ask_opts[0]), one(it.ask_opts[1])];
+            if (x && y && x !== y) { out.askChar = x; out.curChar = y; out.pairOpts = true; }
+        }
+    }
     if (typeof it.recheck_since === 'string' && Number.isFinite(Date.parse(it.recheck_since))) out.recheckSince = Date.parse(it.recheck_since);
     if (it.pending_reason !== undefined) out.pendingReason = parseReason(it.pending_reason);
     if (str(it.pending_reason_detail)) out.pendingReasonDetail = str(it.pending_reason_detail);
@@ -1330,7 +1344,11 @@ export interface ReviewDraft {
     /** 网站构建号（NEXT_PUBLIC_WEB_COMMIT 前 40 位）；页面模板改版后可追口径，submitReview 自动补 */
     web_ver?: string;
     /** 这票是怎么交的：group＝「同字归并」卡上整组确认（读者看过每格裁图、剔除不对的格后一次交）；单格卡点的不带 */
-    via?: 'group';
+    via?: 'group' | 'pair';
+    /** via=pair：字对簇的键（建议字＋书文字，如「蘇蓆」）、提交时簇里展示的格数、展示的格（格号，逗号分隔）；只作记录 */
+    grp?: string;
+    grp_n?: number;
+    grp_shown?: string;
 }
 
 /** 卡上外显的候选字拼成串（最多 8 字），没有候选返回 undefined */
@@ -1506,6 +1524,34 @@ export function sameCharGroups(cells: PendingCell[], skip: (cell: PendingCell) =
         if (arr) arr.push(cell); else m.set(c, [cell]);
     }
     return [...m.entries()].filter(([, items]) => items.length >= 2).map(([char, items]) => ({ char, items })).sort((a, b) => b.items.length - a.items.length);
+}
+
+// ---- 字对整簇（Sheldon 12-24 两次提出：审字时要能一下把整簇都选了）----
+
+/** 一簇：同一对（ask, cur）的格，如「图上是蘇还是蓆」 */
+export interface PairGroup { key: string; ask: string; cur: string; /** 二选一簇（没有「书文现为」） */ opts?: boolean; items: PendingCell[] }
+
+/**
+ * 这一格能不能进字对簇：有条目、有字对；不是切分缺陷、不是过期格、字对里没有混用字（只能按上下文判）；
+ * 已有人裁的复审格（prior）不进，免得整簇点选推翻人裁。不看识别证据：本来就是「两个字选哪个」的题，两个字都是答案。
+ */
+export function pairable(cell: PendingCell): boolean {
+    const { askChar: a, curChar: c } = cell;
+    return !!cell.item && !cell.prior && !cell.stale && !isSegDefect(cell) && !!a && !!c && a !== c
+        && !isPlaceholder(a) && !isPlaceholder(c) && !MIXED_USE_CHARS.has(a) && !MIXED_USE_CHARS.has(c);
+}
+
+/** 按字对分簇：只留 ≥2 格的簇，格多的在前；簇内保持原顺序（页序）。skip 同 sameCharGroups */
+export function pairGroups(cells: PendingCell[], skip: (cell: PendingCell) => boolean): PairGroup[] {
+    const m = new Map<string, PairGroup>();
+    for (const cell of cells) {
+        if (skip(cell) || !pairable(cell)) continue;
+        const key = `${cell.askChar}${cell.curChar}`;
+        const mk = cell.pairOpts ? `${key}?` : key;   // 二选一簇与「书文现为」簇分开（同一对字也不混）
+        const g = m.get(mk);
+        if (g) g.items.push(cell); else m.set(mk, { key, ask: cell.askChar!, cur: cell.curChar!, ...(cell.pairOpts ? { opts: true } : {}), items: [cell] });
+    }
+    return [...m.values()].filter(g => g.items.length >= 2).sort((a, b) => b.items.length - a.items.length);
 }
 
 /** 整组确认时某格的选字来源：字在这格卡上的候选里排第几（与点候选按钮同口径，己已巳卡取组内字），不在候选里的看是不是机器读字 */

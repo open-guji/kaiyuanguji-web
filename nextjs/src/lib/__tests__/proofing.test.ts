@@ -4,7 +4,7 @@
 import {
     itemFields, parsePending, parseCord, alignFacsToCord, resolveCrop, estimateBox, resolvePage, cropRect, versionKeys, pickProofingChapter, loadProofing, submitReview, candsShownOf,
     proposedChar, refCharOf, ocrUnbacked, groupable, sameCharGroups, groupPick, submitReviewBatch, evidenceDisputed, GROUP_EXCLUDED_CHARS, MIXED_USE_CHARS,
-    parseExtras, parseCands, pickFields, candSourceWord, hardPairChoices, parsePending, whyLabel, whyLabels, boxInCrop, shownCandidates, preselect, ctxWorthShowing, proofInvite,
+    parseExtras, pairGroups, parseCands, pickFields, candSourceWord, hardPairChoices, parsePending, whyLabel, whyLabels, boxInCrop, shownCandidates, preselect, ctxWorthShowing, proofInvite,
     readingOrder, cutConflict, chapterFileVariants, contextAround, attachPunct, positionIndex, pageColOf, classLabel, refOpLabel,
     isStaleDone, parseProofIndex, proofState, loadProofIndex, loadLiveCounts, applyLiveCounts, loadProofIndexLive, resetProofIndexCache, loadPendingDoc, pickChapterByStem, canonicalProofVol, ALT_MAX,
 } from '../proofing';
@@ -1086,5 +1086,28 @@ describe('isStaleDone：重新挂出／有了候选的卡重新出现，没重�
     it('parsePending 读出 recheck', () => {
         const p = parsePending({ cells: [{ cell: '1:1:1', recheck: true, recheck_since: '2026-12-23T13:00:00Z', id: 'pi_d87940921a68', ver: 9 }, { cell: '1:1:2', id: 'pi_922076666f7c', ver: 2 }] });
         expect(p.cells.map(c => [c.recheck, c.itemVer, c.recheckSince])).toEqual([[true, 9, Date.parse('2026-12-23T13:00:00Z')], [undefined, 2, undefined]]);
+    });
+});
+
+describe('字对整簇（12-24）', () => {
+    it('parseExtras 只收两个不同的单字', () => {
+        expect(parseExtras({ ask_char: '蘇', cur_char: '蓆' })).toMatchObject({ askChar: '蘇', curChar: '蓆' });
+        expect(parseExtras({ ask_char: '蘇', cur_char: '蘇' }).askChar).toBeUndefined();
+        expect(parseExtras({ ask_char: '蘇蘓', cur_char: '蓆' }).askChar).toBeUndefined();
+    });
+    it('pairGroups：按（ask,cur）分簇，≥2 格才成簇，混用字、已有人裁、切分缺陷的格不进', () => {
+        const c = (a: string, ask: string, cur: string, extra: object = {}) => ({ a, item: `pi_${a.replace(/:/g, '')}`, askChar: ask, curChar: cur, ...extra }) as never;
+        const gs = pairGroups([c('1:1:1', '蘇', '蓆'), c('1:1:2', '蘇', '蓆'), c('1:1:3', '蘇', '蓆', { prior: { c: '蓆' } }), c('1:1:4', '彙', '彚'), c('1:1:5', '己', '已'), c('1:1:6', '己', '已')], () => false);
+        expect(gs.map(g => [g.key, g.items.length])).toEqual([['蘇蓆', 2]]);
+    });
+});
+
+describe('字对整簇：二选一（ask_opts）', () => {
+    it('ask_opts 两个不同单字 → 字对，pairOpts；与「书文现为」簇分开', () => {
+        expect(parseExtras({ ask_opts: ['增', '増'] })).toMatchObject({ askChar: '增', curChar: '増', pairOpts: true });
+        expect(parseExtras({ ask_opts: ['增'] }).askChar).toBeUndefined();
+        const c = (a: string, extra: object) => ({ a, item: `pi_${a.replace(/:/g, '')}`, askChar: '增', curChar: '増', ...extra }) as never;
+        const gs = pairGroups([c('1:1:1', {}), c('1:1:2', {}), c('1:1:3', { pairOpts: true }), c('1:1:4', { pairOpts: true })], () => false);
+        expect(gs.map(g => [g.key, !!g.opts, g.items.length])).toEqual([['增増', false, 2], ['增増', true, 2]]);
     });
 });
