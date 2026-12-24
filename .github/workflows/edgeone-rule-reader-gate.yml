@@ -1,0 +1,36 @@
+name: EdgeOne rule - reader gate
+
+# 手动：管理「疑似爬虫先点继续」规则，说明见 ops/edgeone_rule_reader_gate.py。默认只看不改、只对测试站；正式站开关要 Sheldon 点头。
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: show / apply / disable / delete
+        required: true
+        default: show
+        type: choice
+        options: [show, apply, disable, delete]
+      hosts:
+        description: 域名，逗号分隔（空＝只有测试站）
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  rule:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest ops/tests/test_edgeone_rule_reader_gate.py
+      - run: python3 -m pip install --user tencentcloud-sdk-python-teo -q
+      - name: Rule
+        env:
+          TENCENT_SECRET_ID: ${{ secrets.TENCENT_SECRET_ID }}
+          TENCENT_SECRET_KEY: ${{ secrets.TENCENT_SECRET_KEY }}
+          EDGEONE_DATA_ZONE_ID: ${{ secrets.EDGEONE_DATA_ZONE_ID }}
+          MODE: ${{ inputs.mode }}
+          HOSTS: ${{ inputs.hosts }}
+        run: python3 ops/edgeone_rule_reader_gate.py
