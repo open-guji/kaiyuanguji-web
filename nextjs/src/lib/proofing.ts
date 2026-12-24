@@ -750,7 +750,10 @@ const isBox = (v: unknown): v is Box =>
 
 const asObject = (v: unknown): Record<string, unknown> | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 
-/** pending.json → 待审格列表（已校过的 `human` 不要）。坏数据不抛 */
+/**
+ * 待审单 → 待审格列表。Worker 只给「开着且没落定」的格（落定与关掉的在 Worker 就不给了），所以这里不再按 `review` 删格：
+ * 重开／补候选字／AI 放行重核的条目，doc 里还留着早先的 `review: 'human'`（12-24 实测 17 格），按它删会把该用户点的格藏起来、
+ * 而 Worker 的剩余格数还在算它们。坏数据不抛 */
 export function parsePending(raw: unknown): PendingData {
     const o = asObject(raw);
     const rawList = Array.isArray(raw) ? raw : o?.cells;
@@ -768,7 +771,6 @@ export function parsePending(raw: unknown): PendingData {
     }
     const cells: PendingCell[] = [];
     for (const cell of parseProof(list).cells.values()) {
-        if (cell.review === 'human') continue;
         const box = boxes.get(cell.a);
         cells.push({ a: cell.a, ...(cell.c ? { c: cell.c } : {}), ...(cell.cand ? { cand: cell.cand } : {}), ...(box ? { box } : {}), ...parseExtras(extras.get(cell.a)) });
     }
