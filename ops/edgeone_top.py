@@ -71,6 +71,21 @@ if zid:
         top(zid, 'l7Flow_request_statusCode', f'{cc} 状态码', flt, 10)
 
 
+# 12-24：大陆请求 24h 到 520 万（平时几十万），按国家 CN、再按 CN 里最多的浏览器 UA 细分来源
+if zid:
+    cn = [{'Key': 'country', 'Operator': 'equals', 'Value': ['CN']}]
+    ua154 = cn + [{'Key': 'ua', 'Operator': 'equals', 'Value': ['Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Safari/537.36']}]
+    for label, flt in (('CN', cn), ('CN 且 Chrome/154', ua154)):
+        print(f'\n===== 数据区 近 24h：仅 {label} =====')
+        top(zid, 'l7Flow_request_ua', f'{label} 完整 UA', flt, 8)
+        top(zid, 'l7Flow_request_domain', f'{label} 域名', flt, 6)
+        top(zid, 'l7Flow_request_url', f'{label} URL', flt, 20)
+        top(zid, 'l7Flow_request_referer', f'{label} Referer', flt, 8)
+        top(zid, 'l7Flow_request_province', f'{label} 省份', flt, 10)
+        top(zid, 'l7Flow_request_sip', f'{label} 客户端 IP', flt, 30)
+        top(zid, 'l7Flow_request_statusCode', f'{label} 状态码', flt, 6)
+
+
 # 12-22：按小时看请求量规律（固定轮询 vs 跟读者流量走），SG、CN、其余各一条；再按 UA 过滤看 Chrome/158 的 IP 与 URL
 def hourly(zid, title, filters=None, metric='l7Flow_request'):
     params = dict(StartTime=fmt(start), EndTime=fmt(end), MetricNames=[metric], Interval='hour', ZoneIds=[zid])
