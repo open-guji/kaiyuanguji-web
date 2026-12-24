@@ -674,8 +674,9 @@ function QuickReview({ groups, cropOf, onConfirm }: {
 }
 
 const GROUP_PAGE = 40;
-/** 整簇点选可撤销的分钟数（下游 land-web 对 via=pair 的票缓这么久才落书文，GM4／KX 12-24） */
-const PAIR_UNDO_MIN = 60;
+/** 整簇点选可撤销的分钟数：下游 land-web 对 via=pair 的票按点选时刻缓 60 分钟才落书文，网页留 5 分钟余量，55 分钟后收起撤销按钮（GM4 12-24）；说明再留 PAIR_NOTE_H 小时 */
+const PAIR_UNDO_MIN = 55;
+const PAIR_NOTE_H = 6;
 /** 同字归并的组按钮最多先摆几个 */
 const CHIP_SHOW = 14;
 
@@ -1470,7 +1471,7 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
         try {
             const raw = JSON.parse(localStorage.getItem(pairKey) ?? '[]') as { id: number; ts: number; char: string; grp: string; shown: string[]; keys: string[] }[];
             const byA = new Map(cells.map(c => [c.a, c]));
-            const back = (Array.isArray(raw) ? raw : []).filter(x => Date.now() - x.ts < PAIR_UNDO_MIN * 60000)
+            const back = (Array.isArray(raw) ? raw : []).filter(x => Date.now() - x.ts < PAIR_NOTE_H * 3600000)
                 .map(x => ({ id: x.id, ts: x.ts, char: x.char, grp: x.grp, shown: x.shown, cells: x.keys.flatMap(k => (byA.has(k) ? [byA.get(k)!] : [])), state: 'idle' as const }))
                 .filter(x => x.cells.length > 0);
             if (back.length) {
@@ -1739,16 +1740,18 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
                     </aside>
                     <div className="min-w-0 lg:flex-1">
                         <QuickReview groups={quickGroups} cropOf={cropOf} onConfirm={onQuickConfirm} />
-                        {pairLog.some(x => Date.now() - x.ts < PAIR_UNDO_MIN * 60000) && (
+                        {pairLog.some(x => Date.now() - x.ts < PAIR_NOTE_H * 3600000) && (
                             <div data-testid="pair-log" style={{ border: '1px solid #d9c7a6', borderRadius: 8, padding: '8px 12px', marginBottom: 12, background: '#fffdf4', fontSize: 13 }}>
-                                {pairLog.filter(x => Date.now() - x.ts < PAIR_UNDO_MIN * 60000).map(x => (
+                                {pairLog.filter(x => Date.now() - x.ts < PAIR_NOTE_H * 3600000).map(x => (
                                     <div key={x.id} data-testid="pair-log-item" style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', padding: '2px 0' }}>
                                         <span>{`剛才把 ${x.cells.length} 格定成「`}<span data-no-convert="" style={{ fontFamily: ZI_FONT }}>{zis(x.char)}</span>」{x.state === 'err' ? '（有格沒撤銷成功）' : ''}</span>
-                                        <button type="button" data-testid="pair-undo" disabled={x.state === 'busy'} onClick={() => void undoPair(x.id)} className={BTN_CLASS} style={btnStyle('small', false, x.state === 'busy')}>{x.state === 'busy' ? '撤銷中…' : '點錯了，撤銷這一簇'}</button>
+                                        {Date.now() - x.ts < PAIR_UNDO_MIN * 60000
+                                            ? <button type="button" data-testid="pair-undo" disabled={x.state === 'busy'} onClick={() => void undoPair(x.id)} className={BTN_CLASS} style={btnStyle('small', false, x.state === 'busy')}>{x.state === 'busy' ? '撤銷中…' : '點錯了，撤銷這一簇'}</button>
+                                            : <span data-testid="pair-undo-expired" style={{ fontSize: 12, color: '#8a7a66' }}>已過 55 分鐘，不能再撤銷；點錯的請逐格改，或告知整理組</span>}
                                         <button type="button" onClick={() => setPairLog(prev => prev.filter(y => y.id !== x.id))} className={BTN_CLASS} style={btnStyle('small')}>知道了</button>
                                     </div>
                                 ))}
-                                <div style={{ fontSize: 11, color: '#8a7a66' }}>整簇的票會等 60 分鐘才寫進書文；這段時間內撤銷（刷新頁面也在）是補一張「其他」票蓋過剛才的選字，格回到待審。超過 60 分鐘、已寫進書文的字不會自動改回，請告知整理組。</div>
+                                <div style={{ fontSize: 11, color: '#8a7a66' }}>整簇的票會等 60 分鐘才寫進書文；55 分鐘內可撤銷（刷新頁面也在）：補一張「其他」票蓋過剛才的選字，格回到待審。過了之後字可能已寫進書文，不會自動改回，請告知整理組。</div>
                             </div>
                         )}
                         <PairReview groups={pairClusters} cropOf={cropOf} onConfirm={onPairConfirm} />

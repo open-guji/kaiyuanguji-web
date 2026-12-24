@@ -876,7 +876,7 @@ describe('同字归并（12-22 批量确认）', () => {
         await waitFor(() => expect(screen.queryByTestId('pair-log-item')).toBeNull());
     });
 
-    it('字对整簇：撤销入口刷新页面后还在（60 分钟内、格仍在待审单上），过期的不显示', async () => {
+    it('字对整簇：撤销入口刷新页面后还在（55 分钟内可撤、格仍在待审单上），过期的只留说明', async () => {
         const pr = (a: string) => ({ ...cd(a, '蓆', '蘇'), askChar: '蘇', curChar: '蓆' });
         loadProofing.mockResolvedValue(okc([pr('1:1:1'), pr('2:1:1')]));
         localStorage.setItem('kyg-pair-log:b1:vol01', JSON.stringify([
@@ -884,8 +884,11 @@ describe('同字归并（12-22 批量确认）', () => {
             { id: 2, ts: Date.now() - 70 * 60000, char: '蓆', grp: '蘇蓆', shown: ['1:1:1'], keys: ['1:1:1'] }]));
         render(<ProofingClient book="b1" vol="vol01" />);
         const items = await screen.findAllByTestId('pair-log-item');
-        expect(items).toHaveLength(1);                                    // 70 分钟前的已过期
+        expect(items).toHaveLength(2);                                    // 10 分钟前的可撤销；70 分钟前的只剩说明
         expect(items[0].textContent).toContain('剛才把 2 格定成「蘇」');       // 9:9:9 已不在待审单上（已落字）→ 不算
+        expect(items[0].querySelector('[data-testid=pair-undo]')).toBeTruthy();
+        expect(items[1].querySelector('[data-testid=pair-undo]')).toBeNull();
+        expect(screen.getByTestId('pair-undo-expired').textContent).toContain('已過 55 分鐘');
         localStorage.clear();
     });
 
