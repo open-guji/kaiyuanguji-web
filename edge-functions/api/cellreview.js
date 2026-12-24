@@ -328,8 +328,12 @@ function cellInfo(v) {
   return v ? { kind: v.kind || 'cellreview', book: v.book, vol: v.vol, a: v.a, u: v.u, item: v.item, ver: v.ver, choice: v.choice } : {};
 }
 
-/** 批量提交一次最多几票（同字归并整组确认；前端 REVIEW_BATCH_MAX 与此一致） */
-export const BATCH_MAX = 50;
+/**
+ * 批量提交一次最多几票（同字归并／整簇确认；前端 REVIEW_BATCH_MAX＝6 分块，留余量）。
+ * 12-24 实测：一个请求里写超过 8 票，边缘函数在写完第 8 票后不再返回（整个请求 524、之后的票没写进库），
+ * 所以服务端只收 8 票以内，超了直接 400，不让票悄悄丢。
+ */
+export const BATCH_MAX = 8;
 const BATCH_WRITE_CONCURRENCY = 5;
 
 /**
@@ -340,7 +344,7 @@ const BATCH_WRITE_CONCURRENCY = 5;
 async function handleBatch(context, headers, body, rid, t0) {
   const votes = body.votes;
   if (!Array.isArray(votes) || votes.length < 1 || votes.length > BATCH_MAX) {
-    return json(headers, 400, { success: false, error: `votes 须为 1–${BATCH_MAX} 票` });
+    return json(headers, 400, { success: false, error: `votes 须为 1–${BATCH_MAX} 票（页面太旧，请刷新后再提交）` });
   }
   const checked = votes.map((raw) => {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { error: '票须为 JSON 对象' };
@@ -372,8 +376,9 @@ async function handleBatch(context, headers, body, rid, t0) {
         const i = todo[k];
         const { aid, ...rest } = checked[i].value;
         const ct = effectiveClickTime(rest.t_client, now);
-        // ts 每票错开 1ms（票 id 用它），t 仍按收到时刻压
-        const record = { v: 1, ...rest, voter, role, ...(iph ? { iph } : {}), ts: now + k, ...(ct ? { t: ct.t, ...(ct.clamped ? { t_clamped: true } : {}) } : {}) };
+        // ts＝票 id 的一部分：有可信的点选时刻就用它（同一张票重发＝同一个 id，不多出行）；
+        // 没有（老前端、t 太旧、t 晚于收到时刻被压）才用收到时刻＋下标，各票错开 1ms
+        const record = { v: 1, ...rest, voter, role, ...(iph ? { iph } : {}), ts: ct && !ct.clamped ? ct.t : now + k, ...(ct ? { t: ct.t, ...(ct.clamped ? { t_clamped: true } : {}) } : {}) };
         try { await writeBallotStrict(context, record); results[i] = { ok: true }; } catch (e) {
           logLine('error', { rid, res: 500, stage: 'write', ...cellInfo(rest), err: String((e && e.message) || e).slice(0, 200) });
           results[i] = { ok: false, error: '服务器错误' };

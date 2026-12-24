@@ -863,6 +863,33 @@ describe('同字归并（12-22 批量确认）', () => {
         expect(screen.queryByTestId('pair-log-item')).toBeNull();
     });
 
+    it('字对整簇：大簇分块顺序发（每块≤6 票、同时只一个在路上）；中间一块失败：提示「已存 X／Y」，已存的格留在撤销名单、没存的回待审', async () => {
+        let live = 0, maxLive = 0;
+        const sizes: number[] = [];
+        const fetchSpy = jest.fn().mockImplementation(async (_u: string, init: { body: string }) => {
+            const n = JSON.parse(init.body).votes.length;
+            sizes.push(n);
+            live++; maxLive = Math.max(maxLive, live);
+            await new Promise(r => setTimeout(r, 5));
+            live--;
+            if (sizes.length === 2) return { ok: false, status: 400, json: async () => ({ success: false, error: '坏了' }) };
+            return okBatch(n);
+        });
+        (global as { fetch?: unknown }).fetch = fetchSpy;
+        const pr = (i: number) => ({ ...cd(`${(i % 12) + 1}:1:${i + 1}`, '蓆', '蘇'), askChar: '蘇', curChar: '蓆' });
+        loadProofing.mockResolvedValue(okc(Array.from({ length: 14 }, (_, i) => pr(i))));
+        render(<ProofingClient book="b1" vol="vol01" />);
+        await screen.findAllByTestId('pair-tile');
+        await waitFor(() => expect(screen.getByTestId('pair-confirm-ask').textContent).toBe('這 14 格都是「蘇」'));
+        fireEvent.click(screen.getByTestId('pair-confirm-ask'));
+        await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(3));
+        expect(sizes).toEqual([6, 6, 2]);
+        expect(maxLive).toBe(1);
+        await waitFor(() => expect(screen.getByText(/已存 8／14 格，其餘 6 格沒存上/)).toBeTruthy());
+        await waitFor(() => expect(screen.getAllByTestId('pair-tile')).toHaveLength(6));    // 没存上的 6 格回到簇里
+        expect(screen.getByTestId('pair-log').textContent).toContain('8');                  // 已存的 8 格仍可撤销
+    });
+
     it('字对整簇：整簇提交失败时不留「撤銷」入口（格已恢复为待审）', async () => {
         const fetchSpy = jest.fn().mockResolvedValue({ ok: false, status: 400, json: async () => ({ success: false, error: '坏了' }) });
         (global as { fetch?: unknown }).fetch = fetchSpy;
