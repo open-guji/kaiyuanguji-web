@@ -448,7 +448,7 @@ function CellRow({ cell, imageUrl, crop, pageOnly, done, failedErr, onSubmit, co
         const flagLabel = doneFlag ? FLAG_OPTS.find(o => o.choice === doneFlag)?.label : undefined;
         const what = flagLabel ? `${flagLabel}${doneChar ? `「${zis(doneChar)}」` : ''}` : `「${zis(doneChar ?? done)}」`;
         return (
-            <li id={`cell-${cell.a}`} data-testid="cell-card" data-collapsed="1"
+            <li data-no-convert="" id={`cell-${cell.a}`} data-testid="cell-card" data-collapsed="1"
                 onClickCapture={() => onSelect(cell.a)} onFocusCapture={() => onSelect(cell.a)}
                 style={{ border: '1px solid #e3d8c4', borderRadius: 10, padding: '8px 14px', marginBottom: 8, listStyle: 'none', background: '#fffdf8', opacity: 0.75, scrollMarginTop: 96, display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', fontSize: 13, color: '#6b5a48' }}>
                 <span>{cellPlace(cell.a)}</span>
@@ -459,7 +459,7 @@ function CellRow({ cell, imageUrl, crop, pageOnly, done, failedErr, onSubmit, co
         );
     }
     return (
-        <li id={`cell-${cell.a}`} data-testid="cell-card" data-selected={selected ? '1' : undefined}
+        <li data-no-convert="" id={`cell-${cell.a}`} data-testid="cell-card" data-selected={selected ? '1' : undefined}
             onClickCapture={() => onSelect(cell.a)} onFocusCapture={() => onSelect(cell.a)}
             style={{ position: 'relative', border: selected ? '2px solid #c2410c' : '1px solid #e3d8c4', borderRadius: 10, padding: selected ? '11px 13px' : '12px 14px', marginBottom: 12, listStyle: 'none', background: '#fffdf8', opacity: done && !selected ? 0.6 : 1, scrollMarginTop: 96, display: 'flex', flexDirection: 'column', gap: 10 }}>
             {/* 头一行：位置、原因、复审、已提交（用户 11-27 定稿样稿：字号只留四档，信息排成一行） */}
@@ -478,7 +478,7 @@ function CellRow({ cell, imageUrl, crop, pageOnly, done, failedErr, onSubmit, co
                     {segDefect && imageUrl && crop ? <CellCrop src={imageUrl} crop={crop} />
                         : imageUrl && crop ? <div>
                             <CellCrop src={imageUrl} crop={crop} estimated={crop.estimated} />
-                            {crop.stale && <div data-testid="crop-stale" style={{ fontSize: 11, color: '#a60', maxWidth: 160 }}>框可能已過期（切分已更新），請以原圖為準。</div>}
+                            {crop.stale && <div data-testid="crop-stale" style={{ fontSize: 11, color: '#a60', maxWidth: 160 }}>框可能已过期（切分已更新），请以原图为准。</div>}
                             {crop.estimated && <div data-testid="crop-estimated" style={{ fontSize: 11, color: '#a60', maxWidth: 160 }}>这一格没有自己的坐标，橙色虚线是按同列相邻字推算的位置，仅供参考</div>}
                         </div>
                         : pageOnly ? <div data-testid="page-only" style={{ ...NO_IMG, color: '#a60' }}>这一格没有坐标，请在左侧整页上找{cellPlace(cell.a).replace(/第 \d+ 字.*$/, '')}</div>
@@ -646,7 +646,7 @@ function QuickReview({ groups, cropOf, onConfirm }: {
                     const on = doubt.has(cell.a);
                     const cr = cropOf(cell);
                     return (
-                        <li key={cell.a} style={{ listStyle: 'none' }}>
+                        <li data-no-convert="" key={cell.a} style={{ listStyle: 'none' }}>
                             <button type="button" data-testid="quick-tile" aria-pressed={on} disabled={busy} onClick={() => toggle(cell.a)}
                                 title={`${cellPlace(cell.a)}：建议「${shownZi(char)}」${on ? '（已标存疑，再点取消）' : '（点一下标存疑）'}`}
                                 style={{ width: '100%', padding: 3, borderRadius: 6, cursor: busy ? 'default' : 'pointer', position: 'relative',
@@ -806,7 +806,7 @@ function StackRow({ members, onSubmit, selected, onSelect, onSplit }: {
     const anchors = members.slice(1).map(m => <span key={m.cell.a} id={`cell-${m.cell.a}`} aria-hidden style={{ position: 'absolute', top: 0 }} />);
     if (allDone && !selected) {
         return (
-            <li id={`cell-${first.a}`} data-testid="stack-card" data-collapsed="1"
+            <li data-no-convert="" id={`cell-${first.a}`} data-testid="stack-card" data-collapsed="1"
                 onClickCapture={() => onSelect(first.a)} onFocusCapture={() => onSelect(first.a)}
                 style={{ position: 'relative', border: '1px solid #e3d8c4', borderRadius: 10, padding: '8px 14px', marginBottom: 8, listStyle: 'none', background: '#fffdf8', opacity: 0.75, scrollMarginTop: 96, display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', fontSize: 13, color: '#6b5a48' }}>
                 {anchors}
@@ -818,7 +818,7 @@ function StackRow({ members, onSubmit, selected, onSelect, onSplit }: {
         );
     }
     return (
-        <li id={`cell-${first.a}`} data-testid="stack-card" data-selected={selected ? '1' : undefined}
+        <li data-no-convert="" id={`cell-${first.a}`} data-testid="stack-card" data-selected={selected ? '1' : undefined}
             onClickCapture={() => onSelect(first.a)} onFocusCapture={() => onSelect(first.a)}
             style={{ position: 'relative', border: selected ? '2px solid #c2410c' : '1px solid #e3d8c4', borderRadius: 10, padding: selected ? '11px 13px' : '12px 14px', marginBottom: 12, listStyle: 'none', background: '#fffdf8', scrollMarginTop: 96, display: 'flex', flexDirection: 'column', gap: 10 }}>
             {anchors}

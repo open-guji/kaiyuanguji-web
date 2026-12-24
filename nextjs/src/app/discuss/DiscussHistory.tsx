@@ -35,6 +35,11 @@ function useTitles(books: string[]) {
     return titles;
 }
 
+/** 一句话里「…」括着的是读者选的字、改的字等数据：加 data-no-convert，简体界面也原样显示（蘇／蘓、從／从 不能并成一个字），括外的固定文本照旧随繁简转换 */
+function quotedAsData(text: string): React.ReactNode {
+    return text.split(/(「[^」]*」)/).map((part, i) => (i % 2 === 1 ? <span key={i} data-no-convert="">{part}</span> : part));
+}
+
 export default function DiscussHistory() {
     useDiscussTitle(['討論歷史']);
     const { state } = useMember({ verify: true });
@@ -89,7 +94,7 @@ export default function DiscussHistory() {
                                             {d.tag}{it.book && <> · <Link href={hrefOfHistory(it)} className="underline">{convert(titles[it.book] || it.book)}{it.vol ? ` · 第 ${it.vol.replace(/^vol/i, '').replace(/^0+(?=.)/, '')} 冊` : ''}</Link></>}
                                             {it.ts ? ` · ${stamp(it.ts).slice(11)}` : ''}
                                         </div>
-                                        <div className="mt-1">{it.t === 'feedback' ? <Link href={hrefOfHistory(it)} className="underline">{d.head}</Link> : d.head}</div>
+                                        <div className="mt-1">{it.t === 'feedback' ? <Link href={hrefOfHistory(it)} className="underline">{quotedAsData(d.head)}</Link> : quotedAsData(d.head)}</div>
                                         {d.body && <p className="og-fb-body my-1 text-[13px]" data-no-convert style={{ color: 'var(--color-ink-2)' }}>{d.body.length > 200 ? `${d.body.slice(0, 200)}…` : d.body}</p>}
                                         {it.t === 'feedback' && it.reply && <p className="my-1 text-[13px]" style={{ color: 'var(--color-ink-2)' }}>站方回覆：{it.reply}</p>}
                                     </div>
