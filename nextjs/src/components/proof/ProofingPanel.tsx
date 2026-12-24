@@ -705,7 +705,9 @@ function SameCharReview({ groups, cropOf, onConfirm, view = false }: {
     const [noImg, setNoImg] = useState<Set<string>>(new Set());
     const [back, setBack] = useState<Set<string>>(new Set());     // 逐图确认组：备注提示可能是别的字、本来默认剔除，读者看过图后又点回来的格
     const [other, setOther] = useState('');                       // 逐图确认组：「都是别的字」填的字
-    const live = groups.map(g => ({ ...g, items: g.items.filter(c => !passed.has(c.a)) })).filter(g => g.items.length >= 2);
+    // 逐图确认组：备注提示别的字的格（默认剔除）与没提示的格各算一堆，两堆里至少一堆有 2 格才成组（默认剔除后只剩 1 格的不成组，KX 12-24）
+    const bucketOk = (items: PendingCell[]) => items.filter(c => flaggedNote(c.note)).length >= 2 || items.filter(c => !flaggedNote(c.note)).length >= 2;
+    const live = groups.map(g => ({ ...g, items: g.items.filter(c => !passed.has(c.a)) })).filter(g => (view ? bucketOk(g.items) && g.items.length >= 2 : g.items.length >= 2));
     if (!live.length) return null;
     const gid = (x: { char: string; key?: string }) => x.key ?? x.char;
     const g = live.find(x => gid(x) === gc) ?? live[0];
@@ -717,6 +719,8 @@ function SameCharReview({ groups, cropOf, onConfirm, view = false }: {
     const okItems = page.filter(c => !isOut(c) && (!view || ready.has(c.a)));
     const waiting = view ? page.filter(c => !isOut(c) && !ready.has(c.a) && !noImg.has(c.a)).length : 0;
     const outCount = page.filter(isOut).length;
+    // 「都是別的字」作用于备注提示别的字、默认剔除且没被读者另行剔除的格（太组 7 格默认全剔除，仍能一次填成「大」）
+    const otherItems = view ? page.filter(c => flaggedNote(c.note) && !back.has(c.a) && !out.has(c.a) && ready.has(c.a)) : [];
     const toggle = (cell: PendingCell) => {
         const a = cell.a;
         if (isOut(cell)) { setOut(prev => { const n = new Set(prev); n.delete(a); return n; }); setBack(prev => new Set(prev).add(a)); }
@@ -724,10 +728,10 @@ function SameCharReview({ groups, cropOf, onConfirm, view = false }: {
     };
     const resetPick = () => { setOut(new Set()); setBack(new Set()); setOther(''); };
     const otherCh = [...other.trim()].length === 1 ? other.trim() : '';
-    const confirm = (char: string = g.char) => {
-        const rejected = onConfirm(okItems.map(cell => ({ cell, char })), view ? { grp: `${g.char}${g.char}`, shown: page.map(c => rawA(c.a)), via: 'group' } : undefined);
+    const confirm = (char: string = g.char, items: PendingCell[] = okItems) => {
+        const rejected = onConfirm(items.map(cell => ({ cell, char })), view ? { grp: `${g.char}${g.char}`, shown: page.map(c => rawA(c.a)), via: 'group' } : undefined);
         setErr(rejected ? `有 ${rejected} 格交不了（缺條目編號或字格編號衝突），已留在下面逐格處理` : null);
-        setPassed(prev => new Set([...prev, ...page.filter(c => isOut(c) || noImg.has(c.a)).map(c => c.a)]));
+        setPassed(prev => new Set([...prev, ...page.filter(c => (isOut(c) && !items.includes(c)) || noImg.has(c.a)).map(c => c.a)]));
         resetPick();
     };
     return (
@@ -735,7 +739,7 @@ function SameCharReview({ groups, cropOf, onConfirm, view = false }: {
             <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap' }}>
                 <b style={{ fontSize: 16 }}>{view ? '同字逐圖確認' : '同字歸並'}</b>
                 <span style={{ fontSize: 12, color: '#666' }}>{view
-                    ? '現字就是識別首位、但有備註或證據不全的格，同一冊同一個字排在一起。請逐張看圖（備註在圖下），不是這個字的點一下剔除，其餘整組確認一次；備註提示「文意讀作」「圖上像」之類可能是別的字的格默認剔除。這些格若看圖都是同一個別的字，可在下面填字、確認成那個字。剔除的格留在下面逐格細看。'
+                    ? '現字就是識別首位、但有備註或證據不全的格，同一冊同一個字排在一起。請逐張看圖（備註在圖下），不是這個字的點一下剔除，其餘整組確認一次；備註提示「文意讀作」「圖上像」之類可能是別的字的格默認剔除。默認剔除的格若看圖都是同一個別的字，可在下面填字、確認成那個字（不想算進去的格先點一下剔除）。剔除的格留在下面逐格細看。'
                     : '建議是同一個字的格排在一起。對著圖看一遍，不是這個字的點一下剔除，其餘一次確認；剔除的格留在下面逐格細看。'}</span>
             </div>
             <div data-testid={view ? 'view-char-groups' : 'same-char-groups'} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
@@ -787,9 +791,9 @@ function SameCharReview({ groups, cropOf, onConfirm, view = false }: {
                         <span style={{ fontSize: 12, color: '#666' }}>都是別的字：</span>
                         <input data-testid="view-char-other-input" value={other} onChange={e => setOther(e.target.value)} maxLength={4} placeholder="填一個字" aria-label="都是別的字"
                             style={{ width: 64, padding: '2px 6px', border: '1px solid #ccc', borderRadius: 4, fontFamily: ZI_FONT, fontSize: 16 }} />
-                        <button type="button" data-testid="view-char-other-confirm" disabled={!okItems.length || waiting > 0 || !otherCh} onClick={() => confirm(otherCh)} className={BTN_CLASS}
-                            style={btnStyle('small', false, !okItems.length || waiting > 0 || !otherCh)}>
-                            {otherCh ? <>{`這 ${okItems.length} 格都是「`}<span data-no-convert="">{zis(otherCh)}</span>」</> : '這些格都是別的字'}
+                        <button type="button" data-testid="view-char-other-confirm" disabled={!otherItems.length || waiting > 0 || !otherCh} onClick={() => confirm(otherCh, otherItems)} className={BTN_CLASS}
+                            style={btnStyle('small', false, !otherItems.length || waiting > 0 || !otherCh)}>
+                            {otherCh ? <>{`這 ${otherItems.length} 格（默認剔除的）都是「`}<span data-no-convert="">{zis(otherCh)}</span>」</> : `${otherItems.length} 格默認剔除的都是別的字`}
                         </button>
                     </span>
                 )}
