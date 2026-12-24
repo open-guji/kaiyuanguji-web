@@ -16,11 +16,23 @@ export function loadPageImage(url: string): Promise<HTMLImageElement | null> {
     if (!p) {
         // 本站图：原宽档（放大档）多数书已删，取不到就退阅读档（1200 宽，按比例截，框照样对得上）
         const read = readingTierOf(url);
-        p = commonsResolver(url) ?? plain(url).then(img => img ?? (read ? plain(read) : null));
+        const once = () => commonsResolver(url) ?? plain(url).then(img => img ?? (read ? plain(read) : null));
+        // 整簇一屏几十格、几十页同时开（12-24 测试站 Commons 对康熙 04 册大批 429、字图成灰块）：同时最多 LOAD_MAX 页在取，取不到隔一会儿再试一次
+        p = gate(async () => (await once()) ?? (await new Promise(r => setTimeout(r, RETRY_MS)), await once()));
         imageCache.set(url, p);
         p.then(img => { if (!img) imageCache.delete(url); });
     }
     return p;
+}
+
+const LOAD_MAX = 4;
+const RETRY_MS = 1500;
+let running = 0;
+const waiting: (() => void)[] = [];
+async function gate<T>(job: () => Promise<T>): Promise<T> {
+    if (running >= LOAD_MAX) await new Promise<void>(r => waiting.push(r));
+    running++;
+    try { return await job(); } finally { running--; waiting.shift()?.(); }
 }
 
 function plain(url: string): Promise<HTMLImageElement | null> {
