@@ -674,6 +674,9 @@ function QuickReview({ groups, cropOf, onConfirm }: {
 }
 
 const GROUP_PAGE = 40;
+/** 整簇点选可撤销的分钟数：下游 land-web 对 via=pair 的票按点选时刻缓 60 分钟才落书文，网页留 5 分钟余量，55 分钟后收起撤销按钮（GM4 12-24）；说明再留 PAIR_NOTE_H 小时 */
+const PAIR_UNDO_MIN = 55;
+const PAIR_NOTE_H = 6;
 /** 同字归并的组按钮最多先摆几个 */
 const CHIP_SHOW = 14;
 
@@ -1285,7 +1288,7 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
         if (nextDefer) writeDefer(book, v, nextDefer.filter(k => mine(k) && itemOf.has(k)).map(k => itemOf.get(k)!));
     }, [merged, book]);
 
-    type SubmitFields = { choice: ReviewChoice; char?: string; alt?: string; note?: string; pick?: Pick; worn?: boolean; fmt?: CellFmt; t?: number; via?: 'group' | 'pair'; grp?: string; grp_n?: number; grp_shown?: string };
+    type SubmitFields = { choice: ReviewChoice; char?: string; alt?: string; note?: string; pick?: Pick; worn?: boolean; fmt?: CellFmt; t?: number; via?: 'group' | 'pair' | 'pair_undo'; grp?: string; grp_n?: number; grp_shown?: string };
     /** 一格的提交内容；这格交不了（缺条目、字格编号与框冲突）返回错误文案 */
     const buildDraft = useCallback((cell: PendingCell, fields: SubmitFields): { draft: ReviewDraft } | { error: string } => {
         if (!cell.item) return { error: '这一格缺少条目编号，请刷新页面后再提交' };
@@ -1455,9 +1458,81 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
         if (sent.length) setHiddenDone(prev => new Set([...prev, ...sent]));   // 确认过的收起，和快速确认一样
         return rejected;
     }, [submitGroupOptimistic]);
+    // 刚确认的整簇（最近 3 次），供「撤銷這一簇」：撤销＝给每格补一张 unsure 票（按条目＋投票人取最新，盖过选字票），本机把这些格恢复为待审
+    // 本机留 PAIR_UNDO_MIN 分钟（刷新页面也在；落字前才撤得掉：整簇票下游缓 60 分钟再落书文）；刷新后按格号对回仍在待审单上的格，已被落字的格不在单上、就不列
+    type PairLogEntry = { id: number; ts: number; char: string; cells: PendingCell[]; grp: string; shown: string[]; state: 'idle' | 'busy' | 'err' };
+    const [pairLog, setPairLog] = useState<PairLogEntry[]>([]);
+    const pairSeq = useRef(0);
+    const pairKey = `kyg-pair-log:${book}:${vol}`;
+    const pairRestored = useRef(false);
+    useEffect(() => {
+        if (pairRestored.current || !cells.length) return;
+        pairRestored.current = true;
+        try {
+            const raw = JSON.parse(localStorage.getItem(pairKey) ?? '[]') as { id: number; ts: number; char: string; grp: string; shown: string[]; keys: string[] }[];
+            const byA = new Map(cells.map(c => [c.a, c]));
+            const back = (Array.isArray(raw) ? raw : []).filter(x => Date.now() - x.ts < PAIR_NOTE_H * 3600000)
+                .map(x => ({ id: x.id, ts: x.ts, char: x.char, grp: x.grp, shown: x.shown, cells: x.keys.flatMap(k => (byA.has(k) ? [byA.get(k)!] : [])), state: 'idle' as const }))
+                .filter(x => x.cells.length > 0);
+            if (back.length) {
+                pairSeq.current = Math.max(pairSeq.current, ...back.map(x => x.id));
+                setPairLog(prev => [...back, ...prev].slice(-3));
+            }
+        } catch { /* 坏存档当没有 */ }
+    }, [cells, pairKey]);
+    // 提交没成功的格（已恢复为待审）不该留在撤销名单里：整簇里哪格失败就把哪格从名单拿掉，拿空了整条去掉
+    useEffect(() => {
+        const bad = Object.keys(failed);
+        if (!bad.length) return;
+        setPairLog(prev => {
+            if (!prev.some(x => x.cells.some(c => bad.includes(c.a)))) return prev;
+            return prev.map(x => ({ ...x, cells: x.cells.filter(c => !bad.includes(c.a)) })).filter(x => x.cells.length > 0);
+        });
+    }, [failed]);
+    useEffect(() => {
+        if (!pairRestored.current) return;
+        try { localStorage.setItem(pairKey, JSON.stringify(pairLog.map(x => ({ id: x.id, ts: x.ts, char: x.char, grp: x.grp, shown: x.shown, keys: x.cells.map(c => c.a) })))); } catch { /* 存不了就算了 */ }
+    }, [pairLog, pairKey]);
+    const undoPair = useCallback(async (id: number) => {
+        const ent = pairLog.find(x => x.id === id);
+        if (!ent || ent.state === 'busy') return;
+        setPairLog(prev => prev.map(x => (x.id === id ? { ...x, state: 'busy' } : x)));
+        const clickT = Date.now();
+        const built = ent.cells.map(cell => buildDraft(cell, { choice: 'unsure', note: '撤销整簇点选', t: clickT, via: 'pair_undo', grp: ent.grp, grp_n: ent.shown.length, grp_shown: ent.shown.join(',') }));
+        const items = ent.cells.map((cell, i) => ({ cell, b: built[i] })).filter((x): x is { cell: PendingCell; b: { draft: ReviewDraft } } => 'draft' in x.b);
+        const errs: (string | null)[] = [];
+        // 走同一个提交队列：排在这几格上一次选字票之后，没发完的先发完再撤
+        const q = queue.current!;
+        for (let from = 0; from < items.length; from += REVIEW_BATCH_MAX) {
+            const chunk = items.slice(from, from + REVIEW_BATCH_MAX);
+            let req: Promise<(string | null)[]> | null = null;
+            const send = () => (req ??= submitReviewBatch(chunk.map(x => x.b.draft), getAid()));
+            const res = await Promise.all(chunk.map(({ cell }, k) => q.enqueue(cell.a, async () => (await send())[k]).then(r => (r.skipped ? null : r.err))));
+            errs.push(...res);
+        }
+        const okCells = items.filter((_, i) => !errs[i]).map(x => x.cell);
+        const bad = ent.cells.length - okCells.length;
+        if (okCells.length) {
+            const keys = new Set(okCells.map(c => c.a));
+            for (const c of okCells) acked.current.set(c.a, null);
+            setDone(prev => { const n = { ...prev }; for (const k of keys) delete n[k]; return n; });
+            setHiddenDone(prev => { const n = new Set(prev); for (const k of keys) n.delete(k); return n; });
+            for (const v of new Set(okCells.map(c => volOf(c)))) {
+                const gone = new Set(okCells.filter(c => volOf(c) === v).map(c => c.item));
+                const cur = readDone(book, v);
+                writeDone(book, v, Object.fromEntries(Object.entries(cur).filter(([item]) => !gone.has(item))));
+            }
+        }
+        setPairLog(prev => bad ? prev.map(x => (x.id === id ? { ...x, cells: ent.cells.filter(c => !okCells.includes(c)), state: 'err' } : x)) : prev.filter(x => x.id !== id));
+        if (bad) setToast(prev => ({ n: (prev?.n ?? 0) + 1, msg: `有 ${bad} 格没撤销成功，可以再点一次「撤銷」` }));
+    }, [pairLog, buildDraft, volOf, book]);
     const onPairConfirm = useCallback((items: { cell: PendingCell; char: string }[], meta: { grp: string; shown: string[] }): number => {
         const { sent, rejected } = submitGroupOptimistic(items, meta);
-        if (sent.length) setHiddenDone(prev => new Set([...prev, ...sent]));
+        if (sent.length) {
+            setHiddenDone(prev => new Set([...prev, ...sent]));
+            const ss = new Set(sent);
+            setPairLog(prev => [...prev, { id: ++pairSeq.current, ts: Date.now(), char: items[0].char, cells: items.map(i => i.cell).filter(c => ss.has(c.a)), grp: meta.grp, shown: meta.shown, state: 'idle' as const }].slice(-3));
+        }
         return rejected;
     }, [submitGroupOptimistic]);
     const pages = Math.max(1, Math.ceil(shown.length / PAGE_SIZE));
@@ -1665,6 +1740,20 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
                     </aside>
                     <div className="min-w-0 lg:flex-1">
                         <QuickReview groups={quickGroups} cropOf={cropOf} onConfirm={onQuickConfirm} />
+                        {pairLog.some(x => Date.now() - x.ts < PAIR_NOTE_H * 3600000) && (
+                            <div data-testid="pair-log" style={{ border: '1px solid #d9c7a6', borderRadius: 8, padding: '8px 12px', marginBottom: 12, background: '#fffdf4', fontSize: 13 }}>
+                                {pairLog.filter(x => Date.now() - x.ts < PAIR_NOTE_H * 3600000).map(x => (
+                                    <div key={x.id} data-testid="pair-log-item" style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', padding: '2px 0' }}>
+                                        <span>{`剛才把 ${x.cells.length} 格定成「`}<span data-no-convert="" style={{ fontFamily: ZI_FONT }}>{zis(x.char)}</span>」{x.state === 'err' ? '（有格沒撤銷成功）' : ''}</span>
+                                        {Date.now() - x.ts < PAIR_UNDO_MIN * 60000
+                                            ? <button type="button" data-testid="pair-undo" disabled={x.state === 'busy'} onClick={() => void undoPair(x.id)} className={BTN_CLASS} style={btnStyle('small', false, x.state === 'busy')}>{x.state === 'busy' ? '撤銷中…' : '點錯了，撤銷這一簇'}</button>
+                                            : <span data-testid="pair-undo-expired" style={{ fontSize: 12, color: '#8a7a66' }}>已過 55 分鐘，不能再撤銷；點錯的請逐格改，或告知整理組</span>}
+                                        <button type="button" onClick={() => setPairLog(prev => prev.filter(y => y.id !== x.id))} className={BTN_CLASS} style={btnStyle('small')}>知道了</button>
+                                    </div>
+                                ))}
+                                <div style={{ fontSize: 11, color: '#8a7a66' }}>整簇的票會等 60 分鐘才寫進書文；55 分鐘內可撤銷（刷新頁面也在）：補一張「其他」票蓋過剛才的選字，格回到待審。過了之後字可能已寫進書文，不會自動改回，請告知整理組。</div>
+                            </div>
+                        )}
                         <PairReview groups={pairClusters} cropOf={cropOf} onConfirm={onPairConfirm} />
                         <SameCharReview groups={sameGroups} cropOf={cropOf} onConfirm={onGroupConfirm} />
                         <div style={{ display: 'flex', gap: '4px 16px', flexWrap: 'wrap', alignItems: 'center', marginBottom: 8, fontSize: 12.5, color: 'var(--color-ink-3)' }}>
