@@ -674,6 +674,8 @@ function QuickReview({ groups, cropOf, onConfirm }: {
 }
 
 const GROUP_PAGE = 40;
+/** 整簇点选可撤销的分钟数（下游 land-web 对 via=pair 的票缓这么久才落书文，GM4／KX 12-24） */
+const PAIR_UNDO_MIN = 60;
 /** 同字归并的组按钮最多先摆几个 */
 const CHIP_SHOW = 14;
 
@@ -1456,8 +1458,31 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
         return rejected;
     }, [submitGroupOptimistic]);
     // 刚确认的整簇（最近 3 次），供「撤銷這一簇」：撤销＝给每格补一张 unsure 票（按条目＋投票人取最新，盖过选字票），本机把这些格恢复为待审
-    const [pairLog, setPairLog] = useState<{ id: number; char: string; cells: PendingCell[]; grp: string; shown: string[]; state: 'idle' | 'busy' | 'err' }[]>([]);
+    // 本机留 PAIR_UNDO_MIN 分钟（刷新页面也在；落字前才撤得掉：整簇票下游缓 60 分钟再落书文）；刷新后按格号对回仍在待审单上的格，已被落字的格不在单上、就不列
+    type PairLogEntry = { id: number; ts: number; char: string; cells: PendingCell[]; grp: string; shown: string[]; state: 'idle' | 'busy' | 'err' };
+    const [pairLog, setPairLog] = useState<PairLogEntry[]>([]);
     const pairSeq = useRef(0);
+    const pairKey = `kyg-pair-log:${book}:${vol}`;
+    const pairRestored = useRef(false);
+    useEffect(() => {
+        if (pairRestored.current || !cells.length) return;
+        pairRestored.current = true;
+        try {
+            const raw = JSON.parse(localStorage.getItem(pairKey) ?? '[]') as { id: number; ts: number; char: string; grp: string; shown: string[]; keys: string[] }[];
+            const byA = new Map(cells.map(c => [c.a, c]));
+            const back = (Array.isArray(raw) ? raw : []).filter(x => Date.now() - x.ts < PAIR_UNDO_MIN * 60000)
+                .map(x => ({ id: x.id, ts: x.ts, char: x.char, grp: x.grp, shown: x.shown, cells: x.keys.flatMap(k => (byA.has(k) ? [byA.get(k)!] : [])), state: 'idle' as const }))
+                .filter(x => x.cells.length > 0);
+            if (back.length) {
+                pairSeq.current = Math.max(pairSeq.current, ...back.map(x => x.id));
+                setPairLog(prev => [...back, ...prev].slice(-3));
+            }
+        } catch { /* 坏存档当没有 */ }
+    }, [cells, pairKey]);
+    useEffect(() => {
+        if (!pairRestored.current) return;
+        try { localStorage.setItem(pairKey, JSON.stringify(pairLog.map(x => ({ id: x.id, ts: x.ts, char: x.char, grp: x.grp, shown: x.shown, keys: x.cells.map(c => c.a) })))); } catch { /* 存不了就算了 */ }
+    }, [pairLog, pairKey]);
     const undoPair = useCallback(async (id: number) => {
         const ent = pairLog.find(x => x.id === id);
         if (!ent || ent.state === 'busy') return;
@@ -1496,7 +1521,7 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
         if (sent.length) {
             setHiddenDone(prev => new Set([...prev, ...sent]));
             const ss = new Set(sent);
-            setPairLog(prev => [...prev, { id: ++pairSeq.current, char: items[0].char, cells: items.map(i => i.cell).filter(c => ss.has(c.a)), grp: meta.grp, shown: meta.shown, state: 'idle' as const }].slice(-3));
+            setPairLog(prev => [...prev, { id: ++pairSeq.current, ts: Date.now(), char: items[0].char, cells: items.map(i => i.cell).filter(c => ss.has(c.a)), grp: meta.grp, shown: meta.shown, state: 'idle' as const }].slice(-3));
         }
         return rejected;
     }, [submitGroupOptimistic]);
@@ -1705,16 +1730,16 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
                     </aside>
                     <div className="min-w-0 lg:flex-1">
                         <QuickReview groups={quickGroups} cropOf={cropOf} onConfirm={onQuickConfirm} />
-                        {pairLog.length > 0 && (
+                        {pairLog.some(x => Date.now() - x.ts < PAIR_UNDO_MIN * 60000) && (
                             <div data-testid="pair-log" style={{ border: '1px solid #d9c7a6', borderRadius: 8, padding: '8px 12px', marginBottom: 12, background: '#fffdf4', fontSize: 13 }}>
-                                {pairLog.map(x => (
+                                {pairLog.filter(x => Date.now() - x.ts < PAIR_UNDO_MIN * 60000).map(x => (
                                     <div key={x.id} data-testid="pair-log-item" style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', padding: '2px 0' }}>
                                         <span>{`剛才把 ${x.cells.length} 格定成「`}<span data-no-convert="" style={{ fontFamily: ZI_FONT }}>{zis(x.char)}</span>」{x.state === 'err' ? '（有格沒撤銷成功）' : ''}</span>
                                         <button type="button" data-testid="pair-undo" disabled={x.state === 'busy'} onClick={() => void undoPair(x.id)} className={BTN_CLASS} style={btnStyle('small', false, x.state === 'busy')}>{x.state === 'busy' ? '撤銷中…' : '點錯了，撤銷這一簇'}</button>
                                         <button type="button" onClick={() => setPairLog(prev => prev.filter(y => y.id !== x.id))} className={BTN_CLASS} style={btnStyle('small')}>知道了</button>
                                     </div>
                                 ))}
-                                <div style={{ fontSize: 11, color: '#8a7a66' }}>撤銷是補一張「其他」票蓋過剛才的選字，格回到待審；已被整理流程寫進書文的字不會因此改回，請告知整理組。</div>
+                                <div style={{ fontSize: 11, color: '#8a7a66' }}>整簇的票會等 60 分鐘才寫進書文；這段時間內撤銷（刷新頁面也在）是補一張「其他」票蓋過剛才的選字，格回到待審。超過 60 分鐘、已寫進書文的字不會自動改回，請告知整理組。</div>
                             </div>
                         )}
                         <PairReview groups={pairClusters} cropOf={cropOf} onConfirm={onPairConfirm} />

@@ -857,9 +857,23 @@ describe('同字归并（12-22 批量确认）', () => {
         fireEvent.click(await screen.findByTestId('pair-undo'));
         await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2));
         const undo = JSON.parse(fetchSpy.mock.calls[1][1].body);
+        expect(undo.votes.every((v: { char?: string }) => v.char === undefined)).toBe(true);   // 撤销票不带 char（带了会被下游挂起成 guess）
         expect(undo.votes.map((v: { a: string; choice: string; via: string; grp: string }) => [v.a, v.choice, v.via, v.grp])).toEqual([['1:1:1', 'unsure', 'pair_undo', '蘇蓆'], ['2:1:1', 'unsure', 'pair_undo', '蘇蓆']]);
         await waitFor(() => expect(screen.getAllByTestId('pair-tile')).toHaveLength(2));   // 两格回到簇里
         expect(screen.queryByTestId('pair-log-item')).toBeNull();
+    });
+
+    it('字对整簇：撤销入口刷新页面后还在（60 分钟内、格仍在待审单上），过期的不显示', async () => {
+        const pr = (a: string) => ({ ...cd(a, '蓆', '蘇'), askChar: '蘇', curChar: '蓆' });
+        loadProofing.mockResolvedValue(okc([pr('1:1:1'), pr('2:1:1')]));
+        localStorage.setItem('kyg-pair-log:b1:vol01', JSON.stringify([
+            { id: 1, ts: Date.now() - 10 * 60000, char: '蘇', grp: '蘇蓆', shown: ['1:1:1', '2:1:1'], keys: ['1:1:1', '2:1:1', '9:9:9'] },
+            { id: 2, ts: Date.now() - 70 * 60000, char: '蓆', grp: '蘇蓆', shown: ['1:1:1'], keys: ['1:1:1'] }]));
+        render(<ProofingClient book="b1" vol="vol01" />);
+        const items = await screen.findAllByTestId('pair-log-item');
+        expect(items).toHaveLength(1);                                    // 70 分钟前的已过期
+        expect(items[0].textContent).toContain('剛才把 2 格定成「蘇」');       // 9:9:9 已不在待审单上（已落字）→ 不算
+        localStorage.clear();
     });
 
     it('建议同字的格排成一组（≥2 格才有）；剔除一格后确认：一个请求交其余各格，每票带 via=group、各自候选名次，剔除的留在下面逐格卡', async () => {
