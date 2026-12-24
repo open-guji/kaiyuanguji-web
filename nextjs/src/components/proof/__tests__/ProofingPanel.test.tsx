@@ -12,6 +12,11 @@ jest.mock('next/navigation', () => ({ useRouter: () => ({ replace: routerReplace
 jest.mock('book-index-ui', () => ({ createTextApi: () => ({}), adaptCharCord: () => [] }));
 jest.mock('@/lib/transport', () => ({ getTransport: () => ({}) }));
 jest.mock('@/components/common/SourceContext', () => ({ useSource: () => ({ source: 'cos' }) }));
+// 裁图：jsdom 里图不会加载；桩按 src 里带 broken 的算「没取到」，其余算画好
+jest.mock('@/components/proof/CellCrop', () => {
+    const React = require('react');
+    return { __esModule: true, default: ({ src, onResult }: { src: string; onResult?: (ok: boolean) => void }) => { React.useEffect(() => { onResult?.(!src.includes('broken')); }, []); return React.createElement('canvas'); }, loadPageImage: async () => null, readingTierOf: () => null, BIG_CARD: 120, PAD_SMALL: 0.35, PAD_BIG: 0.5, OUTSIDE_DIM: 0.3 };
+});
 jest.mock('@/lib/text-file', () => ({ getJson: async () => null }));
 jest.mock('@/lib/facsimile', () => ({ loadFacsimile: (...a: unknown[]) => loadFacsimile(...a) }));
 jest.mock('@/lib/proofing', () => ({ ...jest.requireActual('@/lib/proofing'), loadProofing: (...a: unknown[]) => loadProofing(...a), loadProofIndex: () => loadProofIndex(), loadProofIndexLive: () => loadProofIndex() }));
@@ -803,6 +808,40 @@ describe('同字归并（12-22 批量确认）', () => {
     // 每页都有书影（同字归并只收书影取得到的格）
     beforeEach(() => { loadFacsimile.mockResolvedValue(Array.from({ length: 12 }, (_, i) => { const seq = String(i + 1).padStart(4, '0'); return { seq, url: `https://x/${seq}/1200.webp`, hiresUrl: `https://x/${seq}/1000.webp`, width: 1000, height: 1500 }; })); });
     const okBatch = (n: number) => ({ ok: true, status: 200, json: async () => ({ success: true, results: Array.from({ length: n }, () => ({ ok: true })) }) });
+
+    it('字对整簇：同一对（ask,cur）的格一簇，剔除一格后一次确认成「图上的字」：每票 via=pair、带簇键与当时展示的格；不进同字归并', async () => {
+        const fetchSpy = jest.fn().mockResolvedValue(okBatch(2));
+        (global as { fetch?: unknown }).fetch = fetchSpy;
+        const pr = (a: string, ask: string, cur: string) => ({ ...cd(a, cur, ask), askChar: ask, curChar: cur, note: `异体字：图上是${ask}还是${cur}？` });
+        loadProofing.mockResolvedValue(okc([pr('3:1:1', '蘇', '蓆'), pr('3:1:2', '蘇', '蓆'), pr('3:1:3', '蘇', '蓆'), pr('3:2:1', '彙', '彚'), { ...pr('3:2:2', '己', '已'), askChar: '己', curChar: '已' }]));
+        render(<ProofingClient book="b1" vol="vol01" />);
+        const tiles = await screen.findAllByTestId('pair-tile');
+        expect(tiles).toHaveLength(3);                                    // 蘇／蓆 一簇 3 格；彙／彚 只 1 格不成簇；混用字 己已 不进
+        expect(screen.queryByTestId('same-char-review')).toBeNull();
+        expect(screen.getByTestId('pair-head').textContent).toContain('圖上是「蘇」還是「蓆」');
+        fireEvent.click(tiles[2]);                                        // 剔除 3:1:3
+        expect(screen.getByTestId('pair-confirm-ask').textContent).toBe('這 2 格都是「蘇」，1 格剔除');
+        fireEvent.click(screen.getByTestId('pair-confirm-ask'));
+        await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+        const body = JSON.parse(fetchSpy.mock.calls[0][1].body);
+        expect(body.votes.map((v: { a: string }) => v.a)).toEqual(['3:1:1', '3:1:2']);
+        expect(body.votes.every((v: { choice: string; char: string; via: string; grp: string; grp_n: number; grp_shown: string }) => v.choice === 'char' && v.char === '蘇' && v.via === 'pair' && v.grp === '蘇蓆' && v.grp_n === 3 && v.grp_shown === '3:1:1,3:1:2,3:1:3')).toBe(true);
+    });
+
+    it('字对整簇：裁图没取到的格不算进「這 N 格」，也不会被确认', async () => {
+        const fetchSpy = jest.fn().mockResolvedValue(okBatch(2));
+        (global as { fetch?: unknown }).fetch = fetchSpy;
+        loadFacsimile.mockResolvedValue(Array.from({ length: 12 }, (_, i) => { const seq = String(i + 1).padStart(4, '0'); return { seq, url: `https://x/${seq}/1200.webp`, hiresUrl: i === 2 ? `https://x/broken${seq}/1000.webp` : `https://x/${seq}/1000.webp` }; }));
+        const pr = (a: string) => ({ ...cd(a, '蓆', '蘇'), askChar: '蘇', curChar: '蓆' });
+        loadProofing.mockResolvedValue(okc([pr('1:1:1'), pr('2:1:1'), pr('3:1:1')]));
+        render(<ProofingClient book="b1" vol="vol01" />);
+        await screen.findAllByTestId('pair-tile');
+        await waitFor(() => expect(screen.getByTestId('pair-confirm-ask').textContent).toBe('這 2 格都是「蘇」'));
+        expect(screen.getByTestId('pair-pending').textContent).toContain('沒有圖的格不會被確認（1 格）');
+        fireEvent.click(screen.getByTestId('pair-confirm-ask'));
+        await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+        expect(JSON.parse(fetchSpy.mock.calls[0][1].body).votes.map((v: { a: string }) => v.a)).toEqual(['1:1:1', '2:1:1']);
+    });
 
     it('建议同字的格排成一组（≥2 格才有）；剔除一格后确认：一个请求交其余各格，每票带 via=group、各自候选名次，剔除的留在下面逐格卡', async () => {
         const fetchSpy = jest.fn().mockResolvedValue(okBatch(2));

@@ -22,7 +22,7 @@ import {
     loadProofIndexLive, canonicalProofVol, volTitle, proofState, versionKeys, chapterTitles, buildToc, isAllVol, mergedKey, rawA, type ProofingLoad, type TocEntry,
     ALT_SHOW, releasedGroup, type AltCand, pickFields, type Pick,
     QUICK_GROUPS, GROUP_CHARS, quickPick, readDefer, writeDefer, type AiAnalysis,
-    sameCharGroups, groupPick, submitReviewBatch, REVIEW_BATCH_MAX, type ReviewDraft, type SameCharGroup,
+    sameCharGroups, pairGroups, groupPick, submitReviewBatch, REVIEW_BATCH_MAX, type ReviewDraft, type SameCharGroup, type PairGroup,
   type FrameGeom, type CellFmt,
 } from '@/lib/proofing';
 
@@ -761,6 +761,92 @@ function SameCharReview({ groups, cropOf, onConfirm }: {
     );
 }
 
+/**
+ * 字对整簇（Sheldon 12-24 两次提出：审字时要能一下把整簇都选了）：同一对（图上要认的字 X、书文现在的字 Y）的格排成一簇，
+ * 全部格图摊开，不对的点一下剔除，剩下的一次确认成 X，或一次确认成 Y（书文不改）。确认后每格各记一票（via=pair，带簇键与当时展示的格），
+ * 和逐格点那个字一样落库；剔除的格留在下面逐格看。一次最多 GROUP_PAGE 格，确认完接着下一批。
+ */
+function PairReview({ groups, cropOf, onConfirm }: {
+    groups: PairGroup[];
+    cropOf: (cell: PendingCell) => { src: string; crop: { box: [number, number, number, number]; canvasWidth: number; estimated?: boolean } } | null;
+    onConfirm: (items: { cell: PendingCell; char: string }[], meta: { grp: string; shown: string[] }) => number;
+}) {
+    const [gk, setGk] = useState<string | null>(null);
+    const [out, setOut] = useState<Set<string>>(new Set());
+    const [passed, setPassed] = useState<Set<string>>(new Set());
+    const [err, setErr] = useState<string | null>(null);
+    const [ready, setReady] = useState<Set<string>>(new Set());   // 裁图已画好的格；没图、还在载入的格不算进「這 N 格」
+    const [noImg, setNoImg] = useState<Set<string>>(new Set());
+    const live = groups.map(g => ({ ...g, items: g.items.filter(c => !passed.has(c.a)) })).filter(g => g.items.length >= 2);
+    if (!live.length) return null;
+    const idOf = (x: PairGroup) => `${x.key}${x.opts ? '?' : ''}${x.no ? `#${x.no}` : ''}`;
+    const g = live.find(x => idOf(x) === gk) ?? live[0];
+    const page = g.items.slice(0, GROUP_PAGE);
+    const okItems = page.filter(c => !out.has(c.a) && ready.has(c.a));
+    const waiting = page.filter(c => !out.has(c.a) && !ready.has(c.a) && !noImg.has(c.a)).length;
+    const toggle = (a: string) => setOut(prev => { const n = new Set(prev); if (n.has(a)) n.delete(a); else n.add(a); return n; });
+    const confirm = (char: string) => {
+        const rejected = onConfirm(okItems.map(cell => ({ cell, char })), { grp: g.key, shown: page.map(c => rawA(c.a)) });
+        setErr(rejected ? `有 ${rejected} 格交不了（缺條目編號或字格編號衝突），已留在下面逐格處理` : null);
+        setPassed(prev => new Set([...prev, ...page.filter(c => out.has(c.a) || noImg.has(c.a)).map(c => c.a)]));
+        setOut(new Set());
+    };
+    const Z = ({ c }: { c: string }) => <span data-no-convert="" style={{ fontFamily: ZI_FONT }}>{zis(c)}</span>;
+    return (
+        <section data-testid="pair-review" style={{ border: '1px solid #d9c7a6', borderRadius: 8, padding: 12, marginBottom: 16, background: '#fff9ec' }}>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap' }}>
+                <b style={{ fontSize: 16 }}>異體字整簇</b>
+                <span style={{ fontSize: 12, color: '#666' }}>同一對字的格排在一起。對著圖看一遍，不是這一對的點一下剔除，其餘一次確認成其中一個字；剔除的格留在下面逐格細看。</span>
+            </div>
+            <div data-testid="pair-groups" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
+                {live.map(x => (
+                    <button key={idOf(x)} type="button" aria-pressed={idOf(x) === idOf(g)} onClick={() => { setGk(idOf(x)); setOut(new Set()); setErr(null); }}
+                        className={BTN_CLASS} style={btnStyle('small', idOf(x) === idOf(g))}>
+                        <span data-no-convert="" style={{ fontFamily: ZI_FONT, fontSize: 16 }}><Zi c={x.ask} />／<Zi c={x.cur} /></span> {x.items.length}
+                    </button>
+                ))}
+            </div>
+            <div data-testid="pair-head" style={{ fontSize: 13, color: '#7a3b1d', marginTop: 6 }}>
+                圖上是「<Z c={g.ask} />」還是「<Z c={g.cur} />」？{g.opts ? '' : <>（書文現為「<Z c={g.cur} />」）</>}共 {g.items.length} 格{g.items.length > GROUP_PAGE ? `，每次 ${GROUP_PAGE} 格` : ''}。這一簇可能混著兩種刻形，請逐圖看過。
+            </div>
+            <ul data-testid="pair-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(76px, 1fr))', gap: 6, padding: 0, margin: '8px 0' }}>
+                {page.map(cell => {
+                    const on = out.has(cell.a);
+                    const cr = cropOf(cell);
+                    const bad = noImg.has(cell.a);
+                    return (
+                        <li key={cell.a} style={{ listStyle: 'none' }}>
+                            <button type="button" data-testid="pair-tile" aria-pressed={on} onClick={() => toggle(cell.a)}
+                                title={`${cellPlace(cell.a)}${on ? '（已剔除，再點取消）' : '（點一下剔除）'}`}
+                                style={{ width: '100%', padding: 3, borderRadius: 6, cursor: 'pointer', position: 'relative',
+                                    border: on ? '2px solid #d33' : '1px solid #ddd', background: on ? '#fdecec' : '#fff', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                                {cr
+                                    ? <CellCrop src={cr.src} crop={cr.crop} estimated={cr.crop.estimated} size={64}
+                                        onResult={ok => (ok ? setReady : setNoImg)(prev => (prev.has(cell.a) ? prev : new Set(prev).add(cell.a)))} />
+                                    : <span style={{ width: 67, height: 67, fontSize: 11, color: '#999', display: 'flex', alignItems: 'center' }}>沒有圖</span>}
+                                <span style={{ fontSize: 10, lineHeight: 1.4, color: on ? '#c33' : '#8a7a66' }}>{rawA(cell.a)}</span>
+                                {bad && <small style={{ position: 'absolute', top: 2, right: 2, fontSize: 10, lineHeight: 1.4, padding: '0 3px', borderRadius: 3, color: '#fff', background: '#999' }}>無圖</small>}
+                                {on && <small style={{ position: 'absolute', top: 2, right: 2, fontSize: 10, lineHeight: 1.4, padding: '0 3px', borderRadius: 3, color: '#fff', background: '#d33' }}>剔除</small>}
+                            </button>
+                        </li>
+                    );
+                })}
+            </ul>
+            <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+                <button type="button" data-testid="pair-confirm-ask" disabled={!okItems.length} onClick={() => confirm(g.ask)} className={BTN_CLASS} style={btnStyle('primary', false, !okItems.length)}>
+                    {okItems.length ? <>{`這 ${okItems.length} 格都是「`}<Z c={g.ask} />」{out.size ? `，${out.size} 格剔除` : ''}</> : '這批全剔除了，點上面的格可以取消剔除'}
+                </button>
+                <button type="button" data-testid="pair-confirm-cur" disabled={!okItems.length} onClick={() => confirm(g.cur)} className={BTN_CLASS} style={btnStyle('small', false, !okItems.length)}>
+                    {`這 ${okItems.length} 格都是「`}<Z c={g.cur} />」{g.opts ? '' : '（書文不改）'}
+                </button>
+                {!okItems.length && <button type="button" data-testid="pair-skip" onClick={() => { setPassed(prev => new Set([...prev, ...page.map(c => c.a)])); setOut(new Set()); }} className={BTN_CLASS} style={btnStyle('small')}>這批都留給逐格看</button>}
+                {(waiting > 0 || noImg.size > 0) && <span data-testid="pair-pending" style={{ fontSize: 12, color: '#8a7a66' }}>{waiting > 0 ? `${waiting} 格的圖還在載入，載入好才會算進去。` : ''}{noImg.size > 0 ? `沒有圖的格不會被確認（${noImg.size} 格），留在下面逐格處理。` : ''}</span>}
+                {err && <span role="alert" style={{ fontSize: 12, color: '#c33' }}>{err}</span>}
+            </div>
+        </section>
+    );
+}
+
 interface StackMember {
     cell: PendingCell;
     crop: CellRowProps['crop'];
@@ -1199,14 +1285,14 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
         if (nextDefer) writeDefer(book, v, nextDefer.filter(k => mine(k) && itemOf.has(k)).map(k => itemOf.get(k)!));
     }, [merged, book]);
 
-    type SubmitFields = { choice: ReviewChoice; char?: string; alt?: string; note?: string; pick?: Pick; worn?: boolean; fmt?: CellFmt; t?: number; via?: 'group' };
+    type SubmitFields = { choice: ReviewChoice; char?: string; alt?: string; note?: string; pick?: Pick; worn?: boolean; fmt?: CellFmt; t?: number; via?: 'group' | 'pair'; grp?: string; grp_n?: number; grp_shown?: string };
     /** 一格的提交内容；这格交不了（缺条目、字格编号与框冲突）返回错误文案 */
     const buildDraft = useCallback((cell: PendingCell, fields: SubmitFields): { draft: ReviewDraft } | { error: string } => {
         if (!cell.item) return { error: '这一格缺少条目编号，请刷新页面后再提交' };
         const info = loaded[volOf(cell)];
         const cut = info ? cutConflict(cell, info.order, info.pos) : { conflict: false };
         if (cut.conflict) return { error: '这一格的字格编号与框不是同一次切分的，已标为冲突、没有提交，请告知整理组' };
-        const { choice, char, alt, note, pick, worn, fmt, t, via } = fields;
+        const { choice, char, alt, note, pick, worn, fmt, t, via, grp, grp_n, grp_shown } = fields;
         // 点的 cands 候选当时是否外显（非折叠）：与卡片同口径（己已巳卡给全部组内字，其余取 shownCandidates 的 top）
         const hardChars = hardPairChoices(cell);
         const hardN = hardChars?.length;
@@ -1214,7 +1300,7 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
         const pickShown = pick?.rank !== undefined ? pick.rank <= shownN : undefined;
         const candsShown = candsShownOf(hardChars ?? shownCandidates(cell).top.map(x => x.c));
         return { draft: { book, vol: volOf(cell), a: rawA(cell.a), ...itemFields(cell), ...(cut.uBox ? { u_box: cut.uBox } : {}), choice, ...(char ? { char } : {}), ...(choice === 'figure' && alt ? { alt } : {}), ...(choice === 'unrec' && alt ? { unk: alt } : {}), ...(cell.c ? { shown: cell.c } : {}),
-            ...(t ? { t } : {}), ...(candsShown ? { cands_shown: candsShown } : {}), ...(via ? { via } : {}),
+            ...(t ? { t } : {}), ...(candsShown ? { cands_shown: candsShown } : {}), ...(via ? { via } : {}), ...(grp ? { grp } : {}), ...(grp_n ? { grp_n } : {}), ...(grp_shown ? { grp_shown } : {}),
             ...(note ? { note } : {}), ...(worn ? { no_glyph_lib: true } : {}), ...(fmt ? { fmt } : {}), ...(char ? pickFields(pick, cell.cands?.by, pickShown) : {}) } };
     }, [book, volOf, loaded]);
     const submitCell = useCallback((cell: PendingCell, fields: SubmitFields) => {
@@ -1263,7 +1349,7 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
         });
     }, [book, volOf]);
 
-    const submitOptimistic = useCallback((cell: PendingCell, fields: Omit<SubmitFields, 't' | 'via'>): string | null => {
+    const submitOptimistic = useCallback((cell: PendingCell, fields: Omit<SubmitFields, 't' | 'via' | 'grp' | 'grp_n' | 'grp_shown'>): string | null => {
         if (!cell.item) return '这一格缺少条目编号，请刷新页面后再提交';
         const clickT = Date.now();   // 点选时刻：排队发送可能晚几秒到几分钟，以点下去的这一刻为准
         enqueueCell(cell, doneLabel(fields.choice, fields.char), () => submitCell(cell, { ...fields, t: clickT }));
@@ -1274,13 +1360,13 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
      * 同字归并整组确认：每格一张普通的单字票（带各自候选名次、item、u、page_sha 与同一个点选时刻 t），打包成一个请求发出（最多 REVIEW_BATCH_MAX 票一批）。
      * 乐观：先全部记为已确认，请求在后台发；某票失败只恢复那一格。返回已发出的格号与交不了的格数（缺条目、字格编号冲突）。
      */
-    const submitGroupOptimistic = useCallback((items: { cell: PendingCell; char: string }[]): { sent: string[]; rejected: number } => {
+    const submitGroupOptimistic = useCallback((items: { cell: PendingCell; char: string }[], pair?: { grp: string; shown: string[] }): { sent: string[]; rejected: number } => {
         const clickT = Date.now();
         let rejected = 0;
         const sent: string[] = [];
         for (let from = 0; from < items.length; from += REVIEW_BATCH_MAX) {
             const chunk = items.slice(from, from + REVIEW_BATCH_MAX);
-            const built = chunk.map(({ cell, char }) => buildDraft(cell, { choice: 'char', char, pick: groupPick(cell, char), t: clickT, via: 'group' }));
+            const built = chunk.map(({ cell, char }) => buildDraft(cell, { choice: 'char', char, pick: groupPick(cell, char), t: clickT, ...(pair ? { via: 'pair' as const, grp: pair.grp, grp_n: pair.shown.length, grp_shown: pair.shown.join(',') } : { via: 'group' as const }) }));
             const drafts = built.flatMap(b => ('draft' in b ? [b.draft] : []));
             // 整批只发一次：第一格的任务轮到时发请求，其余格等同一个结果
             let req: Promise<(string | null)[]> | null = null;
@@ -1331,11 +1417,14 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
     }, [cells, done, deferred]);
     const quickSet = useMemo(() => new Set(quickGroups.flatMap(g => g.items.map(it => it.cell.a))), [quickGroups]);
     // 同字归并：还没回应、没挪去细看、不在快速确认里的格，按建议的字分组（≥2 格的组才有）；这些格仍照常出现在下面逐格卡片里
-    const sameGroups = useMemo(() => {
+    const { same: sameGroups, pairs: pairClusters } = useMemo(() => {
         const defer = new Set(deferred);
         // 没有自己的框（没有坐标、或只是按同列推算的位置）、或这页书影取不到的格不进组：读者对着没有图或不准的图没法一眼核对（书影还在取时组先不出现）
         const viewable = (c: PendingCell) => { const v = volOf(c); const cr = resolveCrop(c, loaded[v]?.cord ?? null); return !!cr && !cr.estimated && !!images.get(imgKey(v, cr.seq))?.hires; };
-        return sameCharGroups(cells, c => !!done[c.a] || defer.has(c.a) || quickSet.has(c.a) || (!!clsFilter && actionGroupKey(c) !== clsFilter) || !viewable(c));
+        const skip = (c: PendingCell) => !!done[c.a] || defer.has(c.a) || quickSet.has(c.a) || (!!clsFilter && actionGroupKey(c) !== clsFilter) || !viewable(c);
+        const pairs = pairGroups(cells, skip);
+        const inPair = new Set(pairs.flatMap(g => g.items.map(c => c.a)));
+        return { same: sameCharGroups(cells, c => inPair.has(c.a) || skip(c)), pairs };
     }, [cells, done, deferred, quickSet, clsFilter, loaded, volOf, images]);
     // 「只看未回应」：藏起 hiddenDone 里的格（关掉就回来）；存疑挪来的排在最后
     const shown = useMemo(() => {
@@ -1364,6 +1453,11 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
     const onGroupConfirm = useCallback((items: { cell: PendingCell; char: string }[]): number => {
         const { sent, rejected } = submitGroupOptimistic(items);
         if (sent.length) setHiddenDone(prev => new Set([...prev, ...sent]));   // 确认过的收起，和快速确认一样
+        return rejected;
+    }, [submitGroupOptimistic]);
+    const onPairConfirm = useCallback((items: { cell: PendingCell; char: string }[], meta: { grp: string; shown: string[] }): number => {
+        const { sent, rejected } = submitGroupOptimistic(items, meta);
+        if (sent.length) setHiddenDone(prev => new Set([...prev, ...sent]));
         return rejected;
     }, [submitGroupOptimistic]);
     const pages = Math.max(1, Math.ceil(shown.length / PAGE_SIZE));
@@ -1571,6 +1665,7 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
                     </aside>
                     <div className="min-w-0 lg:flex-1">
                         <QuickReview groups={quickGroups} cropOf={cropOf} onConfirm={onQuickConfirm} />
+                        <PairReview groups={pairClusters} cropOf={cropOf} onConfirm={onPairConfirm} />
                         <SameCharReview groups={sameGroups} cropOf={cropOf} onConfirm={onGroupConfirm} />
                         <div style={{ display: 'flex', gap: '4px 16px', flexWrap: 'wrap', alignItems: 'center', marginBottom: 8, fontSize: 12.5, color: 'var(--color-ink-3)' }}>
                             <label style={{ display: 'inline-flex', gap: 4, alignItems: 'center', cursor: 'pointer', fontSize: 13, color: 'var(--color-ink-2)' }}>
