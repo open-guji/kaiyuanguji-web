@@ -1479,6 +1479,15 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
             }
         } catch { /* 坏存档当没有 */ }
     }, [cells, pairKey]);
+    // 提交没成功的格（已恢复为待审）不该留在撤销名单里：整簇里哪格失败就把哪格从名单拿掉，拿空了整条去掉
+    useEffect(() => {
+        const bad = Object.keys(failed);
+        if (!bad.length) return;
+        setPairLog(prev => {
+            if (!prev.some(x => x.cells.some(c => bad.includes(c.a)))) return prev;
+            return prev.map(x => ({ ...x, cells: x.cells.filter(c => !bad.includes(c.a)) })).filter(x => x.cells.length > 0);
+        });
+    }, [failed]);
     useEffect(() => {
         if (!pairRestored.current) return;
         try { localStorage.setItem(pairKey, JSON.stringify(pairLog.map(x => ({ id: x.id, ts: x.ts, char: x.char, grp: x.grp, shown: x.shown, keys: x.cells.map(c => c.a) })))); } catch { /* 存不了就算了 */ }

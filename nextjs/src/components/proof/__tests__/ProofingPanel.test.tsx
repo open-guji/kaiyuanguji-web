@@ -863,6 +863,19 @@ describe('同字归并（12-22 批量确认）', () => {
         expect(screen.queryByTestId('pair-log-item')).toBeNull();
     });
 
+    it('字对整簇：整簇提交失败时不留「撤銷」入口（格已恢复为待审）', async () => {
+        const fetchSpy = jest.fn().mockResolvedValue({ ok: false, status: 400, json: async () => ({ success: false, error: '坏了' }) });
+        (global as { fetch?: unknown }).fetch = fetchSpy;
+        const pr = (a: string) => ({ ...cd(a, '蓆', '蘇'), askChar: '蘇', curChar: '蓆' });
+        loadProofing.mockResolvedValue(okc([pr('1:1:1'), pr('2:1:1')]));
+        render(<ProofingClient book="b1" vol="vol01" />);
+        await screen.findAllByTestId('pair-tile');
+        await waitFor(() => expect(screen.getByTestId('pair-confirm-ask').textContent).toBe('這 2 格都是「蘇」'));
+        fireEvent.click(screen.getByTestId('pair-confirm-ask'));
+        await waitFor(() => expect(fetchSpy).toHaveBeenCalled());
+        await waitFor(() => expect(screen.queryByTestId('pair-log-item')).toBeNull());
+    });
+
     it('字对整簇：撤销入口刷新页面后还在（60 分钟内、格仍在待审单上），过期的不显示', async () => {
         const pr = (a: string) => ({ ...cd(a, '蓆', '蘇'), askChar: '蘇', curChar: '蓆' });
         loadProofing.mockResolvedValue(okc([pr('1:1:1'), pr('2:1:1')]));
