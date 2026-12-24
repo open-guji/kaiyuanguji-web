@@ -674,6 +674,9 @@ function QuickReview({ groups, cropOf, onConfirm }: {
 }
 
 const GROUP_PAGE = 40;
+/** 备注提示「图上可能是别的字」：文意读作、图上像、看图像、原图是、与建议字不符、书文疑错…（KX 12-24：太组多半是「大」，逐图确认组里这些格默认剔除） */
+const FLAGGED_NOTE = /文意读作|文意讀作|图上像|圖上像|看图像|看圖像|看图读法|看圖讀法|原图是|原圖是|不符|疑错|疑錯/;
+const flaggedNote = (note?: string): boolean => !!note && FLAGGED_NOTE.test(note);
 /** 整簇点选可撤销的分钟数：下游 land-web 对 via=pair 的票按点选时刻缓 60 分钟才落书文，网页留 5 分钟余量，55 分钟后收起撤销按钮（GM4 12-24）；说明再留 PAIR_NOTE_H 小时 */
 const PAIR_UNDO_MIN = 55;
 const PAIR_NOTE_H = 6;
@@ -700,6 +703,8 @@ function SameCharReview({ groups, cropOf, onConfirm, view = false }: {
     const [allChips, setAllChips] = useState(false);
     const [ready, setReady] = useState<Set<string>>(new Set());   // 逐图确认组：裁图已画好的格；没图、还在载入的格不算、不被确认
     const [noImg, setNoImg] = useState<Set<string>>(new Set());
+    const [back, setBack] = useState<Set<string>>(new Set());     // 逐图确认组：备注提示可能是别的字、本来默认剔除，读者看过图后又点回来的格
+    const [other, setOther] = useState('');                       // 逐图确认组：「都是别的字」填的字
     const live = groups.map(g => ({ ...g, items: g.items.filter(c => !passed.has(c.a)) })).filter(g => g.items.length >= 2);
     if (!live.length) return null;
     const gid = (x: { char: string; key?: string }) => x.key ?? x.char;
@@ -707,26 +712,35 @@ function SameCharReview({ groups, cropOf, onConfirm, view = false }: {
     // 组太多时只摆前 CHIP_SHOW 个（格多的在前），其余折起来；选中的组始终摆出来
     const chips = allChips || live.length <= CHIP_SHOW ? live : live.filter((x, i) => i < CHIP_SHOW || gid(x) === gid(g));
     const page = g.items.slice(0, GROUP_PAGE);
-    const okItems = page.filter(c => !out.has(c.a) && (!view || ready.has(c.a)));
-    const waiting = view ? page.filter(c => !out.has(c.a) && !ready.has(c.a) && !noImg.has(c.a)).length : 0;
-    const toggle = (a: string) => setOut(prev => { const n = new Set(prev); if (n.has(a)) n.delete(a); else n.add(a); return n; });
-    const confirm = () => {
-        const rejected = onConfirm(okItems.map(cell => ({ cell, char: g.char })), view ? { grp: `${g.char}${g.char}`, shown: page.map(c => rawA(c.a)), via: 'group' } : undefined);
+    // 逐图确认组：备注写了「文意读作」「图上像」「看图像」「原图是」「不符」之类、提示图上可能是别的字的格，默认剔除（读者看过图再点回来）
+    const isOut = (c: PendingCell) => out.has(c.a) || (view && flaggedNote(c.note) && !back.has(c.a));
+    const okItems = page.filter(c => !isOut(c) && (!view || ready.has(c.a)));
+    const waiting = view ? page.filter(c => !isOut(c) && !ready.has(c.a) && !noImg.has(c.a)).length : 0;
+    const outCount = page.filter(isOut).length;
+    const toggle = (cell: PendingCell) => {
+        const a = cell.a;
+        if (isOut(cell)) { setOut(prev => { const n = new Set(prev); n.delete(a); return n; }); setBack(prev => new Set(prev).add(a)); }
+        else { setOut(prev => new Set(prev).add(a)); setBack(prev => { const n = new Set(prev); n.delete(a); return n; }); }
+    };
+    const resetPick = () => { setOut(new Set()); setBack(new Set()); setOther(''); };
+    const otherCh = [...other.trim()].length === 1 ? other.trim() : '';
+    const confirm = (char: string = g.char) => {
+        const rejected = onConfirm(okItems.map(cell => ({ cell, char })), view ? { grp: `${g.char}${g.char}`, shown: page.map(c => rawA(c.a)), via: 'group' } : undefined);
         setErr(rejected ? `有 ${rejected} 格交不了（缺條目編號或字格編號衝突），已留在下面逐格處理` : null);
-        setPassed(prev => new Set([...prev, ...page.filter(c => out.has(c.a) || noImg.has(c.a)).map(c => c.a)]));
-        setOut(new Set());
+        setPassed(prev => new Set([...prev, ...page.filter(c => isOut(c) || noImg.has(c.a)).map(c => c.a)]));
+        resetPick();
     };
     return (
         <section data-testid={view ? 'view-char-review' : 'same-char-review'} style={{ border: '1px solid #e2d6bf', borderRadius: 8, padding: 12, marginBottom: 16, background: '#fffdf7' }}>
             <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap' }}>
                 <b style={{ fontSize: 16 }}>{view ? '同字逐圖確認' : '同字歸並'}</b>
                 <span style={{ fontSize: 12, color: '#666' }}>{view
-                    ? '現字就是識別首位、但有備註或證據不全的格，同一冊同一個字排在一起。請逐張看圖（備註在圖下），不是這個字的點一下剔除，其餘整組確認一次；剔除的格留在下面逐格細看。'
+                    ? '現字就是識別首位、但有備註或證據不全的格，同一冊同一個字排在一起。請逐張看圖（備註在圖下），不是這個字的點一下剔除，其餘整組確認一次；備註提示「文意讀作」「圖上像」之類可能是別的字的格默認剔除。這些格若看圖都是同一個別的字，可在下面填字、確認成那個字。剔除的格留在下面逐格細看。'
                     : '建議是同一個字的格排在一起。對著圖看一遍，不是這個字的點一下剔除，其餘一次確認；剔除的格留在下面逐格細看。'}</span>
             </div>
             <div data-testid={view ? 'view-char-groups' : 'same-char-groups'} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
                 {chips.map(x => (
-                    <button key={gid(x)} type="button" aria-pressed={gid(x) === gid(g)} onClick={() => { setGc(gid(x)); setOut(new Set()); setErr(null); }}
+                    <button key={gid(x)} type="button" aria-pressed={gid(x) === gid(g)} onClick={() => { setGc(gid(x)); resetPick(); setErr(null); }}
                         className={BTN_CLASS} style={btnStyle('small', gid(x) === gid(g))}>
                         <span data-no-convert="" style={{ fontFamily: ZI_FONT, fontSize: 16 }}><Zi c={x.char} /></span> {x.items.length}{view && x.vol ? <small style={{ color: '#8a7a66' }}> {x.vol}</small> : null}
                     </button>
@@ -743,12 +757,12 @@ function SameCharReview({ groups, cropOf, onConfirm, view = false }: {
             </div>
             <ul data-testid={view ? 'view-char-grid' : 'same-char-grid'} style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${view ? 120 : 76}px, 1fr))`, gap: 6, padding: 0, margin: '8px 0' }}>
                 {page.map(cell => {
-                    const on = out.has(cell.a);
+                    const on = isOut(cell);
                     const cr = cropOf(cell);
                     return (
                         <li key={cell.a} data-no-convert="" style={{ listStyle: 'none' }}>
-                            <button type="button" data-testid={view ? 'view-char-tile' : 'same-char-tile'} aria-pressed={on} onClick={() => toggle(cell.a)}
-                                title={`${cellPlace(cell.a)}${on ? '（已剔除，再點取消）' : '（點一下剔除）'}`}
+                            <button type="button" data-testid={view ? 'view-char-tile' : 'same-char-tile'} aria-pressed={on} onClick={() => toggle(cell)}
+                                title={`${cellPlace(cell.a)}${on ? (view && flaggedNote(cell.note) && !out.has(cell.a) ? '（備註提示可能是別的字，已默認剔除；看過圖確認是這個字再點一下收回）' : '（已剔除，再點取消）') : '（點一下剔除）'}`}
                                 style={{ width: '100%', padding: 3, borderRadius: 6, cursor: 'pointer', position: 'relative',
                                     border: on ? '2px solid #d33' : '1px solid #ddd', background: on ? '#fdecec' : '#fff', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
                                 {cr
@@ -757,17 +771,28 @@ function SameCharReview({ groups, cropOf, onConfirm, view = false }: {
                                     : <span style={{ width: 67, height: 67, fontSize: 11, color: '#999', display: 'flex', alignItems: 'center' }}>沒有圖</span>}
                                 <span style={{ fontSize: 10, lineHeight: 1.4, color: on ? '#c33' : '#8a7a66' }}>{rawA(cell.a)}</span>
                                 {view && cell.note && <span data-testid="view-char-note" style={{ fontSize: 11, lineHeight: 1.4, color: '#7a3b1d', textAlign: 'left', wordBreak: 'break-all', maxHeight: '6.4em', overflow: 'hidden' }}>{cell.note}</span>}
-                                {on && <small style={{ position: 'absolute', top: 2, right: 2, fontSize: 10, lineHeight: 1.4, padding: '0 3px', borderRadius: 3, color: '#fff', background: '#d33' }}>剔除</small>}
+                                {on && <small style={{ position: 'absolute', top: 2, right: 2, fontSize: 10, lineHeight: 1.4, padding: '0 3px', borderRadius: 3, color: '#fff', background: '#d33' }}>{view && flaggedNote(cell.note) && !out.has(cell.a) ? '默認剔除' : '剔除'}</small>}
                             </button>
                         </li>
                     );
                 })}
             </ul>
             <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
-                <button type="button" data-testid={view ? 'view-char-confirm' : 'same-char-confirm'} disabled={!okItems.length || waiting > 0} onClick={confirm} className={BTN_CLASS} style={btnStyle('primary', false, !okItems.length || waiting > 0)}>
-                    {okItems.length ? <>確認這 {okItems.length} 格都是「<span data-no-convert="">{zis(g.char)}</span>」{out.size ? `，${out.size} 格剔除` : ''}</> : '這批全剔除了，點上面的格可以取消剔除'}
+                <button type="button" data-testid={view ? 'view-char-confirm' : 'same-char-confirm'} disabled={!okItems.length || waiting > 0} onClick={() => confirm()} className={BTN_CLASS} style={btnStyle('primary', false, !okItems.length || waiting > 0)}>
+                    {okItems.length ? <>確認這 {okItems.length} 格都是「<span data-no-convert="">{zis(g.char)}</span>」{outCount ? `，${outCount} 格剔除` : ''}</> : '這批全剔除了，點上面的格可以取消剔除'}
                 </button>
-                {!okItems.length && <button type="button" data-testid={view ? 'view-char-skip' : 'same-char-skip'} onClick={() => { setPassed(prev => new Set([...prev, ...page.map(c => c.a)])); setOut(new Set()); }} className={BTN_CLASS} style={btnStyle('small')}>這批都留給逐格細看</button>}
+                {!okItems.length && <button type="button" data-testid={view ? 'view-char-skip' : 'same-char-skip'} onClick={() => { setPassed(prev => new Set([...prev, ...page.map(c => c.a)])); resetPick(); }} className={BTN_CLASS} style={btnStyle('small')}>這批都留給逐格細看</button>}
+                {view && (
+                    <span data-testid="view-char-other" style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+                        <span style={{ fontSize: 12, color: '#666' }}>都是別的字：</span>
+                        <input data-testid="view-char-other-input" value={other} onChange={e => setOther(e.target.value)} maxLength={4} placeholder="填一個字" aria-label="都是別的字"
+                            style={{ width: 64, padding: '2px 6px', border: '1px solid #ccc', borderRadius: 4, fontFamily: ZI_FONT, fontSize: 16 }} />
+                        <button type="button" data-testid="view-char-other-confirm" disabled={!okItems.length || waiting > 0 || !otherCh} onClick={() => confirm(otherCh)} className={BTN_CLASS}
+                            style={btnStyle('small', false, !okItems.length || waiting > 0 || !otherCh)}>
+                            {otherCh ? <>{`這 ${okItems.length} 格都是「`}<span data-no-convert="">{zis(otherCh)}</span>」</> : '這些格都是別的字'}
+                        </button>
+                    </span>
+                )}
                 {view && (waiting > 0 || noImg.size > 0) && <span data-testid="view-char-pending" style={{ fontSize: 12, color: '#8a7a66' }}>{waiting > 0 ? `${waiting} 格的圖還在載入，載入好才能確認。` : ''}{noImg.size > 0 ? '沒有圖的格不會被確認，留在下面逐格處理。' : ''}</span>}
                 {err && <span role="alert" style={{ fontSize: 12, color: '#c33' }}>{err}</span>}
             </div>

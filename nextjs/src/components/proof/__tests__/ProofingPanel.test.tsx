@@ -911,6 +911,28 @@ describe('同字归并（12-22 批量确认）', () => {
         expect(await screen.findByTestId('pair-undo')).toBeTruthy();                      // 撤销入口与整簇共用
     });
 
+    it('同字逐图确认组：备注提示可能是别的字（文意读作、图上像、原图是…）的格默认剔除；点回来才算；「都是別的字」填字后整组确认成那个字', async () => {
+        const fetchSpy = jest.fn().mockResolvedValue(okBatch(3));
+        (global as { fetch?: unknown }).fetch = fetchSpy;
+        const vc = (a: string, note: string) => ({ ...cd(a, '太', '大'), note });
+        loadProofing.mockResolvedValue(okc([vc('1:1:1', '书文疑错，文意读作大'), vc('2:1:1', '备注一'), vc('3:1:1', '备注二'), vc('4:1:1', '备注三')]));
+        render(<ProofingClient book="b1" vol="vol01" />);
+        const tiles = await screen.findAllByTestId('view-char-tile');
+        expect(tiles).toHaveLength(4);
+        expect(tiles[0].getAttribute('aria-pressed')).toBe('true');                 // 默认剔除
+        expect(tiles[0].textContent).toContain('默認剔除');
+        await waitFor(() => expect((screen.getByTestId('view-char-confirm') as HTMLButtonElement).disabled).toBe(false));
+        expect(screen.getByTestId('view-char-confirm').textContent).toBe('確認這 3 格都是「太」，1 格剔除');
+        fireEvent.change(screen.getByTestId('view-char-other-input'), { target: { value: '大' } });
+        fireEvent.click(tiles[0]);                                                  // 看过图，点回来
+        expect(tiles[0].getAttribute('aria-pressed')).toBe('false');
+        fireEvent.click(tiles[3]);                                                  // 剔除第四格
+        fireEvent.click(screen.getByTestId('view-char-other-confirm'));
+        await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+        const body = JSON.parse(fetchSpy.mock.calls[0][1].body);
+        expect(body.votes.map((v: { a: string; char: string; via: string; grp: string }) => [v.a, v.char, v.via, v.grp])).toEqual([['1:1:1', '大', 'group', '太太'], ['2:1:1', '大', 'group', '太太'], ['3:1:1', '大', 'group', '太太']]);
+    });
+
     it('字对整簇：整簇提交失败时不留「撤銷」入口（格已恢复为待审）', async () => {
         const fetchSpy = jest.fn().mockResolvedValue({ ok: false, status: 400, json: async () => ({ success: false, error: '坏了' }) });
         (global as { fetch?: unknown }).fetch = fetchSpy;
