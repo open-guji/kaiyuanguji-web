@@ -9,6 +9,9 @@ TENCENT_SECRET_ID／TENCENT_SECRET_KEY。sitemap 回源的数据站域名也取�
   · index：/index、/index/ → 回源路径换成 /index-home
   · sitemap：/sitemap-index.xml 与 /sitemaps/<名>.xml → 回源改到数据站（HTTPS 443、Host 同数据站），
     索引路径换成 /sitemaps/sitemap-index.xml，缓存 6 小时
+  · search（只在设了 SEARCH_ORIGIN 时才建；12-24 起）：/api/search、/api/fulltext → 回源到上海搜索机的小服务
+    （HTTPS 自签、端口 SEARCH_ORIGIN_PORT，默认 7700），并加专用密钥头 X-Kyg-Edge（值取环境变量 EDGE_PROXY_SECRET，
+    来自 Actions secret，不进仓、不进日志）；小服务头不对就 403。这样搜索、全文不再经过边缘函数。
 条件语法只能：host/path 用 `in [...]`、`matches '<正则>'`；没有 `like`，也没有 query 条件（实测）。
 """
 import json
@@ -26,6 +29,10 @@ PREFIX = '退函数: '
 DATA_HOST = hosts.DATA_ORIGIN.split('://', 1)[1]
 HOSTS = [h for h in os.environ.get('HOSTS', hosts.STAGING_ORIGIN.split('://', 1)[1]).split(',') if h]
 MODE = os.environ.get('MODE', 'show')
+SEARCH_ORIGIN = os.environ.get('SEARCH_ORIGIN', '').strip()
+SEARCH_PORT = int(os.environ.get('SEARCH_ORIGIN_PORT', '7700') or 7700)
+EDGE_SECRET = os.environ.get('EDGE_PROXY_SECRET', '')
+SEARCH_PATHS = ['/api/search', '/api/fulltext']
 
 client = teo_client.TeoClient(
     credential.Credential(os.environ['TENCENT_SECRET_ID'], os.environ['TENCENT_SECRET_KEY']), '')
@@ -69,7 +76,26 @@ def desired(hosts):
                     'Type': 'Path', 'Action': 'regexReplace', 'Regex': '^/sitemap-index[.]xml$',
                     'Value': '/sitemaps/sitemap-index.xml'}},
                 cache_6h()]}]},
-    ]
+    ] + search_rules(h, name)
+
+
+def search_rules(h, name):
+    if not SEARCH_ORIGIN:
+        return []
+    if not EDGE_SECRET:
+        sys.exit('设了 SEARCH_ORIGIN 就必须带 EDGE_PROXY_SECRET')
+    print('::add-mask::' + EDGE_SECRET)
+    paths = ', '.join("'%s'" % p for p in SEARCH_PATHS)
+    return [{'RuleName': name + ' search', 'Status': 'enable', 'Branches': [{
+        'Condition': h + ' and ${http.request.uri.path} in [%s]' % paths,
+        'Actions': [
+            {'Name': 'ModifyOrigin', 'ModifyOriginParameters': {
+                'OriginType': 'IPDomain', 'Origin': SEARCH_ORIGIN, 'OriginProtocol': 'https',
+                'HTTPSOriginPort': SEARCH_PORT}},
+            {'Name': 'HostHeader', 'HostHeaderParameters': {'Action': 'custom', 'ServerName': hosts.API_ORIGIN.split('://', 1)[1]}},
+            {'Name': 'ModifyRequestHeader', 'ModifyRequestHeaderParameters': {'HeaderActions': [
+                {'Action': 'set', 'Name': 'X-Kyg-Edge', 'Value': EDGE_SECRET}]}},
+        ]}]}]
 
 
 def main():
@@ -82,7 +108,7 @@ def main():
             print(r['RuleId'], r['RuleName'], r.get('Status'))
         return 0
     if MODE == 'delete':
-        names = {r['RuleName'] for r in want}
+        names = {r['RuleName'] for r in want} | {PREFIX + ','.join(HOSTS) + ' search'}
         for n, rid in mine.items():
             if n in names:
                 print('删除', n, json.dumps(call('DeleteL7AccRules', ZoneId=ZONE, RuleIds=[rid]), ensure_ascii=False)[:200])
@@ -98,6 +124,8 @@ def main():
     if not bad:  # 规则名变了（改了域名组合）的旧规则：新规则建好以后再清，中间不留空窗
         keep = {r['RuleName'] for r in want}
         for n, rid in mine.items():
+            if n.endswith(' search') and not SEARCH_ORIGIN:
+                continue  # 没带搜索回源参数的 apply 不碰已有的搜索规则
             if n not in keep:
                 print('清理旧版', n, json.dumps(call('DeleteL7AccRules', ZoneId=ZONE, RuleIds=[rid]), ensure_ascii=False)[:120])
     return 1 if bad else 0
