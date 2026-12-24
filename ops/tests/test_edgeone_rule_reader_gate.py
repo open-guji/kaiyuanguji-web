@@ -24,9 +24,18 @@ class Gate(unittest.TestCase):
         self.assertFalse(g.is_gated(UA % '154.0.0.0' + ' Edg/154.0.0.0', None, '/item/x'))
         self.assertFalse(g.is_gated('Mozilla/5.0 (compatible; Baiduspider/2.0; +http://www.baidu.com/search/spider.html)', None, '/item/x'))
 
-    def test_page_fits_limit(self):
-        self.assertLess(len(g.HTML.encode()), 16 * 1024)
-        self.assertIn('<a class="go" href="">', g.HTML)
+    def test_rule_covers_only_given_hosts(self):
+        r = g.rule(['staging.openguji.com'])
+        self.assertIn("in ['staging.openguji.com'] and", r['Branches'][0]['Condition'])
+        self.assertIn('not ${http.request.headers[\'referer\']} exists', r['Branches'][0]['Condition'])
+        self.assertEqual(g.rule(['a'], 'disable')['Status'], 'disable')
+
+    def test_page_exists_and_only_links_inside(self):
+        page = os.path.join(os.path.dirname(__file__), '..', '..', 'nextjs', 'public', g.PAGE.lstrip('/'))
+        with open(page, encoding='utf-8') as f:
+            html = f.read()
+        self.assertIn('noindex', html)
+        self.assertIn('/^\\/(item|read)\\//'[:-1], html)
 
 
 if __name__ == '__main__':
