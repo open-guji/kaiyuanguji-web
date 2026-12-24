@@ -46,10 +46,10 @@ describe('待审条目 id／ver（按条目记票）', () => {
 });
 
 describe('parsePending', () => {
-    it('取待审格（没有 rev），跳过已校', () => {
+    it('取待审格（没有 rev）；doc 里残留 review=human 的开着的格不删（重开／AI 放行重核的单，Worker 已按开着且未落定筛过）', () => {
         const r = parsePending(pending);
         expect('rev' in r).toBe(false);
-        expect(r.cells.map(c => c.a)).toEqual(['3:1:2', '3:1:3']);
+        expect(r.cells.map(c => c.a)).toEqual(['3:1:2', '3:1:3', '3:1:4']);
         expect(r.cells[1].box).toEqual([10, 20, 30, 40]);
         expect(r.cells[0].cand?.length).toBeGreaterThan(0);
     });
