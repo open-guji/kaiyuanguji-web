@@ -1557,12 +1557,15 @@ export function pairGroups(cells: PendingCell[], skip: (cell: PendingCell) => bo
     const m = new Map<string, PairGroup>();
     for (const cell of cells) {
         if (skip(cell) || !pairable(cell)) continue;
-        const key = `${cell.askChar}${cell.curChar}`;
-        const mk = `${key}${cell.pairOpts ? '?' : ''}${cell.clusterNo ? `#${cell.clusterNo}` : ''}`;   // 二选一簇、不同聚类簇号都分开
+        // 簇键按排序后的字对算（[X,Y] 与 [Y,X]、ask_char 簇与 ask_opts 簇是同一对字，并成一簇；KX 12-24）
+        const key = [cell.askChar!, cell.curChar!].sort().join('');
+        const mk = `${key}${cell.clusterNo ? `#${cell.clusterNo}` : ''}`;   // 不同聚类簇号分开
         const g = m.get(mk);
-        if (g) g.items.push(cell); else m.set(mk, { key, ask: cell.askChar!, cur: cell.curChar!, ...(cell.pairOpts ? { opts: true } : {}), ...(cell.clusterNo ? { no: cell.clusterNo } : {}), items: [cell] });
+        if (g) g.items.push(cell); else m.set(mk, { key, ask: cell.askChar!, cur: cell.curChar!, ...(cell.clusterNo ? { no: cell.clusterNo } : {}), items: [cell] });
     }
     for (const g of m.values()) {
+        // 簇里有二选一的格、或各格「图上字／书文现字」朝向不一致时，不写「書文現為」（对哪些格都不成立）
+        if (g.items.some(c => c.pairOpts || c.askChar !== g.ask)) g.opts = true;
         const newest = g.items.reduce((v, c) => (c.clusterVer && c.clusterVer > v ? c.clusterVer : v), '');
         const ord = (c: PendingCell) => (c.clusterOrd !== undefined && c.clusterVer === newest && newest ? c.clusterOrd : -1);
         g.items = g.items.map((c, i) => ({ c, i })).sort((x, y) => ord(x.c) - ord(y.c) || x.i - y.i).map(x => x.c);

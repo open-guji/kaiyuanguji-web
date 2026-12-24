@@ -1098,7 +1098,7 @@ describe('字对整簇（12-24）', () => {
     it('pairGroups：按（ask,cur）分簇，≥2 格才成簇，混用字、已有人裁、切分缺陷的格不进', () => {
         const c = (a: string, ask: string, cur: string, extra: object = {}) => ({ a, item: `pi_${a.replace(/:/g, '')}`, askChar: ask, curChar: cur, ...extra }) as never;
         const gs = pairGroups([c('1:1:1', '蘇', '蓆'), c('1:1:2', '蘇', '蓆'), c('1:1:3', '蘇', '蓆', { prior: { c: '蓆' } }), c('1:1:4', '彙', '彚'), c('1:1:5', '己', '已'), c('1:1:6', '己', '已')], () => false);
-        expect(gs.map(g => [g.key, g.items.length])).toEqual([['蘇蓆', 2]]);
+        expect(gs.map(g => [g.key, g.items.length])).toEqual([['蓆蘇', 2]]);   // 簇键＝排序后的字对
     });
 });
 
@@ -1108,7 +1108,11 @@ describe('字对整簇：二选一（ask_opts）', () => {
         expect(parseExtras({ ask_opts: ['增'] }).askChar).toBeUndefined();
         const c = (a: string, extra: object) => ({ a, item: `pi_${a.replace(/:/g, '')}`, askChar: '增', curChar: '増', ...extra }) as never;
         const gs = pairGroups([c('1:1:1', {}), c('1:1:2', {}), c('1:1:3', { pairOpts: true }), c('1:1:4', { pairOpts: true })], () => false);
-        expect(gs.map(g => [g.key, !!g.opts, g.items.length])).toEqual([['增増', false, 2], ['增増', true, 2]]);
+        expect(gs.map(g => [g.key, !!g.opts, g.items.length])).toEqual([['増增', true, 4]]);   // 12-24 KX：同一对字（含二选一与书文现为簇、[X,Y] 与 [Y,X]）并成一簇；混了二选一就不写「書文現為」
+        const rev = pairGroups([c('1:1:1', {}), c('1:1:2', {}), { ...c('1:1:3', {}), askChar: '増', curChar: '增' }], () => false);
+        expect(rev.map(g => [g.key, !!g.opts, g.items.length])).toEqual([['増增', true, 3]]);   // 朝向不一致也并，且不写「書文現為」
+        const same = pairGroups([c('1:1:1', {}), c('1:1:2', {})], () => false);
+        expect(same.map(g => [g.key, !!g.opts])).toEqual([['増增', false]]);
     });
 });
 

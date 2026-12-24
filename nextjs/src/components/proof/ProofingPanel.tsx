@@ -782,7 +782,7 @@ function PairReview({ groups, cropOf, onConfirm }: {
     const [noImg, setNoImg] = useState<Set<string>>(new Set());
     const live = groups.map(g => ({ ...g, items: g.items.filter(c => !passed.has(c.a)) })).filter(g => g.items.length >= 2);
     if (!live.length) return null;
-    const idOf = (x: PairGroup) => `${x.key}${x.opts ? '?' : ''}${x.no ? `#${x.no}` : ''}`;
+    const idOf = (x: PairGroup) => `${x.key}${x.no ? `#${x.no}` : ''}`;
     const g = live.find(x => idOf(x) === gk) ?? live[0];
     const page = g.items.slice(0, GROUP_PAGE);
     const okItems = page.filter(c => !out.has(c.a) && ready.has(c.a));
