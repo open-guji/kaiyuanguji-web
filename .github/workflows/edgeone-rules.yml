@@ -12,6 +12,9 @@ on:
       hosts:
         description: '域名，逗号分隔'
         default: 'staging.openguji.com,www.openguji.com'
+      search_origin:
+        description: '搜索回源（上海搜索机 IP；空＝不动搜索规则）'
+        default: ''
 permissions:
   contents: read
 concurrency:
@@ -29,6 +32,8 @@ jobs:
           TENCENT_SECRET_KEY: ${{ secrets.TENCENT_SECRET_KEY }}
           MODE: ${{ inputs.mode }}
           HOSTS: ${{ inputs.hosts }}
+          SEARCH_ORIGIN: ${{ inputs.search_origin }}
+          EDGE_PROXY_SECRET: ${{ secrets.EDGE_PROXY_SECRET }}
         run: python3 ops/edgeone-rules/apply.py
       - name: 验证（apply 后）
         if: inputs.mode == 'apply'
