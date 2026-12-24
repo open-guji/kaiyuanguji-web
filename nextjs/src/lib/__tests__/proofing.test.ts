@@ -4,7 +4,7 @@
 import {
     itemFields, parsePending, parseCord, alignFacsToCord, resolveCrop, estimateBox, resolvePage, cropRect, versionKeys, pickProofingChapter, loadProofing, submitReview, candsShownOf,
     proposedChar, refCharOf, ocrUnbacked, groupable, sameCharGroups, groupPick, submitReviewBatch, evidenceDisputed, GROUP_EXCLUDED_CHARS, MIXED_USE_CHARS,
-    parseExtras, pairGroups, viewGroups, parseCands, pickFields, candSourceWord, hardPairChoices, parsePending, whyLabel, whyLabels, boxInCrop, shownCandidates, preselect, ctxWorthShowing, proofInvite,
+    parseExtras, noteHint, pairGroups, viewGroups, parseCands, pickFields, candSourceWord, hardPairChoices, parsePending, whyLabel, whyLabels, boxInCrop, shownCandidates, preselect, ctxWorthShowing, proofInvite,
     readingOrder, cutConflict, chapterFileVariants, contextAround, attachPunct, positionIndex, pageColOf, classLabel, refOpLabel,
     isStaleDone, parseProofIndex, proofState, loadProofIndex, loadLiveCounts, applyLiveCounts, loadProofIndexLive, resetProofIndexCache, loadPendingDoc, pickChapterByStem, canonicalProofVol, ALT_MAX,
 } from '../proofing';
@@ -1143,5 +1143,23 @@ describe('同字逐图确认组（KX 12-24）', () => {
         const gs = viewGroups(cells, () => false, vol as never);
         expect(gs.map(g => [g.key, g.char, g.items.length])).toEqual([['03|戟', '戟', 2], ['04|戟', '戟', 2]]);   // 日是混用字、上有一格复审、太一格不是首位
         expect(viewGroups(cells, x => (x as { a: string }).a === '3:1:2', vol as never)).toHaveLength(1);
+    });
+});
+
+
+describe('备注提示别的字（noteHint，KX 12-24）', () => {
+    it('提取措辞里的字；没关键词不算；关键词在 200 字之后解析时也算（noteFlag）', () => {
+        expect(noteHint('图上像「去」，书文疑错')).toEqual({ flag: true, alt: '去' });
+        expect(noteHint('图上像甬/俞')).toEqual({ flag: true, alt: '甬' });
+        expect(noteHint('KX 12-23 看图：原图是「大」，与建议字「太」不符')).toEqual({ flag: true, alt: '大' });
+        expect(noteHint('KX 12-22 看图读法：大（站上现字 太）')).toEqual({ flag: true, alt: '大' });
+        expect(noteHint('书文疑错，文意读作大')).toEqual({ flag: true, alt: '大' });
+        expect(noteHint('与建议字不符')).toEqual({ flag: true });
+        expect(noteHint('图不清，现字对')).toEqual({ flag: false });
+        const long = parseExtras({ note: `${'补'.repeat(250)}图上像去` });
+        expect(long.note).toHaveLength(200);
+        expect(long.noteFlag).toBe(true);
+        expect(long.noteAlt).toBe('去');
+        expect(parseExtras({ note: '没有关键词' }).noteFlag).toBeUndefined();
     });
 });

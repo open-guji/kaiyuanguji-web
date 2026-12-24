@@ -173,6 +173,10 @@ export interface PendingExtras {
     alt?: AltCand[];
     /** 复审出单（cv `republish.py prep --recheck`）写的一句说明：这格为什么又放回单上，如「旧裁 山，新票 由，请定」 */
     note?: string;
+    /** 备注（截断前的完整备注）里提示「图上可能是别的字」：文意读作、图上像、看图像、原图是…（KX 12-24；note 只留前 200 字，关键词可能在 200 字之后，所以解析时先算） */
+    noteFlag?: boolean;
+    /** 上一条里备注指的那个字（图上像「去」→去；取不到不写） */
+    noteAlt?: string;
     /** 复审出单：这格被特意重新挂出来请人再看（pending 单上的 recheck:true） */
     recheck?: boolean;
     /** 字对整簇（12-24，KX 出单写 doc.ask_char／cur_char）：图上要认的字（ask）与书文现在的字（cur），都是单字、互不相同；同一对（ask, cur）的格并成一簇一次选 */
@@ -378,7 +382,11 @@ export function parseExtras(raw: unknown): PendingExtras {
     const stale = asObject(it.stale);
     if (stale && str(stale.c)) out.stale = { c: stale.c as string, ...(str(stale.ts) ? { ts: str(stale.ts) } : {}), ...(str(stale.state) ? { state: str(stale.state) } : {}) };
     const note = str(it.note);
-    if (note) out.note = note.slice(0, 200);
+    if (note) {
+        out.note = note.slice(0, 200);
+        const h = noteHint(note);
+        if (h.flag) { out.noteFlag = true; if (h.alt) out.noteAlt = h.alt; }
+    }
     const prior = asObject(it.prior);
     if (prior && str(prior.c)) out.prior = { c: prior.c as string, ...(str(prior.id) ? { id: str(prior.id) } : {}), ...(str(prior.ts) ? { ts: str(prior.ts) } : {}) };
     const occ = asObject(it.occ);
@@ -1531,6 +1539,26 @@ export function sameCharGroups(cells: PendingCell[], skip: (cell: PendingCell) =
         if (arr) arr.push(cell); else m.set(c, [cell]);
     }
     return [...m.entries()].filter(([, items]) => items.length >= 2).map(([char, items]) => ({ char, items })).sort((a, b) => b.items.length - a.items.length);
+}
+
+/** 备注提示图上可能是别的字的措辞（KX 12-24：太组多半是「大」；逐图确认组里这些格默认剔除） */
+const FLAGGED_NOTE = /文意读作|文意讀作|图上像|圖上像|看图像|看圖像|看图读法|看圖讀法|原图是|原圖是|不符|疑错|疑錯/;
+/** 备注里指的那个字，按措辞优先级取第一个：图上像X、看图像X、原图是「X」、看图读法：X、文意读作X */
+const ALT_PATTERNS: RegExp[] = [
+    /(?:图上像|圖上像|看图像|看圖像)[「『“"]?([^\s，,。；;、/「」『』（）()：:])/u,
+    /(?:原图是|原圖是)[「『“"]?([^\s，,。；;、/「」『』（）()：:])/u,
+    /(?:看图读法|看圖讀法)[：:]\s*[「『“"]?([^\s，,。；;、/「」『』（）()：:])/u,
+    /(?:文意读作|文意讀作)[「『“"]?([^\s，,。；;、/「」『』（）()：:])/u,
+];
+export function noteHint(note?: string): { flag: boolean; alt?: string } {
+    if (!note || !FLAGGED_NOTE.test(note)) return { flag: false };
+    for (const re of ALT_PATTERNS) { const m = re.exec(note); if (m) return { flag: true, alt: m[1] }; }
+    return { flag: true };
+}
+/** 一格的备注提示（解析时按完整备注算好的优先；没有就按现有备注算，供测试和旧数据） */
+export function cellNoteHint(cell: { note?: string; noteFlag?: boolean; noteAlt?: string }): { flag: boolean; alt?: string } {
+    if (cell.noteFlag !== undefined) return { flag: cell.noteFlag, ...(cell.noteAlt ? { alt: cell.noteAlt } : {}) };
+    return noteHint(cell.note);
 }
 
 // ---- 同字逐图确认组（KX 12-24：康熙待审里现字＝识别首位、却被同字归并挡掉的格）----

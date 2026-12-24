@@ -923,13 +923,31 @@ describe('同字归并（12-22 批量确认）', () => {
         expect(tiles[0].textContent).toContain('默認剔除');
         await waitFor(() => expect((screen.getByTestId('view-char-confirm') as HTMLButtonElement).disabled).toBe(false));
         expect(screen.getByTestId('view-char-confirm').textContent).toBe('確認這 2 格都是「太」，2 格剔除');
-        // 填「大」→ 默认剔除的两格确认成大
-        fireEvent.change(screen.getByTestId('view-char-other-input'), { target: { value: '大' } });
+        // 备注指出是「大」→ 一个按钮把默认剔除的两格确认成大
         expect(screen.getByTestId('view-char-other-confirm').textContent).toContain('這 2 格（默認剔除的）都是「大」');
         fireEvent.click(screen.getByTestId('view-char-other-confirm'));
         await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
         const body = JSON.parse(fetchSpy.mock.calls[0][1].body);
         expect(body.votes.map((v: { a: string; char: string; via: string; grp: string }) => [v.a, v.char, v.via, v.grp])).toEqual([['1:1:1', '大', 'group', '太太'], ['2:1:1', '大', 'group', '太太']]);
+    });
+
+    it('同字逐图确认组：默认剔除的格按备注指的字分堆（像「去」的、像「土」的各一个按钮），备注没指出字的单独填字；备注关键词在 200 字之后（noteFlag）也默认剔除', async () => {
+        const fetchSpy = jest.fn().mockImplementation(async (_u: string, init: { body: string }) => okBatch(JSON.parse(init.body).votes.length));
+        (global as { fetch?: unknown }).fetch = fetchSpy;
+        const vc = (a: string, note: string, extra: object = {}) => ({ ...cd(a, '上', '去'), note, ...extra });
+        loadProofing.mockResolvedValue(okc([vc('1:1:1', '图上像「去」'), vc('2:1:1', '图上像去'), vc('3:1:1', '图上像土'), vc('4:1:1', '备注很长', { noteFlag: true }), vc('5:1:1', '备注')]));
+        render(<ProofingClient book="b1" vol="vol01" />);
+        const tiles = await screen.findAllByTestId('view-char-tile');
+        expect(tiles.map(t => t.getAttribute('aria-pressed'))).toEqual(['true', 'true', 'true', 'true', 'false']);   // 第 4 格关键词在被截断的备注之外，靠 noteFlag 默认剔除
+        const btns = screen.getAllByTestId('view-char-other-confirm');
+        expect(btns.map(b => [b.getAttribute('data-alt'), b.textContent])).toEqual([['去', '這 2 格（默認剔除的）都是「去」'], ['土', '這 1 格（默認剔除的）都是「土」']]);
+        await waitFor(() => expect((btns[0] as HTMLButtonElement).disabled).toBe(false));
+        fireEvent.click(btns[0]);                                                          // 只把像「去」的两格定成去
+        await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+        expect(JSON.parse(fetchSpy.mock.calls[0][1].body).votes.map((v: { a: string; char: string }) => [v.a, v.char])).toEqual([['1:1:1', '去'], ['2:1:1', '去']]);
+        // 备注没指出字的格（第 4 格）单独填字
+        fireEvent.change(await screen.findByTestId('view-char-other-input'), { target: { value: '土' } });
+        expect(screen.getByTestId('view-char-free').textContent).toContain('1 格備註沒指出是哪個字');
     });
 
     it('同字逐图确认组：默认剔除后一堆里不足 2 格的不成组（1 格提示别的字＋1 格没提示）；全是提示别的字的格仍成组', async () => {
