@@ -890,6 +890,27 @@ describe('同字归并（12-22 批量确认）', () => {
         expect(screen.getByTestId('pair-log').textContent).toContain('8');                  // 已存的 8 格仍可撤销
     });
 
+    it('同字逐图确认组：现字＝候选首位、被备注挡出同字歸並的格成组，备注摆在图下；确认票 via=group、带 grp，出「撤銷」入口；图没画好前不能确认', async () => {
+        const fetchSpy = jest.fn().mockResolvedValue(okBatch(2));
+        (global as { fetch?: unknown }).fetch = fetchSpy;
+        const vc = (a: string, note: string) => ({ ...cd(a, '戟', '㦸'), note });
+        loadProofing.mockResolvedValue(okc([vc('1:1:1', '候选戟'), vc('2:1:1', '书文㦸'), vc('3:1:1', '另一条')]));
+        render(<ProofingClient book="b1" vol="vol01" />);
+        const tiles = await screen.findAllByTestId('view-char-tile');
+        expect(tiles).toHaveLength(3);
+        expect(screen.queryByTestId('same-char-review')).toBeNull();
+        expect(screen.getAllByTestId('view-char-note').map(n => n.textContent)).toEqual(['候选戟', '书文㦸', '另一条']);
+        expect(screen.getByTestId('view-char-review').textContent).toContain('請逐張看圖');
+        await waitFor(() => expect((screen.getByTestId('view-char-confirm') as HTMLButtonElement).disabled).toBe(false));   // 图都画好了才能点
+        fireEvent.click(tiles[2]);                                                        // 剔除第三格
+        fireEvent.click(screen.getByTestId('view-char-confirm'));
+        await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+        const body = JSON.parse(fetchSpy.mock.calls[0][1].body);
+        expect(body.votes.map((v: { a: string }) => v.a)).toEqual(['1:1:1', '2:1:1']);
+        expect(body.votes.every((v: { choice: string; char: string; via: string; grp: string; grp_n: number }) => v.choice === 'char' && v.char === '戟' && v.via === 'group' && v.grp === '戟戟' && v.grp_n === 3)).toBe(true);
+        expect(await screen.findByTestId('pair-undo')).toBeTruthy();                      // 撤销入口与整簇共用
+    });
+
     it('字对整簇：整簇提交失败时不留「撤銷」入口（格已恢复为待审）', async () => {
         const fetchSpy = jest.fn().mockResolvedValue({ ok: false, status: 400, json: async () => ({ success: false, error: '坏了' }) });
         (global as { fetch?: unknown }).fetch = fetchSpy;

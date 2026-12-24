@@ -569,7 +569,7 @@ describe('批量提交 votes（同字归并整组确认，12-22）', () => {
         const v = (n: number) => inbox.ballots.find(b => b.vote.item === `pi_${String(n).padStart(12, '0')}`)!.vote;
         expect(v(1)).toMatchObject({ via: 'pair', grp: '蘇蓆', grp_n: 3, grp_shown: '3:1:1,3:1:2,3:1:3' });
         expect(v(2).via).toBe('pair'); expect(v(2).grp).toBeUndefined(); expect(v(2).grp_n).toBeUndefined(); expect(v(2).grp_shown).toBeUndefined();
-        expect(v(3).grp).toBeUndefined();
+        expect(v(3)).toMatchObject({ via: 'group', grp: '蘇蓆', grp_n: 3 });   // 12-24 同字逐图确认组：via=group 带 grp 照记录
     });
 
     it('撤销整簇票：via=pair_undo（unsure）带簇信息照收', async () => {

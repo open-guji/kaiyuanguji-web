@@ -1533,6 +1533,36 @@ export function sameCharGroups(cells: PendingCell[], skip: (cell: PendingCell) =
     return [...m.entries()].filter(([, items]) => items.length >= 2).map(([char, items]) => ({ char, items })).sort((a, b) => b.items.length - a.items.length);
 }
 
+// ---- 同字逐图确认组（KX 12-24：康熙待审里现字＝识别首位、却被同字归并挡掉的格）----
+
+/** 同册同一现字的一组：与 SameCharGroup 同形，另带册号和组键（同一个字不同册分开） */
+export interface ViewGroup extends SameCharGroup { key: string; vol: string }
+
+/**
+ * 能进「同字逐图确认组」的格：现字（cell.c，单字）就是候选首位，不是混用字／占位，有条目，不是复审格、过期格、切坏格。
+ * 同字归并挡掉的理由（有备注、识别无参校、机器证据有争议）这里都不挡——这些格本来就是请人对着图一张张看，
+ * 所以这一组不能当「一键全收」：备注摆在每张图下，每张可单独剔除，沿用没图的格不进组。
+ */
+export function viewGroupable(cell: PendingCell): boolean {
+    const c = cell.c;
+    const first = cell.cands?.list[0]?.c;
+    return !!cell.item && !cell.prior && !cell.stale && !isSegDefect(cell) && !!c && [...c].length === 1 && first === c
+        && !isPlaceholder(c) && !MIXED_USE_CHARS.has(c);
+}
+
+/** 同册同现字、≥2 格成组；格多的在前。skip＝已回应／已在别的组里／没图的格不参与 */
+export function viewGroups(cells: PendingCell[], skip: (cell: PendingCell) => boolean, volOf: (cell: PendingCell) => string): ViewGroup[] {
+    const m = new Map<string, ViewGroup>();
+    for (const cell of cells) {
+        if (skip(cell) || !viewGroupable(cell)) continue;
+        const vol = volOf(cell);
+        const key = `${vol}|${cell.c}`;
+        const g = m.get(key);
+        if (g) g.items.push(cell); else m.set(key, { key, vol, char: cell.c!, items: [cell] });
+    }
+    return [...m.values()].filter(g => g.items.length >= 2).sort((a, b) => b.items.length - a.items.length);
+}
+
 // ---- 字对整簇（Sheldon 12-24 两次提出：审字时要能一下把整簇都选了）----
 
 /** 一簇：同一对（ask, cur）的格，如「图上是蘇还是蓆」 */

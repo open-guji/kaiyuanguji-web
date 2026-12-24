@@ -4,7 +4,7 @@
 import {
     itemFields, parsePending, parseCord, alignFacsToCord, resolveCrop, estimateBox, resolvePage, cropRect, versionKeys, pickProofingChapter, loadProofing, submitReview, candsShownOf,
     proposedChar, refCharOf, ocrUnbacked, groupable, sameCharGroups, groupPick, submitReviewBatch, evidenceDisputed, GROUP_EXCLUDED_CHARS, MIXED_USE_CHARS,
-    parseExtras, pairGroups, parseCands, pickFields, candSourceWord, hardPairChoices, parsePending, whyLabel, whyLabels, boxInCrop, shownCandidates, preselect, ctxWorthShowing, proofInvite,
+    parseExtras, pairGroups, viewGroups, parseCands, pickFields, candSourceWord, hardPairChoices, parsePending, whyLabel, whyLabels, boxInCrop, shownCandidates, preselect, ctxWorthShowing, proofInvite,
     readingOrder, cutConflict, chapterFileVariants, contextAround, attachPunct, positionIndex, pageColOf, classLabel, refOpLabel,
     isStaleDone, parseProofIndex, proofState, loadProofIndex, loadLiveCounts, applyLiveCounts, loadProofIndexLive, resetProofIndexCache, loadPendingDoc, pickChapterByStem, canonicalProofVol, ALT_MAX,
 } from '../proofing';
@@ -1129,5 +1129,19 @@ describe('字对整簇：簇内排序与聚类簇号', () => {
     it('parseExtras 读 cluster_ord／cluster_no／cluster_ver', () => {
         expect(parseExtras({ cluster_ord: 3, cluster_no: 2, cluster_ver: 'cv3-x-v1' })).toMatchObject({ clusterOrd: 3, clusterNo: 2, clusterVer: 'cv3-x-v1' });
         expect(parseExtras({ cluster_ord: -1 }).clusterOrd).toBeUndefined();
+    });
+});
+
+
+describe('同字逐图确认组（KX 12-24）', () => {
+    const c = (a: string, ch: string, extra: object = {}) => ({ a, item: `pi_${a.replace(/:/g, '')}`, c: ch, cands: { top: 2, list: [{ c: ch }, { c: '甲' }] }, ...extra }) as never;
+    const vol = (cell: { a: string }) => (cell.a.startsWith('4') ? '04' : '03');
+    it('现字＝候选首位、同册同字≥2 格成组；被同字归并挡掉的备注格也进；混用字、复审格、现字不是首位的不进', () => {
+        const cells = [c('3:1:1', '戟', { note: '候选戟' }), c('3:1:2', '戟'), c('4:1:1', '戟', { note: 'x' }), c('4:1:2', '戟'),
+            c('3:2:1', '日'), c('3:2:2', '日'), c('3:3:1', '上', { prior: { c: '上' } }), c('3:3:2', '上'),
+            { ...c('3:4:1', '太'), cands: { top: 2, list: [{ c: '大' }, { c: '太' }] } }, c('3:4:2', '太')] as never[];
+        const gs = viewGroups(cells, () => false, vol as never);
+        expect(gs.map(g => [g.key, g.char, g.items.length])).toEqual([['03|戟', '戟', 2], ['04|戟', '戟', 2]]);   // 日是混用字、上有一格复审、太一格不是首位
+        expect(viewGroups(cells, x => (x as { a: string }).a === '3:1:2', vol as never)).toHaveLength(1);
     });
 });

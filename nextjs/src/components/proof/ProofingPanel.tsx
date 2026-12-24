@@ -22,7 +22,7 @@ import {
     loadProofIndexLive, canonicalProofVol, volTitle, proofState, versionKeys, chapterTitles, buildToc, isAllVol, mergedKey, rawA, type ProofingLoad, type TocEntry,
     ALT_SHOW, releasedGroup, type AltCand, pickFields, type Pick,
     QUICK_GROUPS, GROUP_CHARS, quickPick, readDefer, writeDefer, type AiAnalysis,
-    sameCharGroups, pairGroups, groupPick, submitReviewBatch, REVIEW_BATCH_MAX, type ReviewDraft, type SameCharGroup, type PairGroup,
+    sameCharGroups, pairGroups, viewGroups, groupPick, submitReviewBatch, REVIEW_BATCH_MAX, type ReviewDraft, type SameCharGroup, type PairGroup,
   type FrameGeom, type CellFmt,
 } from '@/lib/proofing';
 
@@ -685,68 +685,78 @@ const CHIP_SHOW = 14;
  * 不是这个字的点一下「剔除」，剩下的一次确认。确认后每格各记一票（和逐格点那个字一样），只是一次发出。
  * 剔除的格不动，仍在下面逐格细看。一组一次最多 GROUP_PAGE 格，确认完接着下一批。
  */
-function SameCharReview({ groups, cropOf, onConfirm }: {
-    groups: SameCharGroup[];
+function SameCharReview({ groups, cropOf, onConfirm, view = false }: {
+    groups: (SameCharGroup & { key?: string; vol?: string })[];
     cropOf: (cell: PendingCell) => { src: string; crop: { box: [number, number, number, number]; canvasWidth: number; estimated?: boolean } } | null;
     /** 交这批（乐观，立刻返回）；返回交不了的格数 */
-    onConfirm: (items: { cell: PendingCell; char: string }[]) => number;
+    onConfirm: (items: { cell: PendingCell; char: string }[], meta?: { grp: string; shown: string[]; via: 'group' }) => number;
+    /** 同字逐图确认组（KX 12-24）：备注摆在每张图下，格更大，标题不同；其余同同字归并 */
+    view?: boolean;
 }) {
     const [gc, setGc] = useState<string | null>(null);
     const [out, setOut] = useState<Set<string>>(new Set());      // 本批剔除的格
     const [passed, setPassed] = useState<Set<string>>(new Set());   // 已剔除过、不再进归并的格（留在下面逐格看）
     const [err, setErr] = useState<string | null>(null);
     const [allChips, setAllChips] = useState(false);
+    const [ready, setReady] = useState<Set<string>>(new Set());   // 逐图确认组：裁图已画好的格；没图、还在载入的格不算、不被确认
+    const [noImg, setNoImg] = useState<Set<string>>(new Set());
     const live = groups.map(g => ({ ...g, items: g.items.filter(c => !passed.has(c.a)) })).filter(g => g.items.length >= 2);
     if (!live.length) return null;
-    const g = live.find(x => x.char === gc) ?? live[0];
+    const gid = (x: { char: string; key?: string }) => x.key ?? x.char;
+    const g = live.find(x => gid(x) === gc) ?? live[0];
     // 组太多时只摆前 CHIP_SHOW 个（格多的在前），其余折起来；选中的组始终摆出来
-    const chips = allChips || live.length <= CHIP_SHOW ? live : live.filter((x, i) => i < CHIP_SHOW || x.char === g.char);
+    const chips = allChips || live.length <= CHIP_SHOW ? live : live.filter((x, i) => i < CHIP_SHOW || gid(x) === gid(g));
     const page = g.items.slice(0, GROUP_PAGE);
-    const okItems = page.filter(c => !out.has(c.a));
+    const okItems = page.filter(c => !out.has(c.a) && (!view || ready.has(c.a)));
+    const waiting = view ? page.filter(c => !out.has(c.a) && !ready.has(c.a) && !noImg.has(c.a)).length : 0;
     const toggle = (a: string) => setOut(prev => { const n = new Set(prev); if (n.has(a)) n.delete(a); else n.add(a); return n; });
     const confirm = () => {
-        const rejected = onConfirm(okItems.map(cell => ({ cell, char: g.char })));
+        const rejected = onConfirm(okItems.map(cell => ({ cell, char: g.char })), view ? { grp: `${g.char}${g.char}`, shown: page.map(c => rawA(c.a)), via: 'group' } : undefined);
         setErr(rejected ? `有 ${rejected} 格交不了（缺條目編號或字格編號衝突），已留在下面逐格處理` : null);
-        setPassed(prev => new Set([...prev, ...page.filter(c => out.has(c.a)).map(c => c.a)]));
+        setPassed(prev => new Set([...prev, ...page.filter(c => out.has(c.a) || noImg.has(c.a)).map(c => c.a)]));
         setOut(new Set());
     };
     return (
-        <section data-testid="same-char-review" style={{ border: '1px solid #e2d6bf', borderRadius: 8, padding: 12, marginBottom: 16, background: '#fffdf7' }}>
+        <section data-testid={view ? 'view-char-review' : 'same-char-review'} style={{ border: '1px solid #e2d6bf', borderRadius: 8, padding: 12, marginBottom: 16, background: '#fffdf7' }}>
             <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap' }}>
-                <b style={{ fontSize: 16 }}>同字歸並</b>
-                <span style={{ fontSize: 12, color: '#666' }}>建議是同一個字的格排在一起。對著圖看一遍，不是這個字的點一下剔除，其餘一次確認；剔除的格留在下面逐格細看。</span>
+                <b style={{ fontSize: 16 }}>{view ? '同字逐圖確認' : '同字歸並'}</b>
+                <span style={{ fontSize: 12, color: '#666' }}>{view
+                    ? '現字就是識別首位、但有備註或證據不全的格，同一冊同一個字排在一起。請逐張看圖（備註在圖下），不是這個字的點一下剔除，其餘整組確認一次；剔除的格留在下面逐格細看。'
+                    : '建議是同一個字的格排在一起。對著圖看一遍，不是這個字的點一下剔除，其餘一次確認；剔除的格留在下面逐格細看。'}</span>
             </div>
-            <div data-testid="same-char-groups" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
+            <div data-testid={view ? 'view-char-groups' : 'same-char-groups'} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
                 {chips.map(x => (
-                    <button key={x.char} type="button" aria-pressed={x.char === g.char} onClick={() => { setGc(x.char); setOut(new Set()); setErr(null); }}
-                        className={BTN_CLASS} style={btnStyle('small', x.char === g.char)}>
-                        <span data-no-convert="" style={{ fontFamily: ZI_FONT, fontSize: 16 }}><Zi c={x.char} /></span> {x.items.length}
+                    <button key={gid(x)} type="button" aria-pressed={gid(x) === gid(g)} onClick={() => { setGc(gid(x)); setOut(new Set()); setErr(null); }}
+                        className={BTN_CLASS} style={btnStyle('small', gid(x) === gid(g))}>
+                        <span data-no-convert="" style={{ fontFamily: ZI_FONT, fontSize: 16 }}><Zi c={x.char} /></span> {x.items.length}{view && x.vol ? <small style={{ color: '#8a7a66' }}> {x.vol}</small> : null}
                     </button>
                 ))}
                 {live.length > CHIP_SHOW && (
-                    <button type="button" data-testid="same-char-more" aria-expanded={allChips} onClick={() => setAllChips(v => !v)} className={BTN_CLASS} style={{ ...btnStyle('small'), borderStyle: 'dashed' }}>
+                    <button type="button" data-testid={view ? 'view-char-more' : 'same-char-more'} aria-expanded={allChips} onClick={() => setAllChips(v => !v)} className={BTN_CLASS} style={{ ...btnStyle('small'), borderStyle: 'dashed' }}>
                         {allChips ? '收起' : `還有 ${live.length - chips.length} 組（每組不多）`}
                     </button>
                 )}
             </div>
             <div style={{ fontSize: 12, color: '#7a3b1d', marginTop: 6 }}>
-                建議為「<span data-no-convert="" style={{ fontFamily: ZI_FONT }}>{zis(g.char)}</span>」的格共 {g.items.length} 個{g.items.length > GROUP_PAGE ? `，每次 ${GROUP_PAGE} 格` : ''}
+                {view ? '現字' : '建議'}為「<span data-no-convert="" style={{ fontFamily: ZI_FONT }}>{zis(g.char)}</span>」的格共 {g.items.length} 個{g.items.length > GROUP_PAGE ? `，每次 ${GROUP_PAGE} 格` : ''}
                 {GROUP_CHARS.has(g.char) && <span data-testid="same-char-near" style={{ color: '#b23b1d' }}>　這個字有形近字或異體字，請逐格看圖，不是的務必剔除</span>}
             </div>
-            <ul data-testid="same-char-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(76px, 1fr))', gap: 6, padding: 0, margin: '8px 0' }}>
+            <ul data-testid={view ? 'view-char-grid' : 'same-char-grid'} style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${view ? 120 : 76}px, 1fr))`, gap: 6, padding: 0, margin: '8px 0' }}>
                 {page.map(cell => {
                     const on = out.has(cell.a);
                     const cr = cropOf(cell);
                     return (
-                        <li key={cell.a} style={{ listStyle: 'none' }}>
-                            <button type="button" data-testid="same-char-tile" aria-pressed={on} onClick={() => toggle(cell.a)}
+                        <li key={cell.a} data-no-convert="" style={{ listStyle: 'none' }}>
+                            <button type="button" data-testid={view ? 'view-char-tile' : 'same-char-tile'} aria-pressed={on} onClick={() => toggle(cell.a)}
                                 title={`${cellPlace(cell.a)}${on ? '（已剔除，再點取消）' : '（點一下剔除）'}`}
                                 style={{ width: '100%', padding: 3, borderRadius: 6, cursor: 'pointer', position: 'relative',
                                     border: on ? '2px solid #d33' : '1px solid #ddd', background: on ? '#fdecec' : '#fff', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
                                 {cr
-                                    ? <CellCrop src={cr.src} crop={cr.crop} estimated={cr.crop.estimated} size={64} />
+                                    ? <CellCrop src={cr.src} crop={cr.crop} estimated={cr.crop.estimated} size={view ? 96 : 64}
+                                        {...(view ? { onResult: (ok: boolean) => (ok ? setReady : setNoImg)(prev => (prev.has(cell.a) ? prev : new Set(prev).add(cell.a))) } : {})} />
                                     : <span style={{ width: 67, height: 67, fontSize: 11, color: '#999', display: 'flex', alignItems: 'center' }}>沒有圖</span>}
                                 <span style={{ fontSize: 10, lineHeight: 1.4, color: on ? '#c33' : '#8a7a66' }}>{rawA(cell.a)}</span>
+                                {view && cell.note && <span data-testid="view-char-note" style={{ fontSize: 11, lineHeight: 1.4, color: '#7a3b1d', textAlign: 'left', wordBreak: 'break-all', maxHeight: '6.4em', overflow: 'hidden' }}>{cell.note}</span>}
                                 {on && <small style={{ position: 'absolute', top: 2, right: 2, fontSize: 10, lineHeight: 1.4, padding: '0 3px', borderRadius: 3, color: '#fff', background: '#d33' }}>剔除</small>}
                             </button>
                         </li>
@@ -754,10 +764,11 @@ function SameCharReview({ groups, cropOf, onConfirm }: {
                 })}
             </ul>
             <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
-                <button type="button" data-testid="same-char-confirm" disabled={!okItems.length} onClick={confirm} className={BTN_CLASS} style={btnStyle('primary', false, !okItems.length)}>
+                <button type="button" data-testid={view ? 'view-char-confirm' : 'same-char-confirm'} disabled={!okItems.length || waiting > 0} onClick={confirm} className={BTN_CLASS} style={btnStyle('primary', false, !okItems.length || waiting > 0)}>
                     {okItems.length ? <>確認這 {okItems.length} 格都是「<span data-no-convert="">{zis(g.char)}</span>」{out.size ? `，${out.size} 格剔除` : ''}</> : '這批全剔除了，點上面的格可以取消剔除'}
                 </button>
-                {!okItems.length && <button type="button" data-testid="same-char-skip" onClick={() => { setPassed(prev => new Set([...prev, ...page.map(c => c.a)])); setOut(new Set()); }} className={BTN_CLASS} style={btnStyle('small')}>這批都留給逐格細看</button>}
+                {!okItems.length && <button type="button" data-testid={view ? 'view-char-skip' : 'same-char-skip'} onClick={() => { setPassed(prev => new Set([...prev, ...page.map(c => c.a)])); setOut(new Set()); }} className={BTN_CLASS} style={btnStyle('small')}>這批都留給逐格細看</button>}
+                {view && (waiting > 0 || noImg.size > 0) && <span data-testid="view-char-pending" style={{ fontSize: 12, color: '#8a7a66' }}>{waiting > 0 ? `${waiting} 格的圖還在載入，載入好才能確認。` : ''}{noImg.size > 0 ? '沒有圖的格不會被確認，留在下面逐格處理。' : ''}</span>}
                 {err && <span role="alert" style={{ fontSize: 12, color: '#c33' }}>{err}</span>}
             </div>
         </section>
@@ -1371,7 +1382,7 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
      * 同字归并整组确认：每格一张普通的单字票（带各自候选名次、item、u、page_sha 与同一个点选时刻 t），打包成请求一块一块顺序发出（每块最多 REVIEW_BATCH_MAX 票）。
      * 乐观：先全部记为已确认，请求在后台发；某票失败只恢复那一格。返回已发出的格号与交不了的格数（缺条目、字格编号冲突）。
      */
-    const submitGroupOptimistic = useCallback((items: { cell: PendingCell; char: string }[], pair?: { grp: string; shown: string[] }): { sent: string[]; rejected: number } => {
+    const submitGroupOptimistic = useCallback((items: { cell: PendingCell; char: string }[], pair?: { grp: string; shown: string[]; via?: 'group' | 'pair' }): { sent: string[]; rejected: number } => {
         const clickT = Date.now();
         let rejected = 0;
         const sent: string[] = [];
@@ -1385,7 +1396,7 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
         };
         for (let from = 0; from < items.length; from += REVIEW_BATCH_MAX) {
             const chunk = items.slice(from, from + REVIEW_BATCH_MAX);
-            const built = chunk.map(({ cell, char }) => buildDraft(cell, { choice: 'char', char, pick: groupPick(cell, char), t: clickT, ...(pair ? { via: 'pair' as const, grp: pair.grp, grp_n: pair.shown.length, grp_shown: pair.shown.join(',') } : { via: 'group' as const }) }));
+            const built = chunk.map(({ cell, char }) => buildDraft(cell, { choice: 'char', char, pick: groupPick(cell, char), t: clickT, ...(pair ? { via: pair.via ?? 'pair' as const, grp: pair.grp, grp_n: pair.shown.length, grp_shown: pair.shown.join(',') } : { via: 'group' as const }) }));
             const drafts = built.flatMap(b => ('draft' in b ? [b.draft] : []));
             // 整批只发一次：第一格的任务轮到时发请求，其余格等同一个结果
             let req: Promise<(string | null)[]> | null = null;
@@ -1437,14 +1448,17 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
     }, [cells, done, deferred]);
     const quickSet = useMemo(() => new Set(quickGroups.flatMap(g => g.items.map(it => it.cell.a))), [quickGroups]);
     // 同字归并：还没回应、没挪去细看、不在快速确认里的格，按建议的字分组（≥2 格的组才有）；这些格仍照常出现在下面逐格卡片里
-    const { same: sameGroups, pairs: pairClusters } = useMemo(() => {
+    const { same: sameGroups, pairs: pairClusters, views: viewClusters } = useMemo(() => {
         const defer = new Set(deferred);
         // 没有自己的框（没有坐标、或只是按同列推算的位置）、或这页书影取不到的格不进组：读者对着没有图或不准的图没法一眼核对（书影还在取时组先不出现）
         const viewable = (c: PendingCell) => { const v = volOf(c); const cr = resolveCrop(c, loaded[v]?.cord ?? null); return !!cr && !cr.estimated && !!images.get(imgKey(v, cr.seq))?.hires; };
         const skip = (c: PendingCell) => !!done[c.a] || defer.has(c.a) || quickSet.has(c.a) || (!!clsFilter && actionGroupKey(c) !== clsFilter) || !viewable(c);
         const pairs = pairGroups(cells, skip);
         const inPair = new Set(pairs.flatMap(g => g.items.map(c => c.a)));
-        return { same: sameCharGroups(cells, c => inPair.has(c.a) || skip(c)), pairs };
+        const same = sameCharGroups(cells, c => inPair.has(c.a) || skip(c));
+        const inSame = new Set(same.flatMap(g => g.items.map(c => c.a)));
+        // 同字逐图确认组：不在整簇、也不在同字归并里的格（有备注、识别无参校等被挡的），现字＝识别首位，同册同字成组
+        return { same, pairs, views: viewGroups(cells, c => inPair.has(c.a) || inSame.has(c.a) || skip(c), volOf) };
     }, [cells, done, deferred, quickSet, clsFilter, loaded, volOf, images]);
     // 「只看未回应」：藏起 hiddenDone 里的格（关掉就回来）；存疑挪来的排在最后
     const shown = useMemo(() => {
@@ -1543,7 +1557,7 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
         setPairLog(prev => bad ? prev.map(x => (x.id === id ? { ...x, cells: ent.cells.filter(c => !okCells.includes(c)), state: 'err' } : x)) : prev.filter(x => x.id !== id));
         if (bad) setToast(prev => ({ n: (prev?.n ?? 0) + 1, msg: `有 ${bad} 格没撤销成功，可以再点一次「撤銷」` }));
     }, [pairLog, buildDraft, volOf, book, sendSeq]);
-    const onPairConfirm = useCallback((items: { cell: PendingCell; char: string }[], meta: { grp: string; shown: string[] }): number => {
+    const onPairConfirm = useCallback((items: { cell: PendingCell; char: string }[], meta: { grp: string; shown: string[]; via?: 'group' | 'pair' }): number => {
         const { sent, rejected } = submitGroupOptimistic(items, meta);
         if (sent.length) {
             setHiddenDone(prev => new Set([...prev, ...sent]));
@@ -1773,6 +1787,7 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
                         )}
                         <PairReview groups={pairClusters} cropOf={cropOf} onConfirm={onPairConfirm} />
                         <SameCharReview groups={sameGroups} cropOf={cropOf} onConfirm={onGroupConfirm} />
+                        <SameCharReview view groups={viewClusters} cropOf={cropOf} onConfirm={(items, meta) => (meta ? onPairConfirm(items, meta) : onGroupConfirm(items))} />
                         <div style={{ display: 'flex', gap: '4px 16px', flexWrap: 'wrap', alignItems: 'center', marginBottom: 8, fontSize: 12.5, color: 'var(--color-ink-3)' }}>
                             <label style={{ display: 'inline-flex', gap: 4, alignItems: 'center', cursor: 'pointer', fontSize: 13, color: 'var(--color-ink-2)' }}>
                                 <input type="checkbox" checked={onlyOpen} onChange={e => { setOnlyOpen(e.target.checked); if (e.target.checked) setHiddenDone(new Set(Object.keys(done))); setPage(0); }} data-testid="only-open" />

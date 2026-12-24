@@ -225,7 +225,7 @@ export function validateReview(body) {
   const via = body.via === 'group' || body.via === 'pair' || body.via === 'pair_undo' ? body.via : '';
   // pair 票带簇信息（只作记录，格式不对就丢掉）：grp＝簇键（两个字）、grp_n＝提交时簇里展示的格数、grp_shown＝展示的格号（逗号分隔）
   const grp = {};
-  if (via === 'pair' || via === 'pair_undo') {
+  if (via === 'pair' || via === 'pair_undo' || via === 'group') {   // group＋grp＝同字逐图确认组（KX 12-24；普通同字归并不带 grp）
     if (typeof body.grp === 'string' && [...body.grp].length === 2) grp.grp = body.grp;
     if (Number.isInteger(body.grp_n) && body.grp_n >= 1 && body.grp_n <= 200) grp.grp_n = body.grp_n;
     if (typeof body.grp_shown === 'string' && body.grp_shown.length <= 2000 && /^[\w:.|,-]*$/.test(body.grp_shown)) grp.grp_shown = body.grp_shown;
