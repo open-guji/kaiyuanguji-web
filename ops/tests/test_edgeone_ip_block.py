@@ -23,11 +23,11 @@ class IpBlockTests(unittest.TestCase):
             b.with_added(OLD * 5, '新', ['39.101.88.0/21'])
 
     def test_ua_rule(self):
-        ua = r'^Mozilla/5[.]0 [(]Windows NT 10[.]0; Win64; x64[)] AppleWebKit/537[.]36 [(]KHTML, like Gecko[)] Chrome/151[.]0[.]7922[.]34 Safari/537[.]36$'
+        ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.7922.34 Safari/537.36'
         out = b.with_ua_added(OLD, 'UA', ua)
-        self.assertEqual(out[1]['Condition'], "${http.request.headers['user-agent']} matches '" + ua + "'")
+        self.assertEqual(out[1]['Condition'], "${http.request.headers['user-agent']} in ['" + ua + "']")
         self.assertEqual(out[1]['Action'], {'Name': 'Deny'})
-        for bad in ('', 'Chrome', '.*Chrome.*', ua.rstrip('$'), "^" + "a'b" * 20 + "$"):
+        for bad in ('', 'Chrome', ' ' + ua, "a'b" * 20):
             with self.assertRaises(ValueError):
                 b.with_ua_added(OLD, 'UA2', bad)
 
