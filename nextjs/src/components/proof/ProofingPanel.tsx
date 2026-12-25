@@ -250,7 +250,7 @@ function Evidence({ cell }: { cell: PendingCell }) {
     if (cell.refs?.length && !ai) summary.push(<div key="refs" data-testid="dian-refs"><b>来源</b>：{cell.refs.map((r, i) => <span key={r.u}>{i ? '　' : ''}<a href={r.u} target="_blank" rel="noopener noreferrer nofollow" style={{ textDecoration: 'underline' }}>{r.t}</a></span>)}</div>);
     if (cell.ocr?.length) summary.push(<div key="ocr"><b>文字识别</b>：读作{cell.ocr.map(o => `「${zis(o.c)}」`).join('')}</div>);
     const rows: [string, React.ReactNode][] = [];
-    if (cell.libTop?.length) rows.push(['字形最像的几个字', cell.libTop.filter(x => x.s > 0).map(x => `「${zis(x.c)}」${pct(x.s)}`).join('　')]);
+    if (cell.libTop?.length) rows.push(['字形最像的几个字（相似度，不是把握）', cell.libTop.filter(x => x.s > 0).map(x => `「${zis(x.c)}」${pct(x.s)}`).join('　')]);
     if (cell.stale) rows.push(['以前的判断', `${cell.stale.ts ? `${cell.stale.ts.slice(0, 10)} ` : ''}判为「${zis(cell.stale.c)}」，${cell.stale.state === 'withdrawn' ? '后来发现判错了位置，已撤回' : '后来切字有变动，需要重新确认'}`]);
     if (cell.occ) rows.push(['遮挡', cell.occ.refBlank ? '被印章或污渍遮住，参校本这里没有字' : `被印章或污渍遮住${cell.occ.c ? `，参校本作「${zis(cell.occ.c)}」` : ''}`]);
     if (!summary.length && !rows.length) return null;
