@@ -1,0 +1,45 @@
+name: EdgeOne hourly export
+
+# 按小时导出 EdgeOne 计费用量为 artifact（只读，凭据同 edgeone-usage.yml）。
+# 由 ai-team 仓 网站架构/用量/取用量.py 触发并下载，也可手动运行。
+
+on:
+  workflow_dispatch:
+    inputs:
+      start:
+        description: 起（UTC，如 2026-12-01T00:00:00Z），缺省最近 30 天
+        required: false
+      end:
+        description: 止（UTC），缺省当前整点
+        required: false
+  pull_request:
+    paths:
+      - 'ops/edgeone_hourly.py'
+      - 'ops/tests/test_edgeone_hourly.py'
+      - '.github/workflows/edgeone-hourly.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m pip install --user tencentcloud-sdk-python-teo -q
+      - name: Unit tests
+        run: python3 -m unittest ops/tests/test_edgeone_hourly.py -v
+      - name: Export
+        env:
+          TENCENT_SECRET_ID: ${{ secrets.TENCENT_SECRET_ID }}
+          TENCENT_SECRET_KEY: ${{ secrets.TENCENT_SECRET_KEY }}
+          START: ${{ inputs.start }}
+          END: ${{ inputs.end }}
+          OUT: ${{ runner.temp }}/edgeone-hourly.json
+        run: python3 ops/edgeone_hourly.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: edgeone-hourly
+          path: ${{ runner.temp }}/edgeone-hourly.json
+          retention-days: 7
