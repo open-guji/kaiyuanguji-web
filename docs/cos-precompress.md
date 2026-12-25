@@ -18,7 +18,7 @@ EdgeOne 缓存层回源 COS 走全球加速域名，按字节收钱。COS 里的
 | 2 | 在 `/tmp/br-test/` 上建临时规则实测 | 带 br 拿压缩版、不带拿原文，先后顺序换着试都对 | 删规则和测试文件 |
 | 3 | `PRECOMPRESS = true`，发版 | 新发布的文件在 `_br/` 下有对应版本 | 改回 false（此时规则还没开） |
 | 4 | 补存量：workflow `COS br backfill`（`mode=run`，可重复跑） | `mode=check` 缺 0 个 | 删 `_br/` |
-| 5 | 建正式规则 | 抽查浏览器与 urllib 两种请求；几天后看加速下行 | 停用规则即回到原状 |
+| 5 | 建正式规则：workflow `EdgeOne rule - data br origin`（`mode=apply`） | 抽查浏览器与 urllib 两种请求；几天后看加速下行 | 停用规则即回到原状 |
 
 规则开着时开关不能关，也不能绕过 `cos-client.mjs` 写 `current/items/`、`v/`，否则支持 br 的客户端读到旧内容。
 范围只收大文件多的两处（12-25 时 `current/items/` 约 5.3 万个 json、3.2GB，`v/` 96 个、1.4GB）；`current/entry` 等小文件多、省得少，不收。
