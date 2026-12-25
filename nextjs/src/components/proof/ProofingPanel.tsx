@@ -1178,6 +1178,12 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
     const [capped, setCapped] = useState<{ skipped: number; total: number } | null>(null);
     // 合审：接着载入后面的册（载完后为 null）
     const loadMoreRef = useRef<(() => Promise<void>) | null>(null);
+    // 点完手上这份待审列表时，只重取一次，看有没有新挂的格（KX 12-25：22:03Z 之后挂的格，早开的页签里看不到）
+    const refetchRef = useRef<((known: Set<string>) => Promise<number>) | null>(null);
+    const [reloadTick, setReloadTick] = useState(0);
+    const [freshN, setFreshN] = useState(0);
+    const freshChecked = useRef('');
+    const freshSkip = useRef(-1);   // 点了「載入」后、整页重载完成之前不再重取
     const [toc, setToc] = useState<TocEntry[]>([]);
     const [clsFilter, setClsFilter] = useState<string | null>(null);
     const [images, setImages] = useState<Map<string, FacsPage>>(new Map());
@@ -1250,6 +1256,10 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
             const deferIds = new Set(readDefer(book, v));
             setDeferred(prev => [...new Set([...prev, ...res.pending.cells.filter(c => c.item && deferIds.has(c.item)).map(c => k(c.a))])]);
         };
+        refetchRef.current = merged ? null : async (known: Set<string>) => {
+            const res = await loadProofing(deps, book, vol);
+            return res.status === 'ok' ? res.pending.cells.filter(c => !!c.item && !known.has(c.item)).length : 0;
+        };
         (async () => {
             const index = await loadProofIndexLive(book);
             // 地址里的册号位数与总表不同（/1、/01 而总表是 001）：换成总表的写法再载，投票、待审单都按同一个册号（用户 11-27 册号位数统一）
@@ -1321,7 +1331,7 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
             if (!cancelled && !ready && !ended) setState(failed ? 'error' : 'none');
         })().catch(() => { if (!cancelled) setState('error'); });
         return () => { cancelled = true; };
-    }, [book, vol, merged, transport]);
+    }, [book, vol, merged, transport, reloadTick]);
 
     // 书影（IIIF manifest）：整页和裁图都要用；按册懒取，只取「选中格和当前页卡片」所在的册。失败不影响看字和提交
     const facsAsked = useRef<Set<string>>(new Set());
@@ -1769,6 +1779,16 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
     // 合审：眼前没回应的格快审完时，自动接着载后面的册
     const openLeft = useMemo(() => cells.filter(c => !done[c.a]).length, [cells, done]);
     const doneCount = cells.length - openLeft;
+    // 手上这份点完了（没有还在发的提交）：重取一次待审，有新挂的格就提示载入，没有才算完成
+    useEffect(() => {
+        if (state === 'loading') freshSkip.current = -1;
+        if (merged || state !== 'ok' || !cells.length || openLeft > 0 || inflight > 0 || !refetchRef.current || freshSkip.current === reloadTick) return;
+        const key = `${book}|${vol}|${reloadTick}|${cells.length}`;
+        if (freshChecked.current === key) return;
+        freshChecked.current = key;
+        const known = new Set(cells.flatMap(c => (c.item ? [c.item] : [])));
+        void refetchRef.current(known).then(n => setFreshN(n)).catch(() => undefined);
+    }, [merged, state, cells, openLeft, inflight, book, vol, reloadTick]);
     useEffect(() => {
         if (merged && capped && pendingMore === 0 && openLeft < 30) void loadMoreRef.current?.();
     }, [merged, capped, pendingMore, openLeft]);
@@ -1800,6 +1820,12 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
                 <p data-testid="merged-capped" style={{ color: 'var(--color-ink-3)', fontSize: 13 }}>
                     先载入了前 {MERGED_CELL_LIMIT} 格，余下 {capped.skipped} 册快审完自动载入。
                     <button type="button" data-testid="merged-more" onClick={() => void loadMoreRef.current?.()} className={BTN_CLASS} style={{ ...btnStyle('small', false, false), marginLeft: 4 }}>现在载入</button>
+                </p>
+            )}
+            {freshN > 0 && (
+                <p data-testid="fresh-pending" style={{ border: '1px solid #e2d6bf', background: '#fffdf7', borderRadius: 8, padding: '8px 12px', fontSize: 13 }}>
+                    又有 {freshN} 格待審。
+                    <button type="button" data-testid="fresh-load" onClick={() => { freshSkip.current = reloadTick + 1; setFreshN(0); setReloadTick(t => t + 1); }} className={BTN_CLASS} style={{ ...btnStyle('small', false, false), marginLeft: 6 }}>點這裡載入</button>
                 </p>
             )}
             {cells.length === 0 && <p>这一章的字都已校完，谢谢！</p>}
