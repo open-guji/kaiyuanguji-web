@@ -26,4 +26,15 @@ describe('Footer（9-30 反馈）', () => {
         expect(container.querySelector('img')).toBeNull();
         expect(container.textContent).not.toMatch(/〔|待定|待提供/);
     });
+
+    it('中间靠右只有两个友情链接：殆知阁、字形大图谱，新窗口打开', () => {
+        const { container } = render(<Footer />);
+        const box = container.querySelector('.og-footer-friends') as HTMLElement;
+        expect(box.querySelector('.og-footer-friends-title')?.textContent).toBe('友情链接');
+        const links = within(box).getAllByRole('link');
+        expect(links.map((a) => [a.textContent, a.getAttribute('href'), a.getAttribute('target')])).toEqual([
+            ['殆知阁', 'https://daizhige.org/', '_blank'],
+            ['字形大图谱', 'https://glyphatlas.org/zh-Hans', '_blank'],
+        ]);
+    });
 });

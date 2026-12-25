@@ -1953,8 +1953,29 @@
     grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
   }
   /* 页脚右侧 QQ 群号文字 */
-  .og-footer .og-footer-groups {
+  /* 友情链接：中间靠右（auto 把它和右栏一起推到右边），与右栏同为两行，不增页脚高度 */
+  .og-footer .og-footer-friends {
     margin: 0 0 0 auto;
+  }
+  .og-footer .og-footer-groups {
+    margin: 0;
+  }
+  .og-footer .og-footer-friends-title,
+  .og-footer .og-footer-friends-list {
+    margin: 0;
+    font-size: var(--fs-xs);
+    line-height: 1.6;
+  }
+  .og-footer .og-footer-friends-title {
+    color: var(--og-foot-dim);
+  }
+  .og-footer .og-footer-friends-list {
+    display: flex;
+    gap: 0 14px;
+  }
+  .og-footer .og-footer-friends-list a {
+    color: var(--color-tint-2);
+    text-decoration: none;
   }
   .og-footer .og-footer-group {
     margin: 0;
@@ -1967,7 +1988,16 @@
   }
 
   @media (max-width: 760px) {
-    .og-footer .og-footer-groups {
+    /* 手机端：友情链接与 QQ／Discord 并排一行（版权行下面本来就有这一行），页脚不增高 */
+    .og-footer .og-footer-row {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 12px 32px;
+    }
+    .og-footer .og-footer-main {
+      grid-column: 1 / -1;
+    }
+    .og-footer .og-footer-friends {
       margin-left: 0;
     }
     /* 手机端（overview#325）：阅读首页的节点页、年代页书目卡原先一行一张（minmax 240px），
