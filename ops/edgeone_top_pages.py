@@ -29,11 +29,7 @@ def top(metric, limit=40, filters=None):
             print(f"  {it.get('Key')!s:100.100}  {it.get('Value')}")
 
 
-import os as _o
-for zlabel, z in (('pages', ZONE), ('data', _o.environ.get('EDGEONE_DATA_ZONE_ID'))):
-    if not z: continue
-    ZONE = z
-    print('\n=====', zlabel)
-    for u in ('/api/search', '/api/fulltext', '/api/cellreview'):
-        for m in ('l7Flow_request_clientIp', 'l7Flow_request_ua', 'l7Flow_request_ua_browser', 'l7Flow_request_referer', 'l7Flow_request_country'):
-            top(m, 8, [{'Key': 'url', 'Operator': 'equals', 'Value': [u]}])
+for key in ('country', 'ua_browser', 'ua_device'):
+  for val in (['BR'],) if key=='country' else ():
+    for m in ('l7Flow_request_url', 'l7Flow_request_ua', 'l7Flow_request_ua_device', 'l7Flow_request_statusCode', 'l7Flow_request_domain'):
+        top(m, 12, [{'Key': key, 'Operator': 'equals', 'Value': val}])
