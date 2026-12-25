@@ -13,15 +13,14 @@
  *
  * 只写 latest.json 与 _deploy/sync-marker.json 两个对象，不碰 current/、v/、h1/。
  */
-import { createRequire } from 'node:module';
 import { appendFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
     computeBundleFingerprint, decideSync, buildMarker, mergeLatestForUnchangedData, markerKey, latestKey,
 } from './lib/cos-sync-decision.mjs';
+import { createCos } from './lib/cos-client.mjs';
 
-const require = createRequire(import.meta.url);
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(HERE, '..', '..');
 
@@ -49,8 +48,7 @@ function makeCos() {
     for (const [k, v] of Object.entries({ COS_SECRET_ID, COS_SECRET_KEY, COS_BUCKET })) {
         if (!v) throw new Error(`缺环境变量 ${k}`);
     }
-    const COS = require('cos-nodejs-sdk-v5');
-    return new COS({ SecretId: COS_SECRET_ID, SecretKey: COS_SECRET_KEY, Timeout: 30 * 1000 });
+    return createCos({ Timeout: 30 * 1000 });
 }
 
 /** 读一个 JSON 对象；不存在返回 null，其它错误抛出 */

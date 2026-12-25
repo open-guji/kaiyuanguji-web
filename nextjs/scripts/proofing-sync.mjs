@@ -29,6 +29,7 @@ import { appendFileSync, writeFileSync } from 'node:fs';
 import { collectPendings, onlyFilter, syncOpinions, publishPendings, syncStatus, syncFixes, publishFixes, summarize } from './lib/proofing-sync-run.mjs';
 import { publishTableTodo } from './lib/table-todo-sync.mjs';
 import { SITE_ORIGIN, DATA_ORIGIN } from '../../config/hosts.mjs';
+import { createCos } from './lib/cos-client.mjs';
 
 const PARTS = process.env.PARTS || 'all';
 const DATA_URL = (process.env.GUJI_DATA_URL || 'https://data.open-guji.com').replace(/\/+$/, '');
@@ -146,9 +147,8 @@ if (doPublish) {
     const haveKeys = !!(process.env.COS_SECRET_ID && process.env.COS_SECRET_KEY && process.env.COS_BUCKET);
     if (!haveKeys && !DRY_RUN) { console.error('❌ 缺 COS_SECRET_ID／COS_SECRET_KEY／COS_BUCKET'); process.exit(1); }
     if (haveKeys) {
-        const { requireCosSdk, createCosOps } = await import('./lib/h1-sync-core.mjs');
-        const COS = requireCosSdk();
-        const cos = new COS({ SecretId: process.env.COS_SECRET_ID, SecretKey: process.env.COS_SECRET_KEY, Timeout: 60 * 1000 });
+        const { createCosOps } = await import('./lib/h1-sync-core.mjs');
+        const cos = createCos({ Timeout: 60 * 1000 });
         cosOps = createCosOps({ cos, bucket: process.env.COS_BUCKET, region: process.env.COS_REGION || 'ap-shanghai' });
     } else {
         console.log('· DRY_RUN 且没有 COS 密钥：按「COS 上全空」估计划');

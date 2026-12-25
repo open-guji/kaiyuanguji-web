@@ -71,7 +71,7 @@ import {
     walk, md5AllWithCache, loadHashCache, saveHashCache,
     loadStateFile, loadStateMeta, saveStateFile, defaultContentTypeFor,
     planBatches, logPlan, logOrphansPlan,
-    requireCosSdk, createCosOps, runUploadBatch, runQueue,
+    createCosOps, runUploadBatch, runQueue,
     getOrphansTableFromCos, putOrphansTableToCos,
     createCosRootsBackend, runRootsRetention, logRootsRetentionPlan, cosSlots, cosSdkParallelLimit, setSlotAllocator,
 } from './lib/h1-sync-core.mjs';
@@ -79,6 +79,7 @@ import { createDryRunRootsBackend } from './lib/h1-roots-dryrun-backend.mjs';
 import { slotAllocatorFromEnv } from './lib/cos-slots.mjs';
 import { createStateGuard, pointerOf } from './lib/state-guard.mjs';
 import { cosUploadClientOptions } from './lib/cos-domain.mjs';
+import { createCos } from './lib/cos-client.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -277,8 +278,7 @@ async function main() {
 
     // 三路共用并发预算、按待传数动态分配（lib/cos-slots.mjs；没设 COS_PLAN_DIR 就是静态并发）
     setSlotAllocator(slotAllocatorFromEnv('h1-entry'));
-    const COS = requireCosSdk();
-    const cos = new COS({
+    const cos = createCos({
         SecretId: SECRET_ID,
         SecretKey: SECRET_KEY,
         FileParallelLimit: cosSdkParallelLimit(),
