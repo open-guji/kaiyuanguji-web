@@ -29,9 +29,11 @@ def top(metric, limit=40, filters=None):
             print(f"  {it.get('Key')!s:100.100}  {it.get('Value')}")
 
 
-for f in (None, [{'Key': 'cacheType', 'Operator': 'equals', 'Value': ['miss', 'dynamic']}]):
-    top('l7Flow_request_url', 300, f)
-for u in ('/api/search', '/api/fulltext', '/api/cellreview', '/api/pending'):
-    top('l7Flow_request_ua_browser', 6, [{'Key': 'url', 'Operator': 'equals', 'Value': [u]}])
-    top('l7Flow_request_country', 6, [{'Key': 'url', 'Operator': 'equals', 'Value': [u]}])
-    top('l7Flow_request_statusCode', 6, [{'Key': 'url', 'Operator': 'equals', 'Value': [u]}])
+import os as _o
+for zlabel, z in (('pages', ZONE), ('data', _o.environ.get('EDGEONE_DATA_ZONE_ID'))):
+    if not z: continue
+    ZONE = z
+    print('\n=====', zlabel)
+    for u in ('/api/search', '/api/fulltext', '/api/cellreview'):
+        for m in ('l7Flow_request_clientIp', 'l7Flow_request_ua', 'l7Flow_request_ua_browser', 'l7Flow_request_referer', 'l7Flow_request_country'):
+            top(m, 8, [{'Key': 'url', 'Operator': 'equals', 'Value': [u]}])
