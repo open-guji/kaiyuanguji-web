@@ -1,0 +1,20 @@
+name: "EdgeOne top (Pages zone)"
+on:
+  workflow_dispatch:
+    inputs:
+      hours:
+        required: false
+permissions:
+  contents: read
+jobs:
+  top:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m pip install --user tencentcloud-sdk-python-teo -q
+      - env:
+          TENCENT_SECRET_ID: ${{ secrets.TENCENT_SECRET_ID }}
+          TENCENT_SECRET_KEY: ${{ secrets.TENCENT_SECRET_KEY }}
+          HOURS: ${{ inputs.hours || '24' }}
+        run: python3 ops/edgeone_top_pages.py
