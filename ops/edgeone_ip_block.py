@@ -8,7 +8,7 @@
     MODE=add    NAME=… CIDRS=…                  加一条（同名已存在则拒绝）
     MODE=append NAME=… CIDRS=…                  往已有的一条里加 IP 段（规则最多 5 条，新爬虫优先用这个）
     MODE=remove NAME=…                          删掉这一条（回滚）
-    MODE=ua-plan／ua-add NAME=… UA_RE=…         按 UA 整串正则拦（Deny）：只给「UA 固定、不是真人浏览器」的脚本用，例如 Playwright 默认 UA；
+    MODE=ua-plan／ua-add NAME=… UA=…            按 UA 整串相等拦（Deny）：只给「UA 固定、不是真人浏览器」的脚本用，例如 Playwright 默认 UA；
                                                 IP 段规则优先，UA 规则占同一个 5 条上限
 
 拦截标准（Sheldon 2026-12-22 定：同类机房爬虫直接拦、事后报告）：同一机房网段一小时超过 5 万次，并且不是搜索引擎、不是自己的机器或函数（含跑部署验收的 GitHub 机器）。
@@ -72,23 +72,24 @@ def new_rule(name, cidrs):
             'Enabled': 'on', 'RuleType': 'BasicAccessRule'}
 
 
-def ua_rule(name, ua_re):
-    if not ua_re or len(ua_re) < 40 or not ua_re.startswith('^') or not ua_re.endswith('$'):
-        raise ValueError('UA_RE 必须整串锚定（^…$）且足够具体（≥40 字符），免得误伤真人浏览器')
-    if "'" in ua_re:
-        raise ValueError("UA_RE 不能含单引号")
-    return {'Name': name, 'Condition': "${http.request.headers['user-agent']} matches '" + ua_re + "'", 'Action': {'Name': 'Deny'},
+def ua_rule(name, ua):
+    """按 UA 整串相等拦（基础访问管控不认 matches，实测 12-25 InvalidParameter；用 in ['…']）。"""
+    if not ua or len(ua) < 40 or ua != ua.strip():
+        raise ValueError('UA 必须是完整的一整串（≥40 字符），免得误伤真人浏览器')
+    if "'" in ua or '\\' in ua:
+        raise ValueError("UA 不能含单引号或反斜杠")
+    return {'Name': name, 'Condition': "${http.request.headers['user-agent']} in ['" + ua + "']", 'Action': {'Name': 'Deny'},
             'Enabled': 'on', 'RuleType': 'BasicAccessRule'}
 
 
-def with_ua_added(rules, name, ua_re):
+def with_ua_added(rules, name, ua):
     if not name:
         raise ValueError('NAME 为空')
     if any(r.get('Name') == name for r in rules):
         raise ValueError(f'已有同名规则：{name}')
     if len(rules) >= MAX_RULES:
         raise ValueError(f'已有 {len(rules)} 条，免费站点最多 {MAX_RULES} 条')
-    return [strip(r) for r in rules] + [ua_rule(name, ua_re)]
+    return [strip(r) for r in rules] + [ua_rule(name, ua)]
 
 
 def with_added(rules, name, cidrs):
@@ -267,7 +268,7 @@ def main():
     if mode == 'append' or (mode == 'plan' and exists):
         want = with_appended(before, name, parse_cidrs(os.environ.get('CIDRS')))
     elif mode in ('ua-plan', 'ua-add'):
-        want = with_ua_added(before, name, os.environ.get('UA_RE') or '')
+        want = with_ua_added(before, name, os.environ.get('UA') or '')
     elif mode in ('plan', 'add'):
         want = with_added(before, name, parse_cidrs(os.environ.get('CIDRS')))
     elif mode == 'remove':
