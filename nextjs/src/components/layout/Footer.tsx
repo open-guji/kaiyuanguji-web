@@ -18,6 +18,11 @@ const links: { labelKey: 'footer.about' | 'footer.contact' | 'footer.feedback'; 
 const QQ_GROUP = '111362573';
 // Discord 服务器邀请链接（sheldon 11-26 新建）
 const DISCORD_INVITE = 'https://discord.gg/yKkpTTa5NB';
+// 友情链接（sheldon 12-25 定，只放这两个）：放在页脚中间靠右，与右栏同为两行，不增加页脚高度
+const FRIEND_LINKS: { labelKey: 'footer.friendDaizhige' | 'footer.friendGlyphAtlas'; href: string }[] = [
+  { labelKey: 'footer.friendDaizhige', href: 'https://daizhige.org/' },
+  { labelKey: 'footer.friendGlyphAtlas', href: 'https://glyphatlas.org/zh-Hans' },
+];
 
 /**
  * 分支页（首页、目录、元数据、阅读、关于）共用的页脚；具体条目页、阅读页不显示（LayoutWrapper hideFooter）。
@@ -60,6 +65,15 @@ export default function Footer() {
                 {icp}
               </a>
             </div>
+          </div>
+
+          <div className="og-footer-friends">
+            <p className="og-footer-friends-title">{t('footer.friends')}</p>
+            <p className="og-footer-friends-list">
+              {FRIEND_LINKS.map((link) => (
+                <a key={link.href} href={link.href} target="_blank" rel="noopener noreferrer">{t(link.labelKey)}</a>
+              ))}
+            </p>
           </div>
 
           <div className="og-footer-groups">
