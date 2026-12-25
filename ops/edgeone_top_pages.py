@@ -29,9 +29,9 @@ def top(metric, limit=40, filters=None):
             print(f"  {it.get('Key')!s:100.100}  {it.get('Value')}")
 
 
-for m in ('l7Flow_request_url', 'l7Flow_request_statusCode', 'l7Flow_request_cacheStatus', 'l7Flow_request_ua_browser',
-          'l7Flow_request_country', 'l7Flow_request_clientIp', 'l7Flow_request_ua_device', 'l7Flow_request_domain'):
-    top(m)
-# 非缓存命中的请求（才会进函数）
-for m in ('l7Flow_request_url', 'l7Flow_request_clientIp', 'l7Flow_request_ua_browser'):
-    top(m, 40, [{'Key': 'cacheType', 'Operator': 'equals', 'Value': ['miss', 'dynamic']}])
+for f in (None, [{'Key': 'cacheType', 'Operator': 'equals', 'Value': ['miss', 'dynamic']}]):
+    top('l7Flow_request_url', 300, f)
+for u in ('/api/search', '/api/fulltext', '/api/cellreview', '/api/pending'):
+    top('l7Flow_request_ua_browser', 6, [{'Key': 'url', 'Operator': 'equals', 'Value': [u]}])
+    top('l7Flow_request_country', 6, [{'Key': 'url', 'Operator': 'equals', 'Value': [u]}])
+    top('l7Flow_request_statusCode', 6, [{'Key': 'url', 'Operator': 'equals', 'Value': [u]}])
