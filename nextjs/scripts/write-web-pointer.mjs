@@ -4,10 +4,9 @@
  * 读 COS_SECRET_ID／COS_SECRET_KEY／COS_BUCKET／COS_REGION／COS_PATH_PREFIX（测试站是 staging）、
  * WEB_COMMIT_ID（完整 commit）、GITHUB_RUN_ID。只写 [staging/]web.json 一个对象，不碰别的。失败 exit 1。
  */
-import { createRequire } from 'node:module';
 import { buildWebPointer, webPointerKey } from './lib/web-pointer.mjs';
+import { createCos } from './lib/cos-client.mjs';
 
-const require = createRequire(import.meta.url);
 const { COS_SECRET_ID, COS_SECRET_KEY, COS_BUCKET, WEB_COMMIT_ID, GITHUB_RUN_ID } = process.env;
 const REGION = process.env.COS_REGION || 'ap-shanghai';
 const PREFIX = process.env.COS_PATH_PREFIX || '';
@@ -17,8 +16,7 @@ async function main() {
         if (!v) throw new Error(`缺环境变量 ${k}`);
     }
     const ptr = buildWebPointer({ webCommitId: WEB_COMMIT_ID, runId: GITHUB_RUN_ID });
-    const COS = require('cos-nodejs-sdk-v5');
-    const cos = new COS({ SecretId: COS_SECRET_ID, SecretKey: COS_SECRET_KEY, Timeout: 30 * 1000 });
+    const cos = createCos({ Timeout: 30 * 1000 });
     const key = webPointerKey(PREFIX);
     await new Promise((ok, ng) => cos.putObject({
         Bucket: COS_BUCKET, Region: REGION, Key: key,

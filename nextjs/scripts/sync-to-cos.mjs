@@ -63,11 +63,10 @@ import { planVersionPrune, DEFAULT_KEEP_VERSIONS } from './lib/v-search-prune.mj
 import { createCosOps } from './lib/h1-sync-core.mjs';
 import { createStateGuard } from './lib/state-guard.mjs';
 import { cosUploadClientOptions } from './lib/cos-domain.mjs';
-import { createRequire } from 'module';
 import { createHash } from 'crypto';
+import { createCos } from './lib/cos-client.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const require = createRequire(import.meta.url);
 
 // ─── 加载 .env.local（不存在则跳过，CI 里用真实环境变量） ───
 //
@@ -218,21 +217,13 @@ if (DRY_RUN) {
 
 // ─── 上传 ───
 
-let COS;
-try {
-    COS = require('cos-nodejs-sdk-v5');
-} catch {
-    console.error('❌ cos-nodejs-sdk-v5 not installed. Run: npm i -D cos-nodejs-sdk-v5');
-    process.exit(1);
-}
-
 // FileParallelLimit + ChunkParallelLimit 提升整体并发；UserAgent 便于在 COS 访问日志里识别
 // 并发上限：默认 80；三次 COS 同步在 deploy.yml 里并行跑时，用 COS_CONCURRENCY 各自调小，
 // 总数不超过串行时的 80（overview#293 第 3 项，避免叠加后撞 COS 限流）
 const CONCURRENCY = cosConcurrency(80);
 // 三路共用并发预算、按待传数动态分配（lib/cos-slots.mjs；没设 COS_PLAN_DIR 就是静态并发 CONCURRENCY）。须在建 COS 客户端之前设
 if (!DRY_RUN) setSlotAllocator(slotAllocatorFromEnv('current'));
-const cos = new COS({
+const cos = createCos({
     SecretId: SECRET_ID,
     SecretKey: SECRET_KEY,
     FileParallelLimit: cosSdkParallelLimit(),

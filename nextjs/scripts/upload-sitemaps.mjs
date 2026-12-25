@@ -9,12 +9,11 @@
  *   COS_PATH_PREFIX   空＝正式站根；staging＝演练前缀
  * 只写 `<前缀>/sitemaps/*.xml`（并清掉该目录下已不在这一版里的旧分片），不碰别的对象。失败 exit 1。
  */
-import { createRequire } from 'node:module';
 import { appendFileSync } from 'node:fs';
 import { publishSitemaps, metaKey, sitemapKey } from './lib/sitemap-upload.mjs';
 import { makePut } from './lib/cos-put.mjs';
+import { createCos } from './lib/cos-client.mjs';
 
-const require = createRequire(import.meta.url);
 const dryRun = process.argv.includes('--dry-run');
 const DIR = process.env.SITEMAP_OUT_DIR;
 const { COS_SECRET_ID, COS_SECRET_KEY, COS_BUCKET } = process.env;
@@ -25,8 +24,7 @@ function cosBackend() {
     for (const [k, v] of Object.entries({ COS_SECRET_ID, COS_SECRET_KEY, COS_BUCKET })) {
         if (!v) throw new Error(`缺环境变量 ${k}`);
     }
-    const COS = require('cos-nodejs-sdk-v5');
-    const cos = new COS({ SecretId: COS_SECRET_ID, SecretKey: COS_SECRET_KEY, Timeout: 60 * 1000 });
+    const cos = createCos({ Timeout: 60 * 1000 });
     const call = (fn, args) => new Promise((ok, ng) => fn.call(cos, { Bucket: COS_BUCKET, Region: REGION, ...args }, (e, d) => (e ? ng(e) : ok(d))));
     return {
         // 超过 1 MB 走分块（每块各自签名、各自重试）：美国 runner 往上海 COS 单 PUT 上 MB 级对象会被对端断开

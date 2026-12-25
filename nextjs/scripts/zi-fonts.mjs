@@ -17,7 +17,8 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FONT_RANGES } from './lib/chapter-fonts.mjs';
 import { IMMUTABLE_CACHE, cssDir, diffParts, parseCss, planSync, renderCoverageTs, renderCss } from './lib/zi-fonts.mjs';
-import { createCosOps, requireCosSdk, runQueue } from './lib/h1-sync-core.mjs';
+import { createCosOps, runQueue } from './lib/h1-sync-core.mjs';
+import { createCos } from './lib/cos-client.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, '../..');
@@ -54,8 +55,7 @@ async function sync() {
     const cssParts = parseCss(readFileSync(CSS_FILE, 'utf-8'));
     if (!cssParts.length) throw new Error('zi-fonts.css 里没有 @font-face');
     for (const k of ['COS_SECRET_ID', 'COS_SECRET_KEY', 'COS_BUCKET']) if (!process.env[k]) throw new Error(`缺 ${k}`);
-    const COS = requireCosSdk();
-    const cos = new COS({ SecretId: process.env.COS_SECRET_ID, SecretKey: process.env.COS_SECRET_KEY, Timeout: 60 * 1000 });
+    const cos = createCos({ Timeout: 60 * 1000 });
     const ops = createCosOps({ cos, bucket: process.env.COS_BUCKET, region: process.env.COS_REGION || 'ap-shanghai' });
     const remote = await ops.listPrefixEtags(cssDir(cssParts, DATA_ORIGIN));
     const { dir, missing } = planSync(cssParts, new Set(remote.keys()), DATA_ORIGIN);

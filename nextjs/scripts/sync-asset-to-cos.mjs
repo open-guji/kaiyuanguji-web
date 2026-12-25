@@ -17,8 +17,9 @@
 import { readFileSync, readdirSync, statSync, existsSync, appendFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join, resolve, posix } from 'node:path';
-import { requireCosSdk, createCosOps, runQueue } from './lib/h1-sync-core.mjs';
+import { createCosOps, runQueue } from './lib/h1-sync-core.mjs';
 import { planAssetSync } from './lib/asset-sync-plan.mjs';
+import { createCos } from './lib/cos-client.mjs';
 
 const ROOT = process.env.ASSET_ROOT ? resolve(process.env.ASSET_ROOT) : '';
 const DRY_RUN = process.env.DRY_RUN === '1';
@@ -53,8 +54,7 @@ const local = scanLocal();
 let cosOps = null;
 let remote = new Map();
 if (haveKeys) {
-    const COS = requireCosSdk();
-    const cos = new COS({ SecretId: process.env.COS_SECRET_ID, SecretKey: process.env.COS_SECRET_KEY, Timeout: 60 * 1000 });
+    const cos = createCos({ Timeout: 60 * 1000 });
     cosOps = createCosOps({ cos, bucket: process.env.COS_BUCKET, region: REGION });
     remote = await cosOps.listPrefixEtags(ASSET_PREFIX);
 } else {

@@ -21,7 +21,6 @@
  */
 import { readFileSync, writeFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { createRequire } from 'node:module';
 import { resolveDataDirs } from './lib/data-dirs.mjs';
 import { createCosOps } from './lib/h1-sync-core.mjs';
 import { cosUploadClientOptions } from './lib/cos-domain.mjs';
@@ -29,8 +28,8 @@ import { createStateGuard } from './lib/state-guard.mjs';
 import { md5Files } from './lib/md5-pool.mjs';
 import { computeBookVersions, bookVersionShardPath } from './lib/book-versions.mjs';
 import { planBookSync, mergeVersShard, groupByShard, fastCacheKey, fastLatest } from './lib/items-fast-plan.mjs';
+import { createCos } from './lib/cos-client.mjs';
 
-const require = createRequire(import.meta.url);
 const { COS_SECRET_ID, COS_SECRET_KEY, COS_BUCKET, BASE_TEXT_COMMIT, NEW_TEXT_COMMIT } = process.env;
 const REGION = process.env.COS_REGION || 'ap-shanghai';
 const PREFIX = (process.env.COS_PATH_PREFIX || '').replace(/^\/+|\/+$/g, '');
@@ -52,8 +51,7 @@ const { written, absent } = JSON.parse(readFileSync(resultFile, 'utf-8'));
     if (missing.length) { console.error(`↩ 走全量：计划里的 ${planned.length} 本书有 ${missing.length} 本没有重做：${missing.join(',')}（没动 COS）`); process.exit(3); }
 }
 
-const COS = require('cos-nodejs-sdk-v5');
-const cos = new COS({ SecretId: COS_SECRET_ID, SecretKey: COS_SECRET_KEY, FileParallelLimit: 8, ChunkParallelLimit: 8, Timeout: 60 * 1000, ...cosUploadClientOptions() });
+const cos = createCos({ FileParallelLimit: 8, ChunkParallelLimit: 8, Timeout: 60 * 1000, ...cosUploadClientOptions() });
 const ops = createCosOps({ cos, bucket: COS_BUCKET, region: REGION });
 const key = (...p) => [PREFIX, ...p].filter(Boolean).join('/');
 const call = (fn, args) => new Promise((ok, ng) => fn.call(cos, { Bucket: COS_BUCKET, Region: REGION, ...args }, (e, d) => (e ? ng(e) : ok(d))));

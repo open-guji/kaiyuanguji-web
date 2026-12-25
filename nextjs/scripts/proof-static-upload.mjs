@@ -8,6 +8,7 @@ import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative, sep, extname, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { DATA_ORIGIN } from '../../config/hosts.mjs';
+import { createCos } from './lib/cos-client.mjs';
 
 const SRC = resolve(process.env.SRC || join(process.cwd(), '..', 'ops', 'proof-static'));
 const PREFIX = (process.env.COS_PATH_PREFIX || '').replace(/^\/+|\/+$/g, '');
@@ -33,9 +34,7 @@ async function main() {
     const bucket = process.env.COS_BUCKET, region = process.env.COS_REGION || 'ap-shanghai';
     if (!DRY) {
         if (!process.env.COS_SECRET_ID || !process.env.COS_SECRET_KEY || !bucket) { console.error('❌ 缺 COS_SECRET_ID／COS_SECRET_KEY／COS_BUCKET'); process.exit(1); }
-        const { requireCosSdk } = await import('./lib/h1-sync-core.mjs');
-        const COS = requireCosSdk();
-        cos = new COS({ SecretId: process.env.COS_SECRET_ID, SecretKey: process.env.COS_SECRET_KEY, Timeout: 60 * 1000 });
+        cos = createCos({ Timeout: 60 * 1000 });
     }
     const uploaded = [];
     let bad = 0;

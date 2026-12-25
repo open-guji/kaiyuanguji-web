@@ -12,6 +12,7 @@ import { mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 
 import { tmpdir } from 'node:os';
 import { join, relative, resolve, sep } from 'node:path';
 import { DATA_ORIGIN } from '../../config/hosts.mjs';
+import { createCos } from './lib/cos-client.mjs';
 
 const FORMAT = 1; // 同 src/lib/zi/data.ts 的 ZI_FORMAT
 const IMMUTABLE = 'public, max-age=31536000, immutable';
@@ -97,9 +98,7 @@ async function main() {
 
     const bucket = process.env.COS_BUCKET, region = process.env.COS_REGION || 'ap-shanghai';
     if (!process.env.COS_SECRET_ID || !process.env.COS_SECRET_KEY || !bucket) { console.error('❌ 缺 COS_SECRET_ID／COS_SECRET_KEY／COS_BUCKET'); process.exit(1); }
-    const { requireCosSdk } = await import('./lib/h1-sync-core.mjs');
-    const COS = requireCosSdk();
-    const cos = new COS({ SecretId: process.env.COS_SECRET_ID, SecretKey: process.env.COS_SECRET_KEY, Timeout: 180 * 1000 });
+    const cos = createCos({ Timeout: 180 * 1000 });
     const head = (Key) => new Promise((ok) => cos.headObject({ Bucket: bucket, Region: region, Key }, (e) => ok(!e)));
     // 大于 1 MB 的（如 z/all）分块传：整块单次上传在跨洋链路上会超时，重试时签名失效，报「签名无效」
     const put = (Key, Body, CacheControl, ContentType = TYPE) => new Promise((ok, ko) => {
