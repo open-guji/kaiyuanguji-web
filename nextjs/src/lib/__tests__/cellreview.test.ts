@@ -97,6 +97,16 @@ describe('POST 校验', () => {
         expect((await fn.onRequestPost(post({ ...base, choice: 'char', char: '於', no_glyph_lib: 'yes' }))).status).toBe(400);
     });
 
+    it('「异体字形」勾选 approx：只认布尔 true，随票存下；没勾不存；非布尔 400', async () => {
+        const ok = await fn.onRequestPost(post({ ...base, choice: 'char', char: '悉', approx: true }));
+        expect(ok.status).toBe(200);
+        expect(JSON.parse(store.get(crKeys()[0])!)).toMatchObject({ choice: 'char', char: '悉', approx: true });
+        inbox.reset();
+        await fn.onRequestPost(post({ ...base, choice: 'char', char: '悉' }));
+        expect(JSON.parse(store.get(crKeys()[0])!).approx).toBeUndefined();
+        expect((await fn.onRequestPost(post({ ...base, choice: 'char', char: '悉', approx: 'yes' }))).status).toBe(400);
+    });
+
     it('格式 fmt（12-20）：独立于 choice，随票存下；kind／role／span／note 白名单；非字不收', async () => {
         const ok = await fn.onRequestPost(post({ ...base, choice: 'char', char: '二', fmt: { kind: 'circle', role: 'stroke_count' } }));
         expect(ok.status).toBe(200);

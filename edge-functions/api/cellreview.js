@@ -211,6 +211,12 @@ export function validateReview(body) {
     if (typeof body.no_glyph_lib !== 'boolean') return { error: 'no_glyph_lib 须为布尔' };
     noGlyphLib = body.no_glyph_lib;
   }
+  // approx（「异体字形」勾选，Sheldon 12-25）：字认得出，但字形 Unicode 未收，所选的是最相近的字；只认 true，缺省不存
+  let approx = false;
+  if (body.approx !== undefined && body.approx !== null) {
+    if (typeof body.approx !== 'boolean') return { error: 'approx 须为布尔' };
+    approx = body.approx;
+  }
   const fmtv = validateFmt(body.fmt, choice);
   if (fmtv.error) return { error: fmtv.error };
   // t（客户端点选时刻，毫秒）、cands_shown（卡上外显的候选字）、web_ver（网站构建号）都只作记录：格式不对就丢掉，不拒票（旧页面不带，照常收）
@@ -259,7 +265,7 @@ export function validateReview(body) {
       pick.pick_shown = body.pick_shown;
     }
   }
-  return { value: { book, vol: normalizeVol(vol), ...(a ? { a } : {}), ...(uv.value ? { u: uv.value } : {}), ...(unkDesc ? { kind: 'unk_desc' } : {}), ...itemF, choice, ...(char ? { char } : {}), ...(alt ? { alt } : {}), ...(unk ? { unk } : {}), ...(noGlyphLib ? { no_glyph_lib: true } : {}), ...(fmtv.value ? { fmt: fmtv.value } : {}), note, shown, ...(tClient !== undefined ? { t_client: tClient } : {}), ...(candsShown ? { cands_shown: candsShown } : {}), ...(webVer ? { web_ver: webVer } : {}), ...(via ? { via } : {}), ...grp, ...pick, aid: body.aid } };
+  return { value: { book, vol: normalizeVol(vol), ...(a ? { a } : {}), ...(uv.value ? { u: uv.value } : {}), ...(unkDesc ? { kind: 'unk_desc' } : {}), ...itemF, choice, ...(char ? { char } : {}), ...(alt ? { alt } : {}), ...(unk ? { unk } : {}), ...(noGlyphLib ? { no_glyph_lib: true } : {}), ...(approx ? { approx: true } : {}), ...(fmtv.value ? { fmt: fmtv.value } : {}), note, shown, ...(tClient !== undefined ? { t_client: tClient } : {}), ...(candsShown ? { cands_shown: candsShown } : {}), ...(webVer ? { web_ver: webVer } : {}), ...(via ? { via } : {}), ...grp, ...pick, aid: body.aid } };
 }
 
 /** 按 IP 的固定窗口限速；max／prefix 缺省是精校的口径，charfix 传自己的（互不占名额） */
