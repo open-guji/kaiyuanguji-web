@@ -26,7 +26,7 @@ def top(metric, limit=40, filters=None):
         print('  取不到：', str(e)[:200]); return
     for d in r.get('Data') or []:
         for it in (d.get('DetailData') or [])[:limit]:
-            print(f"  {it.get('Key')!s:100.100}  {it.get('Value')}")
+            print(f"  {it.get('Key')!s}  {it.get('Value')}")
 
 
 for key in ('country', 'ua_browser', 'ua_device'):
