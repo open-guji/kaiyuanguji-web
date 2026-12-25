@@ -1484,9 +1484,9 @@ export const GROUP_EXCLUDED_CHARS: ReadonlySet<string> = new Set(['從']);
 /**
  * 混用字：刻形分不清、只能按上下文判，整组看裁图确认没有意义，整个不进同字归并，仍逐格带上下文看（Sheldon 12-23：己已巳、日曰和其他混用字不要放进聚类判字）。
  * 来源：cv config/near_groups/wenyi.json 混用字组登记表（己已巳、日曰、未末、千干、戍戌、汨汩、冑胄）＋用户 12-08 定走文意的 天夭、睢雎、予子。
- * 新增混用字组时在这里补（登记表是真源）。
+ * 新增混用字组时在这里补（登记表是真源；12-25 cv 新增 士土）。
  */
-export const MIXED_USE_CHARS: ReadonlySet<string> = new Set([...'己已巳日曰未末千干戍戌汨汩冑胄天夭睢雎予子']);
+export const MIXED_USE_CHARS: ReadonlySet<string> = new Set([...'己已巳日曰未末千干戍戌汨汩冑胄天夭睢雎予子士土']);
 
 /** 这一格能不能进同字归并：要有条目、有建议的字（不是〓□之类占位、不在字表、机器证据不与建议字打架）；复审格（再看一次／已有判断）、以前判过又切动了的格（stale）、切坏格都要读者逐格看，不收 */
 export function groupable(cell: PendingCell): boolean {

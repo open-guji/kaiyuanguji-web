@@ -667,6 +667,30 @@ describe('只看还没回应的（缺省勾上，用户 10-24）', () => {
     });
 });
 
+describe('点完后重取一次（KX 12-25：早开的页签看不到后挂的格）', () => {
+    it('手上这份都回应完：只重取一次；有新挂的格提示「又有 N 格待審」，点了载入；没有新格就不提示', async () => {
+        localStorage.setItem('kyg-cr-done:i:b9:vol01', JSON.stringify({ [iid('1:1:1')]: '「甲」' }));
+        loadProofing.mockResolvedValueOnce(ok([{ a: '1:1:1', c: '甲' }])).mockResolvedValue(ok([{ a: '1:1:1', c: '甲' }, { a: '1:1:2', c: '乙' }]));
+        render(<ProofingClient book="b9" vol="vol01" />);
+        expect(await screen.findByTestId('fresh-pending')).toBeTruthy();
+        expect(screen.getByTestId('fresh-pending').textContent).toContain('又有 1 格待審');
+        expect(loadProofing).toHaveBeenCalledTimes(2);                                     // 载入一次＋点完后重取一次
+        fireEvent.click(screen.getByTestId('fresh-load'));
+        await waitFor(() => expect(screen.queryAllByTestId('cell-card')).toHaveLength(1));   // 新格 1:1:2 出现（旧格本机已回应、默认藏）
+        expect(screen.queryByTestId('fresh-pending')).toBeNull();
+    });
+
+    it('重取没有新格：不出提示', async () => {
+        localStorage.setItem('kyg-cr-done:i:b9:vol01', JSON.stringify({ [iid('1:1:1')]: '「甲」' }));
+        loadProofing.mockResolvedValue(ok([{ a: '1:1:1', c: '甲' }]));
+        render(<ProofingClient book="b9" vol="vol01" />);
+        await waitFor(() => expect(loadProofing).toHaveBeenCalledTimes(2));
+        await new Promise(r => setTimeout(r, 20));
+        expect(screen.queryByTestId('fresh-pending')).toBeNull();
+        expect(loadProofing).toHaveBeenCalledTimes(2);                                     // 只重取这一次
+    });
+});
+
 describe('旧版「非字」票不算已回应（none 12-12 起下游丢弃，条目仍待审）', () => {
     it('本机记着的「非字」「图上没有字」「字＋非字」读出时丢掉，格重新出现、不计入已回应；现在的非字（ai_confirm_none）和别的回应照旧算', async () => {
         localStorage.setItem('kyg-cr-done:i:b8:vol01', JSON.stringify({
