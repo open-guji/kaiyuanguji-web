@@ -26,10 +26,10 @@ function fakeCos({ fail = () => null, objects = {} } = {}) {
 const run = (cos, method, args) => new Promise((ok, ng) => cos[method](args, (e, d) => (e ? ng(e) : ok(d))));
 const where = { Bucket: 'b', Region: 'r' };
 
-test('范围：只有 current/、v/ 下的 json', () => {
-    assert.equal(variantKey('current/entry/a.json'), '_br/current/entry/a.json');
+test('范围：只有 current/items/、v/ 下的 json', () => {
+    assert.equal(variantKey('current/items/a.json'), '_br/current/items/a.json');
     assert.equal(variantKey('v/abc/search/x.json'), '_br/v/abc/search/x.json');
-    for (const k of ['latest.json', 'h1/roots/a.json', 'staging/current/a.json', 'current/a.webp', '_br/current/a.json']) assert.equal(variantKey(k), null);
+    for (const k of ['latest.json', 'h1/roots/a.json', 'staging/current/items/a.json', 'current/items/a.webp', 'current/entry/a.json', '_br/current/items/a.json']) assert.equal(variantKey(k), null);
 });
 
 test('开关关着：原样返回 SDK 实例', () => {
@@ -40,8 +40,8 @@ test('开关关着：原样返回 SDK 实例', () => {
 test('写：先压缩版后原文，内容可解回；范围外只写原文', async () => {
     const { cos, log } = fakeCos();
     const c = withVariants(cos, { enabled: true });
-    await run(c, 'putObject', { ...where, Key: 'current/a.json', Body: '{"甲":1}', ContentType: 'application/json', CacheControl: 'x' });
-    assert.deepEqual(log.map((l) => l.Key), ['_br/current/a.json', 'current/a.json']);
+    await run(c, 'putObject', { ...where, Key: 'current/items/a.json', Body: '{"甲":1}', ContentType: 'application/json', CacheControl: 'x' });
+    assert.deepEqual(log.map((l) => l.Key), ['_br/current/items/a.json', 'current/items/a.json']);
     assert.equal(log[0].ContentEncoding, 'br');
     assert.equal(log[0].CacheControl, 'x');
     assert.equal(brotliDecompressSync(log[0].Body).toString(), '{"甲":1}');
@@ -53,7 +53,7 @@ test('写：先压缩版后原文，内容可解回；范围外只写原文', as
 test('压缩版写失败：原文不写，下次还会重传', async () => {
     const { cos, log } = fakeCos({ fail: (m, a) => (a.Key.startsWith('_br/') ? new Error('boom') : null) });
     const c = withVariants(cos, { enabled: true });
-    await assert.rejects(run(c, 'putObject', { ...where, Key: 'current/a.json', Body: '{}' }), /boom/);
+    await assert.rejects(run(c, 'putObject', { ...where, Key: 'current/items/a.json', Body: '{}' }), /boom/);
     assert.equal(log.length, 1);
 });
 
@@ -69,22 +69,22 @@ test('大文件：压缩版超过 1MB 走分块', async () => {
 test('删：连压缩版一起删，批量时单独一批', async () => {
     const { cos, log } = fakeCos();
     const c = withVariants(cos, { enabled: true });
-    await run(c, 'deleteObject', { ...where, Key: 'current/a.json' });
-    await run(c, 'deleteMultipleObject', { ...where, Objects: [{ Key: 'current/b.json' }, { Key: 'h1/c.json' }] });
+    await run(c, 'deleteObject', { ...where, Key: 'current/items/a.json' });
+    await run(c, 'deleteMultipleObject', { ...where, Objects: [{ Key: 'current/items/b.json' }, { Key: 'h1/c.json' }] });
     assert.deepEqual(log.map((l) => l.Key ?? l.Objects.map((o) => o.Key)),
-        ['_br/current/a.json', 'current/a.json', ['_br/current/b.json'], ['current/b.json', 'h1/c.json']]);
+        ['_br/current/items/a.json', 'current/items/a.json', ['_br/current/items/b.json'], ['current/items/b.json', 'h1/c.json']]);
 });
 
 test('复制：有压缩版就复制；没有就读原文现压', async () => {
-    const src = 'b.cos.r.myqcloud.com/' + encodeURI('current/旧.json');
+    const src = 'b.cos.r.myqcloud.com/' + encodeURI('current/items/旧.json');
     const a = fakeCos();
     await run(withVariants(a.cos, { enabled: true }), 'putObjectCopy', { ...where, Key: 'v/2/x.json', CopySource: src });
     assert.deepEqual(a.log.map((l) => [l.method, l.Key]), [['putObjectCopy', '_br/v/2/x.json'], ['putObjectCopy', 'v/2/x.json']]);
-    assert.equal(a.log[0].CopySource, 'b.cos.r.myqcloud.com/' + encodeURI('_br/current/旧.json'));
+    assert.equal(a.log[0].CopySource, 'b.cos.r.myqcloud.com/' + encodeURI('_br/current/items/旧.json'));
 
     const b = fakeCos({
         fail: (m, args) => (m === 'putObjectCopy' && args.Key.startsWith('_br/') ? Object.assign(new Error('nf'), { statusCode: 404 }) : null),
-        objects: { 'current/旧.json': { Body: Buffer.from('[1]'), headers: { 'content-type': 'application/json' } } },
+        objects: { 'current/items/旧.json': { Body: Buffer.from('[1]'), headers: { 'content-type': 'application/json' } } },
     });
     await run(withVariants(b.cos, { enabled: true }), 'putObjectCopy', { ...where, Key: 'v/2/x.json', CopySource: src });
     assert.deepEqual(b.log.map((l) => l.method), ['putObjectCopy', 'getObject', 'putObject', 'putObjectCopy']);
@@ -93,6 +93,6 @@ test('复制：有压缩版就复制；没有就读原文现压', async () => {
 
 test('其余方法原样透传', async () => {
     const { cos, log } = fakeCos();
-    await run(withVariants(cos, { enabled: true }), 'headObject', { ...where, Key: 'current/a.json' });
+    await run(withVariants(cos, { enabled: true }), 'headObject', { ...where, Key: 'current/items/a.json' });
     assert.equal(log[0].method, 'headObject');
 });
