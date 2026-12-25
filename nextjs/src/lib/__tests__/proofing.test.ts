@@ -304,6 +304,8 @@ describe('同字归并（12-22 批量确认）', () => {
         expect(groupable({ ...withCands('1:1:1', '王'), stale: { c: '玉' } })).toBe(false);
         expect(groupable({ ...withCands('1:1:1', '王'), pendingReason: 'seg_defect' })).toBe(false);
         expect(groupable({ ...withCands('1:1:1', '王'), item: undefined })).toBe(false);
+        expect(groupable({ ...withCands('1:1:1', '王'), why: ['ctx_oppose'] })).toBe(false);   // 前后文强烈反对，逐格看
+        expect(whyLabels(['ctx_oppose'])).toEqual(['前后文更像另一个形近字']);
         expect(groupable(withCands('1:1:1', '〓'))).toBe(false);   // 占位符不是字
     });
 

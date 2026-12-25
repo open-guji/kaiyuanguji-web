@@ -428,6 +428,7 @@ const WHY_LABELS: Record<string, string> = {
     context_narrow_slice: '前后文推断把握不大',
     context_single_stroke: '笔画太少，难以推断',
     solo_ctx_veto: '前后文不支持字形判断',
+    ctx_oppose: '前后文更像另一个形近字',
     iron_vs_ref: '字形确定，但与参校本不同',
     iron_confusable_ref: '与参校本用字形近',
     iron_ex_missing: '缺少对照字样',
@@ -1493,8 +1494,11 @@ export const MIXED_USE_CHARS: ReadonlySet<string> = new Set([...'己已巳日曰
 /** 这一格能不能进同字归并：要有条目、有建议的字（不是〓□之类占位、不在字表、机器证据不与建议字打架）；复审格（再看一次／已有判断）、以前判过又切动了的格（stale）、切坏格都要读者逐格看，不收 */
 export function groupable(cell: PendingCell): boolean {
     const c = proposedChar(cell);
-    return !!cell.item && !cell.prior && !cell.note && !cell.stale && !isSegDefect(cell) && c !== null && !isPlaceholder(c) && !GROUP_EXCLUDED_CHARS.has(c) && !MIXED_USE_CHARS.has(c) && !ocrUnbacked(cell) && !evidenceDisputed(cell);
+    return !!cell.item && !cell.prior && !cell.note && !cell.stale && !isSegDefect(cell) && c !== null && !isPlaceholder(c) && !GROUP_EXCLUDED_CHARS.has(c) && !MIXED_USE_CHARS.has(c) && !ocrUnbacked(cell) && !evidenceDisputed(cell) && !ctxOpposed(cell);
 }
+
+/** 语料上下文模型强烈反对机器放行的字、两字字形又打平而退回的格（cv 疑问码 ctx_oppose）：要逐格对着前后文看，不进同字归并、逐图确认组和字对整簇 */
+export const ctxOpposed = (cell: PendingCell): boolean => !!cell.why?.includes('ctx_oppose');
 
 export interface SameCharGroup { char: string; items: PendingCell[] }
 
@@ -1577,7 +1581,7 @@ export function viewGroupable(cell: PendingCell): boolean {
     const c = cell.c;
     const first = cell.cands?.list[0]?.c;
     return !!cell.item && !cell.prior && !cell.stale && !isSegDefect(cell) && !!c && [...c].length === 1 && first === c
-        && !isPlaceholder(c) && !MIXED_USE_CHARS.has(c);
+        && !isPlaceholder(c) && !MIXED_USE_CHARS.has(c) && !ctxOpposed(cell);
 }
 
 /** 同册同现字、≥2 格成组；格多的在前。skip＝已回应／已在别的组里／没图的格不参与 */
@@ -1605,7 +1609,7 @@ export interface PairGroup { key: string; ask: string; cur: string; /** 二选�
 export function pairable(cell: PendingCell): boolean {
     const { askChar: a, curChar: c } = cell;
     return !!cell.item && !cell.prior && !cell.stale && !isSegDefect(cell) && !!a && !!c && a !== c
-        && !isPlaceholder(a) && !isPlaceholder(c) && !MIXED_USE_CHARS.has(a) && !MIXED_USE_CHARS.has(c);
+        && !isPlaceholder(a) && !isPlaceholder(c) && !MIXED_USE_CHARS.has(a) && !MIXED_USE_CHARS.has(c) && !ctxOpposed(cell);
 }
 
 /**
