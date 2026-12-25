@@ -55,6 +55,10 @@ def top(zid, metric, title, filters=None, limit=30):
 zid = os.environ.get('EDGEONE_DATA_ZONE_ID')
 if zid:
     print('\n===== 数据区 近 24h：爬虫与回源细分 =====')
+    # 12-25：缓存层回源 COS 走全球加速要钱，看流量大的文件是哪些（字节）
+    top(zid, 'l7Flow_outFlux_url', '下行流量最大的 URL（字节）')
+    top(zid, 'l7Flow_outFlux_url', '回源（未命中缓存）下行流量最大的 URL（字节）', [{'Key': 'cacheType', 'Operator': 'equals', 'Value': ['miss', 'dynamic']}])
+    top(zid, 'l7Flow_request_cacheType', '缓存命中类型')
     top(zid, 'l7Flow_request_ua', '完整 UA')
     top(zid, 'l7Flow_request_sip', '客户端 IP')
     top(zid, 'l7Flow_request_url', '404 的 URL', [{'Key': 'statusCode', 'Operator': 'equals', 'Value': ['404']}])
