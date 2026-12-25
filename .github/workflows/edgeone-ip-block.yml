@@ -9,12 +9,15 @@ on:
         required: true
         default: show
         type: choice
-        options: [scan, show, plan, add, append, remove]
+        options: [scan, show, plan, add, append, remove, ua-plan, ua-add]
       name:
         description: 规则名（plan／add／append／remove 要填）
         required: false
       cidrs:
         description: IP 段，逗号分隔（plan／add／append 要填）
+        required: false
+      ua_re:
+        description: UA 整串正则（ua-plan／ua-add 要填，^…$）
         required: false
 
 permissions:
@@ -39,4 +42,5 @@ jobs:
           MODE: ${{ inputs.mode }}
           NAME: ${{ inputs.name }}
           CIDRS: ${{ inputs.cidrs }}
+          UA_RE: ${{ inputs.ua_re }}
         run: python3 ops/edgeone_ip_block.py
