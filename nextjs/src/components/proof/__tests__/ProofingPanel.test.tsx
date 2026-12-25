@@ -437,6 +437,26 @@ describe('精校页显示（GUJI-557）', () => {
         expect(body(1).fmt).toBeUndefined();
     });
 
+    it('「异体字形」「磨损、污渍」勾选：各自独立，勾了随票带 approx／no_glyph_lib；不勾不带', async () => {
+        const fetchSpy = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ success: true }) });
+        (global as { fetch?: unknown }).fetch = fetchSpy;
+        loadProofing.mockResolvedValue(ok([{ a: '8:6:5', c: '悉', cand: [{ c: '悉' }] }, { a: '8:6:6', c: '有', cand: [{ c: '有' }] }]));
+        render(<ProofingClient book="b15" vol="vol01" />);
+        const cards = await screen.findAllByTestId('cell-card');
+        const c1 = within(cards[0]);
+        expect(c1.getByTestId('variant-box').getAttribute('title')).toMatch(/Unicode 未收/);
+        fireEvent.click(c1.getByLabelText(/异体字形/));
+        fireEvent.click(c1.getByRole('button', { name: /悉/ }));
+        await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+        const body = (i: number) => JSON.parse(fetchSpy.mock.calls[i][1].body);
+        expect(body(0)).toMatchObject({ choice: 'char', char: '悉', approx: true });
+        expect(body(0).no_glyph_lib).toBeUndefined();
+        const c2 = within((await screen.findAllByTestId('cell-card')).find(el => el.id === 'cell-8:6:6')!);
+        fireEvent.click(c2.getByRole('button', { name: /有/ }));
+        await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2));
+        expect(body(1).approx).toBeUndefined();
+    });
+
     it('叠格（圈十五）：.1/.2 并成一张卡，一个框写「十五」自动拆成两票，各带自己的条目、格号和单字', async () => {
         const fetchSpy = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ success: true }) });
         (global as { fetch?: unknown }).fetch = fetchSpy;

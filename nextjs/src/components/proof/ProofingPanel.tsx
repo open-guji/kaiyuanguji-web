@@ -132,7 +132,7 @@ interface CellRowProps {
     /** 后台提交最终失败的错误（该格已恢复为待审） */
     failedErr?: string;
     /** advance：提交后自动跳下一张（正常字符选字、或非正常字符点「确认」才跳） */
-    onSubmit: (cell: PendingCell, choice: ReviewChoice, char?: string, pick?: Pick, note?: string, advance?: boolean, alt?: string, worn?: boolean, fmt?: CellFmt) => Promise<string | null>;
+    onSubmit: (cell: PendingCell, choice: ReviewChoice, char?: string, pick?: Pick, note?: string, advance?: boolean, alt?: string, worn?: boolean, fmt?: CellFmt, variant?: boolean) => Promise<string | null>;
     context: CellContext | null;
     pendingSet: Set<string>;
     selected: boolean;
@@ -384,6 +384,8 @@ function buildFmt(kind: FmtKind, machine: FmtKind, role: '' | 'stroke_count' | '
     return { kind, ...(kind === 'circle' && role ? { role } : {}), ...(kind !== 'circle' && span > 1 ? { span } : {}), ...(kind === 'other' ? { note: n } : {}) };
 }
 
+const I_ICON: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 13, height: 13, borderRadius: '50%', border: '1px solid #b8a898', fontSize: 9, fontStyle: 'italic', color: '#8a7a68', cursor: 'help' };
+
 function CellRow({ cell, imageUrl, crop, pageOnly, done, failedErr, onSubmit, context, pendingSet, selected, onSelect, extra }: CellRowProps) {
     const [custom, setCustom] = useState('');
     const [note, setNote] = useState('');
@@ -393,6 +395,8 @@ function CellRow({ cell, imageUrl, crop, pageOnly, done, failedErr, onSubmit, co
     const [noteOpen, setNoteOpen] = useState(false);
     // 「磨损、污渍」（可选勾选，Sheldon 12-15）：字认得出、可以定，但图被磨损或污渍弄脏，不适合入字形库；随票交 no_glyph_lib
     const [worn, setWorn] = useState(false);
+    // 「异体字形」（可选勾选，Sheldon 12-25）：字认得出，但这个字形 Unicode 没收，所选的是最相近的字；随票交 approx（沿用 manager 的「近似字」标记）
+    const [variant, setVariant] = useState(false);
     // 格式（Sheldon 12-20：判字分「识字＋识格式」，两件事各自独立，字和格式可同时有值）：字外面有没有线框（圈、八角书名框、方框）。
     // 缺省按 cv 找到的框预选（cord 框几何 k=c 圈、k=s 八角框），读者认可或改；选「无」＝认为没有框（撤 cv 的误检）
     const machineFmt = fmtKindOfFrame(crop?.frame);
@@ -417,7 +421,7 @@ function CellRow({ cell, imageUrl, crop, pageOnly, done, failedErr, onSubmit, co
         const a = choice === 'figure' || choice === 'unrec' ? [...n].slice(0, 60).join('') : '';   // 图形说明／认不出字的部件描述就写在下面的备注框里
         const fmt = choice === 'ai_confirm_none' ? undefined : buildFmt(fmtKind, machineFmt, fmtRole, fmtSpan, fmtNote);
         if (fmt === 'need_note') { setBusy(false); setErr('格式选了「其他」，请写一句是什么框'); return; }
-        const e = await onSubmit(cell, choice, noChar ? undefined : char, noChar ? undefined : pick, n || undefined, advance, a || undefined, wornOk && worn ? true : undefined, fmt);
+        const e = await onSubmit(cell, choice, noChar ? undefined : char, noChar ? undefined : pick, n || undefined, advance, a || undefined, wornOk && worn ? true : undefined, fmt, wornOk && variant ? true : undefined);
         setBusy(false);
         if (e) setErr(e);
         else setSentNote(n);
@@ -483,9 +487,15 @@ function CellRow({ cell, imageUrl, crop, pageOnly, done, failedErr, onSubmit, co
                         </div>
                         : pageOnly ? <div data-testid="page-only" style={{ ...NO_IMG, color: '#a60' }}>这一格没有坐标，请在左侧整页上找{cellPlace(cell.a).replace(/第 \d+ 字.*$/, '')}</div>
                         : <div style={NO_IMG}>这格没有页图</div>}
-                    <label data-testid="worn-box" title="字能认出来，但图被磨损或污渍弄脏了：这一格照样定字，只是不拿它进字形库、不当训练样本（可选）"
+                    <label data-testid="worn-box" title="磨损、污渍（不影响识别文字、但不计入标准字形）：字能认出来，但图被磨损或污渍弄脏了；这一格照样定字，只是不拿它进字形库、不当训练样本（可选）"
                         style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 6, fontSize: 12, color: worn ? '#8a3d06' : '#6b5a48', cursor: busy ? 'default' : 'pointer' }}>
                         <input type="checkbox" checked={worn} disabled={busy} onChange={e => setWorn(e.target.checked)} />磨损、污渍
+                        <span aria-hidden style={I_ICON}>i</span>
+                    </label>
+                    <label data-testid="variant-box" title="异体字形（本字形 Unicode 未收，已选择最相近的字符）：字能认出来，但这个写法 Unicode 里没有，上面选的是最接近的字；正文照记所选的字，同时记下这是异体写法，不当作所选字的标准字形（可选）"
+                        style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 4, fontSize: 12, color: variant ? '#8a3d06' : '#6b5a48', cursor: busy ? 'default' : 'pointer' }}>
+                        <input type="checkbox" checked={variant} disabled={busy} onChange={e => setVariant(e.target.checked)} />异体字形
+                        <span aria-hidden style={I_ICON}>i</span>
                     </label>
                     <div data-testid="fmt-box" title="格式和认字是两件事：字外面刻着线框（圈、八角书名框、方框）就在这里标出；字照常按上面定，不用因为带框改选别的项（可选）"
                         style={{ marginTop: 8, fontSize: 12, color: '#6b5a48', display: 'flex', flexDirection: 'column', gap: 4, maxWidth: 170 }}>
@@ -1355,14 +1365,14 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
         if (nextDefer) writeDefer(book, v, nextDefer.filter(k => mine(k) && itemOf.has(k)).map(k => itemOf.get(k)!));
     }, [merged, book]);
 
-    type SubmitFields = { choice: ReviewChoice; char?: string; alt?: string; note?: string; pick?: Pick; worn?: boolean; fmt?: CellFmt; t?: number; via?: 'group' | 'pair' | 'pair_undo'; grp?: string; grp_n?: number; grp_shown?: string };
+    type SubmitFields = { choice: ReviewChoice; char?: string; alt?: string; note?: string; pick?: Pick; worn?: boolean; variant?: boolean; fmt?: CellFmt; t?: number; via?: 'group' | 'pair' | 'pair_undo'; grp?: string; grp_n?: number; grp_shown?: string };
     /** 一格的提交内容；这格交不了（缺条目、字格编号与框冲突）返回错误文案 */
     const buildDraft = useCallback((cell: PendingCell, fields: SubmitFields): { draft: ReviewDraft } | { error: string } => {
         if (!cell.item) return { error: '这一格缺少条目编号，请刷新页面后再提交' };
         const info = loaded[volOf(cell)];
         const cut = info ? cutConflict(cell, info.order, info.pos) : { conflict: false };
         if (cut.conflict) return { error: '这一格的字格编号与框不是同一次切分的，已标为冲突、没有提交，请告知整理组' };
-        const { choice, char, alt, note, pick, worn, fmt, t, via, grp, grp_n, grp_shown } = fields;
+        const { choice, char, alt, note, pick, worn, variant, fmt, t, via, grp, grp_n, grp_shown } = fields;
         // 点的 cands 候选当时是否外显（非折叠）：与卡片同口径（己已巳卡给全部组内字，其余取 shownCandidates 的 top）
         const hardChars = hardPairChoices(cell);
         const hardN = hardChars?.length;
@@ -1371,7 +1381,7 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
         const candsShown = candsShownOf(hardChars ?? shownCandidates(cell).top.map(x => x.c));
         return { draft: { book, vol: volOf(cell), a: rawA(cell.a), ...itemFields(cell), ...(cut.uBox ? { u_box: cut.uBox } : {}), choice, ...(char ? { char } : {}), ...(choice === 'figure' && alt ? { alt } : {}), ...(choice === 'unrec' && alt ? { unk: alt } : {}), ...(cell.c ? { shown: cell.c } : {}),
             ...(t ? { t } : {}), ...(candsShown ? { cands_shown: candsShown } : {}), ...(via ? { via } : {}), ...(grp ? { grp } : {}), ...(grp_n ? { grp_n } : {}), ...(grp_shown ? { grp_shown } : {}),
-            ...(note ? { note } : {}), ...(worn ? { no_glyph_lib: true } : {}), ...(fmt ? { fmt } : {}), ...(char ? pickFields(pick, cell.cands?.by, pickShown) : {}) } };
+            ...(note ? { note } : {}), ...(worn ? { no_glyph_lib: true } : {}), ...(variant ? { approx: true } : {}), ...(fmt ? { fmt } : {}), ...(char ? pickFields(pick, cell.cands?.by, pickShown) : {}) } };
     }, [book, volOf, loaded]);
     const submitCell = useCallback((cell: PendingCell, fields: SubmitFields) => {
         const b = buildDraft(cell, fields);
@@ -1478,8 +1488,8 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
         return () => window.removeEventListener('beforeunload', h);
     }, [inflight]);
 
-    const onSubmit = useCallback(async (cell: PendingCell, choice: ReviewChoice, char?: string, pick?: Pick, note?: string, advance?: boolean, alt?: string, worn?: boolean, fmt?: CellFmt) => {
-        const e = submitOptimistic(cell, { choice, char, alt, note, pick, worn, fmt });
+    const onSubmit = useCallback(async (cell: PendingCell, choice: ReviewChoice, char?: string, pick?: Pick, note?: string, advance?: boolean, alt?: string, worn?: boolean, fmt?: CellFmt, variant?: boolean) => {
+        const e = submitOptimistic(cell, { choice, char, alt, note, pick, worn, variant, fmt });
         if (e) return e;
         // 「只看还没回应的」勾着时，刚交上的这一张马上收起（用户 10-26）；在跳走之前先收，下一张照算
         if (advance) { setHiddenDone(prev => (prev.has(cell.a) ? prev : new Set(prev).add(cell.a))); setAdvanceFrom(cell.a); }   // 选了字或点「确认」自动跳到下一张没回应的（调研 A D1）
