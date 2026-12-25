@@ -1,0 +1,42 @@
+name: COS br backfill
+
+# 手动：给数据桶里缺压缩版的 JSON 补 `_br/`（见 docs/cos-precompress.md）。可重复跑。
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: check 只数缺多少；run 补
+        required: true
+        default: check
+        type: choice
+        options: [check, run]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cos-br-backfill
+  cancel-in-progress: false
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: nextjs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - name: Backfill
+        env:
+          COS_SECRET_ID: ${{ secrets.COS_SECRET_ID }}
+          COS_SECRET_KEY: ${{ secrets.COS_SECRET_KEY }}
+          COS_BUCKET: ${{ secrets.COS_BUCKET }}
+          COS_REGION: ap-shanghai
+          COS_UPLOAD_ACCELERATE: '1'
+          MODE: ${{ inputs.mode }}
+        run: node scripts/backfill-br.mjs
