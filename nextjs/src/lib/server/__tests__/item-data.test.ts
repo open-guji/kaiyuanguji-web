@@ -64,6 +64,14 @@ describe('isValidItemId', () => {
 });
 
 describe('createItemFetcher.getItem', () => {
+    it('带 Accept-Encoding br：缓存层据此回源取预压缩版（docs/cos-precompress.md）', async () => {
+        const { f, fn } = make({ ...h1Routes(), ...currentRoutes });
+        await f.getItem(ID);
+        for (const call of fn.mock.calls as unknown as [string, RequestInit][]) {
+            expect((call[1].headers as Record<string, string>)['Accept-Encoding']).toBe('br, gzip');
+        }
+    });
+
     it('h1 四级取数：指针 → root → 分片 → entry', async () => {
         const { f, calls } = make({ ...h1Routes(), ...currentRoutes });
         const r = await f.getItem(ID);
