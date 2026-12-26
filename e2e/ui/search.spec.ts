@@ -9,6 +9,9 @@ import { test, expect } from '../fixtures/test';
 import { SEARCH_QUERIES, TARGET } from '../fixtures/anchors';
 import { requireUiVersion } from '../fixtures/preconditions';
 
+// 这个文件验的就是真搜索：不用 search-stub，照旧打真接口
+test.use({ realSearch: true });
+
 test.describe('搜索', () => {
     for (const { q, label } of SEARCH_QUERIES) {
         test(`${label}「${q}」能返回结果`, async ({ page }) => {

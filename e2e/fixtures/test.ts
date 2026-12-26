@@ -8,6 +8,7 @@
  */
 import { test as base, expect } from '@playwright/test';
 import { wrapContext, wrapPage, wrapRequest, type RetryOptions } from './net-retry';
+import { stubSearchApi } from './search-stub';
 
 const onRetry: RetryOptions['onRetry'] = ({ attempt, reason, what }) => {
     const desc = `${what}：${reason}，第 ${attempt} 次重试`;
@@ -20,11 +21,14 @@ const onRetry: RetryOptions['onRetry'] = ({ attempt, reason, what }) => {
 };
 const opts: RetryOptions = { onRetry };
 
-export const test = base.extend({
+export const test = base.extend<{ realSearch: boolean }>({
+    // 默认 false：/api/search 用录好的响应（见 search-stub.ts）。要验真搜索的文件里 test.use({ realSearch: true })
+    realSearch: [false, { option: true }],
     request: async ({ request }, use) => {
         await use(wrapRequest(request, opts));
     },
-    context: async ({ context }, use) => {
+    context: async ({ context, realSearch }, use) => {
+        if (!realSearch) await stubSearchApi(context);
         await use(wrapContext(context, opts));
     },
     page: async ({ page }, use) => {
