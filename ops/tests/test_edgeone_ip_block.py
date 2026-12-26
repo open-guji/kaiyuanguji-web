@@ -27,7 +27,9 @@ class IpBlockTests(unittest.TestCase):
         out = b.with_ua_added(OLD, 'UA', ua)
         self.assertEqual(out[1]['Condition'], "${http.request.headers['user-agent']} in ['" + ua + "']")
         self.assertEqual(out[1]['Action'], {'Name': 'Deny'})
-        for bad in ('', 'Chrome', ' ' + ua, "a'b" * 20):
+        two = b.with_ua_added(OLD, 'UA', ua + ' || ' + ua.replace('151', '152'))
+        self.assertEqual(two[1]['Condition'].count("','"), 1)
+        for bad in ('', 'Chrome', ' ' + ua, ua + ' || ', ua + ' || Chrome', "a'b" * 20):
             with self.assertRaises(ValueError):
                 b.with_ua_added(OLD, 'UA2', bad)
 
