@@ -1,0 +1,31 @@
+name: EdgeOne rule - data br origin
+
+# 手动：管理「data 域名 br 回源」规则，说明见 ops/edgeone_rule_br.py 与 docs/cos-precompress.md。默认只看不改。
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: show / apply / disable / delete
+        required: true
+        default: show
+        type: choice
+        options: [show, apply, disable, delete]
+
+permissions:
+  contents: read
+
+jobs:
+  rule:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest ops/tests/test_edgeone_rule_br.py
+      - run: python3 -m pip install --user tencentcloud-sdk-python-teo -q
+      - name: Rule
+        env:
+          TENCENT_SECRET_ID: ${{ secrets.TENCENT_SECRET_ID }}
+          TENCENT_SECRET_KEY: ${{ secrets.TENCENT_SECRET_KEY }}
+          EDGEONE_DATA_ZONE_ID: ${{ secrets.EDGEONE_DATA_ZONE_ID }}
+          MODE: ${{ inputs.mode }}
+        run: python3 ops/edgeone_rule_br.py
