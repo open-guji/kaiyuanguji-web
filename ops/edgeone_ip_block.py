@@ -16,7 +16,7 @@
 
 ModifySecurityPolicy 的 CustomRules 是整表覆盖：列表里没带上的旧规则会被删。所以先读全部旧规则、原样带 Id 写回，写完再读一遍核对。
 免费站点自定义规则最多 5 条，每条只能有一个条件（一个条件里可以列多个 IP 段）。
-SITE=free（默认）是上面的免费站点；SITE=pages 是付费 Pages（openguji.com 裸域、www.kaiyuanguji.com、origin 等不经免费站点的入口）。
+SITE=free（默认）是上面的免费站点；SITE=pages 是付费 Pages（裸域、旧域名、origin 等不经免费站点的入口）。
 需要 TENCENT_SECRET_ID／TENCENT_SECRET_KEY、EDGEONE_DATA_ZONE_ID。"""
 import collections
 import datetime as dt
