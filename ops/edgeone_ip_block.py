@@ -8,7 +8,7 @@
     MODE=add    NAME=… CIDRS=…                  加一条（同名已存在则拒绝）
     MODE=append NAME=… CIDRS=…                  往已有的一条里加 IP 段（规则最多 5 条，新爬虫优先用这个）
     MODE=remove NAME=…                          删掉这一条（回滚）
-    MODE=ua-plan／ua-add NAME=… UA=…            按 UA 整串相等拦（Deny）：只给「UA 固定、不是真人浏览器」的脚本用，例如 Playwright 默认 UA；
+    MODE=ua-plan／ua-add NAME=… UA=…            按 UA 整串相等拦（Deny），多个 UA 用「 || 」隔开：只给「UA 固定、不是真人浏览器」的脚本用，例如 Playwright 默认 UA；
                                                 IP 段规则优先，UA 规则占同一个 5 条上限
 
 拦截标准（Sheldon 2026-12-22 定：同类机房爬虫直接拦、事后报告）：同一机房网段一小时超过 5 万次，并且不是搜索引擎、不是自己的机器或函数（含跑部署验收的 GitHub 机器）。
@@ -16,6 +16,7 @@
 
 ModifySecurityPolicy 的 CustomRules 是整表覆盖：列表里没带上的旧规则会被删。所以先读全部旧规则、原样带 Id 写回，写完再读一遍核对。
 免费站点自定义规则最多 5 条，每条只能有一个条件（一个条件里可以列多个 IP 段）。
+SITE=free（默认）是上面的免费站点；SITE=pages 是付费 Pages（openguji.com 裸域、www.kaiyuanguji.com、origin 等不经免费站点的入口）。
 需要 TENCENT_SECRET_ID／TENCENT_SECRET_KEY、EDGEONE_DATA_ZONE_ID。"""
 import collections
 import datetime as dt
@@ -28,6 +29,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 MAX_RULES = 5
+PAGES_ZONE = 'zone-3l07bqnx3ems'   # 付费 Pages 所在站点
 MIN_PREFIX = 16   # 比 /16 还大的段不许整段拦
 HOURLY_LIMIT = 50_000   # 拦截标准：同一网段一小时的请求数
 # 不许拦的网段：与其中任何一个有重叠就拒绝
@@ -72,13 +74,16 @@ def new_rule(name, cidrs):
             'Enabled': 'on', 'RuleType': 'BasicAccessRule'}
 
 
-def ua_rule(name, ua):
-    """按 UA 整串相等拦（基础访问管控不认 matches，实测 12-25 InvalidParameter；用 in ['…']）。"""
-    if not ua or len(ua) < 40 or ua != ua.strip():
-        raise ValueError('UA 必须是完整的一整串（≥40 字符），免得误伤真人浏览器')
-    if "'" in ua or '\\' in ua:
-        raise ValueError("UA 不能含单引号或反斜杠")
-    return {'Name': name, 'Condition': "${http.request.headers['user-agent']} in ['" + ua + "']", 'Action': {'Name': 'Deny'},
+def ua_rule(name, text):
+    """按 UA 整串相等拦（基础访问管控不认 matches，实测 12-25 InvalidParameter；用 in ['…']）。多个 UA 用「 || 」隔开，合成一条规则。"""
+    uas = (text or '').split(' || ')
+    for ua in uas:
+        if len(ua) < 40 or ua != ua.strip():
+            raise ValueError('UA 必须是完整的一整串（≥40 字符），免得误伤真人浏览器')
+        if "'" in ua or '\\' in ua:
+            raise ValueError("UA 不能含单引号或反斜杠")
+    names = ','.join(f"'{ua}'" for ua in uas)
+    return {'Name': name, 'Condition': "${http.request.headers['user-agent']} in [" + names + "]", 'Action': {'Name': 'Deny'},
             'Enabled': 'on', 'RuleType': 'BasicAccessRule'}
 
 
@@ -242,7 +247,7 @@ def main():
     from tencentcloud.common import credential
     from tencentcloud.teo.v20220901 import models, teo_client
     client = teo_client.TeoClient(credential.Credential(os.environ['TENCENT_SECRET_ID'], os.environ['TENCENT_SECRET_KEY']), '')
-    zone = os.environ['EDGEONE_DATA_ZONE_ID']
+    zone = {'free': os.environ['EDGEONE_DATA_ZONE_ID'], 'pages': PAGES_ZONE}[os.environ.get('SITE') or 'free']
     mode, name = os.environ.get('MODE') or 'show', (os.environ.get('NAME') or '').strip()
 
     def call(api, **params):

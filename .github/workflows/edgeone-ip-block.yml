@@ -17,8 +17,13 @@ on:
         description: IP 段，逗号分隔（plan／add／append 要填）
         required: false
       ua:
-        description: UA 整串（ua-plan／ua-add 要填，完整一串）
+        description: UA 整串（ua-plan／ua-add 要填，完整一串；多个用「 || 」隔开）
         required: false
+      site:
+        description: free＝免费站点（www／data）；pages＝付费 Pages（裸域、kaiyuanguji.com）
+        default: free
+        type: choice
+        options: [free, pages]
 
 permissions:
   contents: read
@@ -43,4 +48,5 @@ jobs:
           NAME: ${{ inputs.name }}
           CIDRS: ${{ inputs.cidrs }}
           UA: ${{ inputs.ua }}
+          SITE: ${{ inputs.site }}
         run: python3 ops/edgeone_ip_block.py
