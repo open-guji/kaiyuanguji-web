@@ -3,6 +3,7 @@
 
 起因：12-22 起一只大陆分散爬虫，每小时约 80 万次、五千多个运营商 IP，按 IP 段拦不住。它的特征是（三条同时满足才算）：
   1. UA 恰好是「Windows 10 ＋ 纯 Chrome 120～154 整数版本」（12-24 时真 Chrome 已是 158～160；360 等浏览器也会用这种 UA，所以不能直接拒绝）；
+     或者恰好是「Linux ＋ Chrome 156.0.0.0」：12-26 那只（一小时约 74 万次、2.6 万个 IP）；它不来的时段这个 UA 一次都没有；
   2. 不带 Referer（从搜索引擎或站内点进来的读者都带）；
   3. 直接打开 /item/… 或 /read/…。
 原网址放在提示页的 # 后面（不发给服务器，全部跳转共用一份边缘缓存；12-24 起初用 ?p=，每个网址都要回源到付费 Pages），点击后请求自带 Referer，不再符合第 2 条，直接放行，不用 cookie。
@@ -22,8 +23,9 @@ import hosts  # noqa: E402  域名唯一来源 config/hosts.json
 
 NAME = '疑似爬虫先点继续'
 PAGE = '/continue.html'  # nextjs/public/continue.html
-UA_RE = (r'^Mozilla/5[.]0 [(]Windows NT 10[.]0; Win64; x64[)] AppleWebKit/537[.]36 [(]KHTML, like Gecko[)] '
-         r'Chrome/1([234][0-9]|5[0-4])[.]0[.]0[.]0 Safari/537[.]36$')
+_KIT = r'[)] AppleWebKit/537[.]36 [(]KHTML, like Gecko[)] Chrome/'
+UA_RE = (r'^Mozilla/5[.]0 [(](Windows NT 10[.]0; Win64; x64' + _KIT + r'1([234][0-9]|5[0-4])'
+         r'|X11; Linux x86_64' + _KIT + r'156)[.]0[.]0[.]0 Safari/537[.]36$')
 PATH_RE = '^/(item|read)/'
 REFERER = "${http.request.headers['referer']}"
 
