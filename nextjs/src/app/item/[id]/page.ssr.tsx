@@ -15,6 +15,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { SITE_NAME, SITE_URL } from '@/lib/constants';
 import { getItemServer, getPromotionServer, type ItemEntry } from '@/lib/server/item-data';
+import { startRenderTiming, serverTimingValue } from '@/lib/server/render-timing';
 import { summarizeItem, type ItemSummary } from '@/lib/server/item-summary';
 import { buildItemSeo, jsonLdScript, type ItemSeo } from '@/lib/server/item-seo';
 import { resolveItemRedirect } from '@/lib/server/item-redirect';
@@ -48,9 +49,17 @@ type Redirected = { redirectTo: string };
  * 12-21 起不在中间件、也不在这里抛 redirect：中间件现查条目让命中的页面也慢近 1 秒，页面抛 redirect 在 ISR 未命中时会把 Location 写两遍
  * （见 item-redirect.ts 文件头），所以出 200 的提示页，浏览器自己跳。
  */
+/** 取数耗时（毫秒）：generateMetadata 与页面各调一次 load，第一次才真正回源，所以记最大的那次，页面渲染完写进计时 */
+const loadMs = new Map<string, { item: number; redirect: number }>();
+
 async function load(id: string): Promise<Loaded | Redirected | null> {
+    const t0 = Date.now();
     const hit = await getItemServer(id);
+    const t1 = Date.now();
     const r = await resolveItemRedirect(id, hit, getPromotionServer);
+    const prev = loadMs.get(id);
+    const cur = { item: t1 - t0, redirect: Date.now() - t1 };
+    if (!prev || cur.item + cur.redirect > prev.item + prev.redirect) loadMs.set(id, cur);
     if (r) return { redirectTo: r.to };
     if (!hit) return null;
     return { ...summarizeItem(hit.entry, id), source: hit.source, version: hit.version, seo: buildItemSeo(hit.entry, id, SITE_URL), entry: hit.entry };
@@ -98,8 +107,13 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
 }
 
 export default async function ItemPage({ params }: Props) {
+    const timing = startRenderTiming();
     const { id } = await params;
     const s = await load(id);
+    // 分段计时（同阅读页 kyg-render-timing）：只记录，不改行为。ISR 缓存住的 HTML 带的是生成它的那次渲染的数，用来分清长尾未命中慢在哪一段
+    const lm = loadMs.get(id);
+    loadMs.delete(id);
+    if (lm) timing.marks.push(['item', lm.item], ['redirect', lm.redirect]);
     if (!s) notFound();
     if (isRedirected(s)) return <RedirectNotice to={s.redirectTo} />;
     // 摘要只留那几个字段：s 里还带着 seo（JSON-LD 等），不该进 RSC 载荷。
@@ -114,6 +128,7 @@ export default async function ItemPage({ params }: Props) {
                 initialDetail={seedForItem(entry)}
                 fallback={<ItemSummaryView s={summary} source={source} version={version} />}
             />
+            <script type="application/json" id="kyg-render-timing" dangerouslySetInnerHTML={{ __html: JSON.stringify(serverTimingValue(timing)) }} />
         </>
     );
 }
