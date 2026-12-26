@@ -8,9 +8,16 @@
 import { test, expect } from '../fixtures/test';
 import { TARGET } from '../fixtures/anchors';
 
+// 这个文件验的就是真搜索：不用 search-stub，照旧打真接口
+test.use({ realSearch: true });
+
+// 探测每个 worker 只打一次真接口（原来每条用例一次），省边缘函数调用
+let probe: Promise<boolean> | null = null;
 test.beforeEach(async ({ request }) => {
-    const res = await request.get(`${TARGET}/api/search?q=${encodeURIComponent('武职')}&limit=8`, { timeout: 15_000 }).catch(() => null);
-    const ok = !!res && res.ok() && ((await res.json().catch(() => null))?.results?.[0]?.hits?.length ?? 0) > 0;
+    probe ??= request.get(`${TARGET}/api/search?q=${encodeURIComponent('武职')}&limit=8`, { timeout: 15_000 })
+        .then(async (res) => res.ok() && ((await res.json().catch(() => null))?.results?.[0]?.hits?.length ?? 0) > 0)
+        .catch(() => false);
+    const ok = await probe;
     test.skip(!ok, '/api/search 不通或无结果（搜索 L1 可降级），候选无从验证');
 });
 
