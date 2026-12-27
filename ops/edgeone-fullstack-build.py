@@ -34,6 +34,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -71,6 +72,11 @@ PUBLIC_URL_RE = re.compile(r"^https?://[A-Za-z0-9.-]+(:\d+)?/?$")
 def is_public_url(key, value):
     return bool(PUBLIC_URL_KEY_RE.search(key) and PUBLIC_URL_RE.match(value or ""))
 EDGE_DIR = "edge-functions"
+# 渲染页面的云函数：构建后在它的 handler 外面包一层压缩（见 ops/edgeone-ssr-compress.mjs）
+SSR_DIR = os.path.join("cloud-functions", "ssr-node")
+SSR_EXPORT = "export default async function handler("
+SSR_COMPRESS_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "edgeone-ssr-compress.mjs")
+SSR_COMPRESS_NAME = "kyg-compress.mjs"
 
 
 def log(msg):
@@ -202,6 +208,31 @@ def scan_bundle(root, project_vars, forbidden, assets_forbidden=None):
     return problems
 
 
+def add_ssr_compression(out):
+    """给 cloud-functions/ssr-node/handler.js 包一层压缩。没有渲染函数返回 False；产物格式变了直接失败。"""
+    folder = os.path.join(out, SSR_DIR)
+    handler = os.path.join(folder, "handler.js")
+    if not os.path.isdir(folder):
+        return False
+    try:
+        with open(handler, encoding="utf-8") as f:
+            src = f.read()
+    except FileNotFoundError:
+        sys.exit(f"❌ {SSR_DIR}/handler.js 不在：产物格式变了，页面压缩加不上")
+    if SSR_COMPRESS_NAME in src:
+        return True
+    if src.count(SSR_EXPORT) != 1:
+        sys.exit(f"❌ {SSR_DIR}/handler.js 里找不到唯一的默认导出：产物格式变了，页面压缩加不上")
+    shutil.copyfile(SSR_COMPRESS_SRC, os.path.join(folder, SSR_COMPRESS_NAME))
+    src = (f"import {{ compressResponse }} from './{SSR_COMPRESS_NAME}';\n"
+           + src.replace(SSR_EXPORT, "async function renderPage(")
+           + "\nexport default async function handler(req, context) {\n"
+             "  return compressResponse(req, await renderPage(req, context));\n}\n")
+    with open(handler, "w", encoding="utf-8") as f:
+        f.write(src)
+    return True
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("-n", "--project", help="EdgeOne Pages 项目名（从接口读变量）")
@@ -260,6 +291,9 @@ def main(argv=None):
         log(f"⚠️ 构建第 {n} 次失败（exit {rc}），{a.retry_sleep} 秒后重试（下一次 {n + 1}/{a.retries}）")
         time.sleep(a.retry_sleep)
         n += 1
+
+    if add_ssr_compression(a.out):
+        log("✓ 渲染函数已包上页面压缩")
 
     forbidden = {k: os.environ[k] for k in a.forbid_env if os.environ.get(k)}
     # 以构建子进程实际拿到的值为准（CI 与项目变量撞名时是 CI 的）

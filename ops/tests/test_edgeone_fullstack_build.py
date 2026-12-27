@@ -182,6 +182,33 @@ class ScanBundle(unittest.TestCase):
         self.assertTrue(any("没有 edge-functions/index.js" in p for p in probs))
 
 
+class SsrCompression(unittest.TestCase):
+    HANDLER = ("import x from './y.js';\n"
+               "export default async function handler(req, context = {}) {\n  return x(req);\n}\n"
+               "export const config = { path: '/*' };\n")
+
+    def test_wraps_handler_once(self):
+        with tempfile.TemporaryDirectory() as d:
+            write(d, "cloud-functions/ssr-node/handler.js", self.HANDLER)
+            self.assertTrue(efb.add_ssr_compression(d))
+            self.assertTrue(efb.add_ssr_compression(d))  # 再跑一遍不重复包
+            got = Path(d, "cloud-functions/ssr-node/handler.js").read_text(encoding="utf-8")
+            self.assertEqual(got.count("export default"), 1)
+            self.assertEqual(got.count("compressResponse(req, await renderPage(req, context))"), 1)
+            self.assertIn("export const config", got)
+            self.assertTrue(Path(d, "cloud-functions/ssr-node/kyg-compress.mjs").is_file())
+
+    def test_no_ssr_function(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertFalse(efb.add_ssr_compression(d))
+
+    def test_unknown_layout_fails(self):
+        with tempfile.TemporaryDirectory() as d:
+            write(d, "cloud-functions/ssr-node/handler.js", "module.exports = 1;\n")
+            with self.assertRaises(SystemExit):
+                efb.add_ssr_compression(d)
+
+
 class MainEndToEnd(unittest.TestCase):
     """用一个假「构建命令」走完 main：子进程看不到 CI 机密、产物校验生效、输出不含值。"""
 
