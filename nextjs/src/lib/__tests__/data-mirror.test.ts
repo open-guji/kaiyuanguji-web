@@ -112,4 +112,26 @@ describe('data-mirror 连通性上报（reportReach）', () => {
         rnd.mockRestore();
         expect(f).not.toHaveBeenCalled();
     });
+    it('镜像停用时只做连通性统计：preferMirror 恒为 false，抽中才探测 /__ping 并报结果', async () => {
+        const rnd = jest.spyOn(Math, 'random').mockReturnValue(0);
+        const old = env.NODE_ENV;
+        env.NODE_ENV = 'production';
+        const oldMirror = env.NEXT_PUBLIC_DATA_MIRROR;
+        env.NEXT_PUBLIC_DATA_MIRROR = '0';
+        const f = jest.fn(() => Promise.resolve({ ok: true, status: 204 }));
+        const oldFetch = globalThis.fetch;
+        globalThis.fetch = f as unknown as typeof fetch;
+        try {
+            const m = await load();
+            expect(m.preferMirror()).toBe(false);
+            expect(m.preferMirror()).toBe(false);
+            await new Promise((r) => setTimeout(r, 20));
+            const urls = f.mock.calls.map((c) => String((c as unknown[])[0]));
+            expect(urls[0]).toMatch(/\/__ping\?t=/);
+            expect(urls.filter((u) => u.includes('/_p/m-')).length).toBe(1);
+            expect(urls.length).toBe(2);
+        } finally {
+            env.NODE_ENV = old; env.NEXT_PUBLIC_DATA_MIRROR = oldMirror; globalThis.fetch = oldFetch; rnd.mockRestore();
+        }
+    });
 });
