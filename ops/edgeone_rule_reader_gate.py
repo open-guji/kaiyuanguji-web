@@ -50,11 +50,12 @@ def is_api_blocked(ua, path):
 def rule(want, status='enable', api_hosts=None):
     """want：先点继续生效的域名；api_hosts：挡爬虫请求接口的域名（不给就和 want 一样），新改动可以先只给测试站。"""
     names = ', '.join(f"'{h}'" for h in want)
+    # 接口不认括号（ConfigConditionSyntaxError，12-27 实测），靠 and 先于 or 结合；上线后要用 curl 核对两半都生效
     host = f"${{http.request.host}} in [{names}]"
     api_names = ', '.join(f"'{h}'" for h in (api_hosts or want))
-    cond = (f"({host} and ${{http.request.method}} in ['GET'] and ${{http.request.uri.path}} matches '{PATH_RE}'"
-            f" and ${{http.request.headers['user-agent']}} matches '{UA_RE}' and not {REFERER} exists)"
-            f" or (${{http.request.host}} in [{api_names}] and ${{http.request.uri.path}} matches '{API_RE}' and ${{http.request.headers['user-agent']}} matches '{BOT_RE}')")
+    cond = (f"{host} and ${{http.request.method}} in ['GET'] and ${{http.request.uri.path}} matches '{PATH_RE}'"
+            f" and ${{http.request.headers['user-agent']}} matches '{UA_RE}' and not {REFERER} exists"
+            f" or ${{http.request.host}} in [{api_names}] and ${{http.request.uri.path}} matches '{API_RE}' and ${{http.request.headers['user-agent']}} matches '{BOT_RE}'")
     return {'RuleName': NAME, 'Status': status, 'Branches': [{'Condition': cond, 'Actions': [
         {'Name': 'AccessURLRedirect', 'AccessURLRedirectParameters': {
             'StatusCode': 302, 'Protocol': 'https', 'HostName': {'Action': 'follow'},

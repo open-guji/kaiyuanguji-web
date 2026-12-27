@@ -50,8 +50,8 @@ class Gate(unittest.TestCase):
         self.assertIn('not ${http.request.headers[\'referer\']} exists', r['Branches'][0]['Condition'])
         self.assertEqual(g.rule(['a'], 'disable')['Status'], 'disable')
         c = g.rule(['s', 'w'], api_hosts=['s'])['Branches'][0]['Condition']   # 接口那一半可以只给测试站，先点继续不受影响
-        self.assertIn("(${http.request.host} in ['s', 'w'] and ${http.request.method}", c)
-        self.assertIn("or (${http.request.host} in ['s'] and ${http.request.uri.path} matches '^/(api|oauth)/'", c)
+        self.assertIn("${http.request.host} in ['s', 'w'] and ${http.request.method}", c)
+        self.assertIn("or ${http.request.host} in ['s'] and ${http.request.uri.path} matches '^/(api|oauth)/'", c)
 
     def test_page_exists_and_only_links_inside(self):
         page = os.path.join(os.path.dirname(__file__), '..', '..', 'nextjs', 'public', g.PAGE.lstrip('/'))
