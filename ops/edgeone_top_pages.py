@@ -29,7 +29,6 @@ def top(metric, limit=40, filters=None):
             print(f"  {it.get('Key')!s}  {it.get('Value')}")
 
 
-import os as _o
-for h in (24,):
-    top('l7Flow_request_url', 300)
-    top('l7Flow_request_url', 300, [{'Key': 'cacheType', 'Operator': 'equals', 'Value': ['miss', 'dynamic']}])
+for u in ('/api/track-error', '/api/fixes', '/api/span-vote', '/api/pending'):
+    for m in ('l7Flow_request_ua', 'l7Flow_request_country', 'l7Flow_request_domain', 'l7Flow_request_statusCode'):
+        top(m, 14, [{'Key': 'url', 'Operator': 'equals', 'Value': [u]}])
