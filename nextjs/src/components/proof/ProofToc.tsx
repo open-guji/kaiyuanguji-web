@@ -10,6 +10,15 @@ type HrefOf = (vol: string) => string;
 
 export interface TocRow extends TocEntry { left: number }
 
+/** 书文还没上站的册：目录标「未上站」，不计入合审与「待审约 N 格」的主数（单册照常能进） */
+export const isUnreleased = (r: { released?: boolean }): boolean => r.released === false;
+
+/** 已上站／未上站各自的待审格数与册数（合审只算已上站那部分） */
+export function tocTotals(rows: TocRow[]): { total: number; vols: number; unTotal: number; unVols: number } {
+    const rel = rows.filter(r => !isUnreleased(r)), un = rows.filter(isUnreleased);
+    return { total: rel.reduce((s, r) => s + r.left, 0), vols: rel.filter(r => r.left > 0).length, unTotal: un.reduce((s, r) => s + r.left, 0), unVols: un.filter(r => r.left > 0).length };
+}
+
 /** 各册剩余＝发布格数 − 本机已回应（不为负） */
 export function tocRows(toc: TocEntry[], doneCount: (vol: string) => number, live?: Readonly<Record<string, number>>): TocRow[] {
     // 页面已载入的册用现读的待审单数（答一格就减一格，也认得 KV 里撤下的格）；没载入的册用总表发布值扣本机已答
@@ -18,13 +27,13 @@ export function tocRows(toc: TocEntry[], doneCount: (vol: string) => number, liv
 
 function List({ vol, rows, showAll, onPick, onPickVol, live, hrefOf }: { vol: string; rows: TocRow[]; showAll: boolean; onPick?: () => void; onPickVol?: (vol: string) => void; live?: Readonly<Record<string, number>>; hrefOf: HrefOf }) {
     const [jump, setJump] = useState('');
-    const total = rows.reduce((s, r) => s + r.left, 0);
+    const total = tocTotals(rows).total;
     const openRows = rows.filter(r => r.left > 0 || r.vol === vol);
     const list = (showAll ? rows : openRows).filter(r => !jump.trim() || r.vol.includes(jump.trim()) || r.title.includes(jump.trim()));
-    const item = (key: string, to: string, label: string, right: React.ReactNode, cur: boolean, jumpVol?: string) => {
+    const item = (key: string, to: string, label: string, right: React.ReactNode, cur: boolean, jumpVol?: string, unreleased?: boolean) => {
         const cls = 'flex w-full items-center justify-between gap-2 rounded px-2 py-1.5 text-left text-[14px] no-underline';
         const style = { color: 'var(--color-ink)', backgroundColor: cur ? 'var(--color-tint-2)' : undefined, fontWeight: cur ? 600 : 400 };
-        const inner = <><span className="truncate">{label}</span><span className="shrink-0 text-[13px] tabular-nums" style={{ color: 'var(--color-ink-3)' }}>{right}</span></>;
+        const inner = <><span className="truncate">{label}{unreleased && <span data-testid="toc-unreleased" className="ml-1.5 rounded px-1 text-[11px]" style={{ color: 'var(--color-ink-3)', backgroundColor: 'var(--color-tint-2)' }} title="这一册的书文还没上站，待审格先挂着；合审默认不含">未上站</span>}</span><span className="shrink-0 text-[13px] tabular-nums" style={{ color: 'var(--color-ink-3)' }}>{right}</span></>;
         // 合审里点某册：该册已载入且还有待审格＝滚到该册（不离开合审）；没载入（排在后面）或已审完＝照常跳到该册校对页
         return (
             <li key={key}>
@@ -40,7 +49,7 @@ function List({ vol, rows, showAll, onPick, onPickVol, live, hrefOf }: { vol: st
                 className="mb-2 w-full rounded border px-2 py-1.5 text-[14px]" style={{ borderColor: 'var(--color-tint-2)', backgroundColor: 'var(--color-paper)' }} />
             <ul className="m-0 list-none p-0">
                 {!jump.trim() && item('all', hrefOf(ALL_VOL), '全部（合审）', total, vol === ALL_VOL)}
-                {list.map(r => item(r.vol, hrefOf(r.vol), r.title, r.left > 0 ? r.left : '✓', r.vol === vol, r.vol))}
+                {list.map(r => item(r.vol, hrefOf(r.vol), r.title, r.left > 0 ? r.left : '✓', r.vol === vol, r.vol, isUnreleased(r)))}
                 {list.length === 0 && <li className="px-2 py-2 text-[13px]" style={{ color: 'var(--color-ink-3)' }}>没有匹配的册</li>}
             </ul>
         </>
@@ -60,7 +69,7 @@ export default function ProofToc({ book, vol, toc, onPickVol, live, hrefOf }: { 
     }, [book, toc, vol]);
     const rows = useMemo(() => tocRows(toc, v => counts[v] ?? 0, live), [toc, counts, live]);
     if (!toc.length) return null;
-    const total = rows.reduce((s, r) => s + r.left, 0);
+    const { total, vols, unTotal, unVols } = tocTotals(rows);
     const cur = vol === ALL_VOL ? null : rows.find(r => r.vol === vol);
     const label = vol === ALL_VOL ? '全部（合审）' : cur?.title ?? `册 ${vol}`;
     const right = vol === ALL_VOL ? total : cur?.left ?? 0;
@@ -74,7 +83,7 @@ export default function ProofToc({ book, vol, toc, onPickVol, live, hrefOf }: { 
             {/* 桌面 */}
             <div className="relative hidden shrink-0 self-start xl:flex" style={{ width: rz.width }}>
             <nav aria-label="册目录" data-testid="proof-toc" className="sticky top-[calc(var(--nav-h)+1rem)] max-h-[calc(100vh-var(--nav-h)-3rem)] min-w-0 flex-1 self-start overflow-y-auto border-r pr-3" style={{ borderColor: 'var(--color-tint-2)' }}>
-                <div className="mb-2 text-[12px]" style={{ color: 'var(--color-ink-3)' }}>目录 · 待审约 {total} 格 / {rows.filter(r => r.left > 0).length} 册</div>
+                <div className="mb-2 text-[12px]" style={{ color: 'var(--color-ink-3)' }}>目录 · 待审约 {total} 格 / {vols} 册{unTotal > 0 && <span data-testid="toc-unreleased-total"><br />另有未上站 {unTotal} 格 / {unVols} 册（书文未发，不并入合审）</span>}</div>
                 <List vol={vol} rows={rows} showAll={showAll} onPickVol={onPickVol} live={live} hrefOf={hrefOf} />
                 {toggle}
             </nav>

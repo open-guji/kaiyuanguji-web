@@ -1165,3 +1165,19 @@ describe('备注提示别的字（noteHint，KX 12-24）', () => {
         expect(parseExtras({ note: '没有关键词' }).noteFlag).toBeUndefined();
     });
 });
+
+describe('书文上站标记 released（精校目录区分未上站册）', () => {
+    it('parseProofIndex 只收布尔 released；applyLiveCounts 补进的章在「总表带标记」时记未上站，老总表不猜', () => {
+        const idx = parseProofIndex({ books: { bk: { '01': { n: 3, released: true }, '02': { n: 5, released: false }, '03': { n: 1, released: 'x' } } } })!;
+        expect(idx.bk).toEqual({ '01': { n: 3, released: true }, '02': { n: 5, released: false }, '03': { n: 1 } });
+        expect(applyLiveCounts(idx, 'bk', { '02': 4, '09': 2 })!.bk['09']).toEqual({ n: 2, released: false });
+        expect(applyLiveCounts(idx, 'bk', { '02': 4 })!.bk['02']).toEqual({ n: 4, released: false });
+        const old = parseProofIndex({ books: { bk: { '01': { n: 3 } } } })!;
+        expect(applyLiveCounts(old, 'bk', { '09': 2 })!.bk['09']).toEqual({ n: 2 });
+    });
+    it('buildToc 把 released=false 带进目录项，已上站与没标记的不带', async () => {
+        const { buildToc } = await import('../proofing');
+        const idx = parseProofIndex({ books: { bk: { '01': { n: 3, released: true }, '02': { n: 5, released: false }, '03': { n: 1 } } } });
+        expect(buildToc(idx, 'bk').map(e => [e.vol, e.released])).toEqual([['01', undefined], ['02', false], ['03', undefined]]);
+    });
+});

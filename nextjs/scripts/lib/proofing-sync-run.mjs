@@ -10,7 +10,7 @@
  * 日志与 run 摘要只出计数（公开仓），不出票的内容。
  */
 import {
-    buildProofIndex, mergeProofIndex, itemSnapshotPath, mergeItemSnapshot, planCosPut,
+    buildProofIndex, mergeProofIndex, itemSnapshotPath, mergeItemSnapshot, planCosPut, normVol,
 } from './proofing-sync-plan.mjs';
 import {
     FIX_KINDS, THREAD_KINDS, fixesSnapshotPath, threadsSnapshotPath, hiddenListPath, parseHidden, fixesPublicKey, mergeFixes, buildPublicFixes, threadId,
@@ -41,6 +41,51 @@ export async function collectPendings(worker, wsList) {
     }
     for (const ws of [...skipped].sort()) problems.push(`工作区 ${ws} 有待审条目，但不在 PROOF_WS／PROOF_WS_AUTO 里，没发`);
     return { entries, problems };
+}
+
+/**
+ * 每章书文有没有上站（2026-12-27 GM4：精校目录要区分「未上站册」）：看线上数据站 current/items/<书>/ 的 manifest.json →
+ * 各版本的 index.json 里列出的章（file／char_file 的主干）。章在任一版本里＝已上站；书没发（manifest 404）＝整本未上站；
+ * 读不到（网络／5xx／格式坏）＝不知道，不写 released（目录按已上站对待，别因为一次读失败把整本标成未上站）。
+ * 暂缓册（publish-hold）：线上是旧版或没有，同样按线上现状判，不另外处理。
+ * @param fetchJson (url) → {status, json}；404 给 {status:404}，读失败抛错或给 {status:0}
+ * @returns {{entries: 加了 released（true／false）的 entries, problems: string[]}}
+ */
+export async function annotateReleased({ fetchJson, itemsBase, entries }) {
+    const problems = [];
+    const have = new Map();   // book → Set<normVol> | 'none'（整本没发） | null（不知道）
+    for (const book of [...new Set(entries.map((e) => e.book))].sort()) {
+        try {
+            const m = await fetchJson(`${itemsBase}/${book}/manifest.json`);
+            if (m.status === 404) { have.set(book, 'none'); continue; }
+            if (m.status !== 200 || !Array.isArray(m.json?.versions)) { have.set(book, null); problems.push(`${book}：线上 manifest 读不到（${m.status}），这本书不标上站状态`); continue; }
+            const vols = new Set();
+            let bad = false;
+            for (const v of m.json.versions) {
+                if (!v?.key || !/^[\w.-]+$/.test(v.key)) continue;
+                const r = await fetchJson(`${itemsBase}/${book}/${v.key}/index.json`);
+                if (r.status === 404) continue;
+                if (r.status !== 200 || !Array.isArray(r.json?.chapters)) { bad = true; break; }
+                for (const c of r.json.chapters) {
+                    const f = String(c?.file ?? c?.char_file ?? '').replace(/\.[^.]+$/, '').replace(/\.char$/, '');
+                    if (f) vols.add(normVol(f));
+                }
+            }
+            if (bad) { have.set(book, null); problems.push(`${book}：线上版本章目录读不全，这本书不标上站状态`); } else have.set(book, vols);
+        } catch (e) {
+            have.set(book, null);
+            problems.push(`${book}：读线上书文出错，不标上站状态（${e?.message || e}）`);
+        }
+    }
+    return {
+        entries: entries.map((e) => {
+            const h = have.get(e.book);
+            if (h === 'none') return { ...e, released: false };
+            if (h instanceof Set) return { ...e, released: h.has(normVol(e.chap)) };
+            return e;
+        }),
+        problems,
+    };
 }
 
 /**
