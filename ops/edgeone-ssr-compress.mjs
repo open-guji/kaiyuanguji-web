@@ -33,6 +33,13 @@ function compressor(encoding) {
 
 /** req 是 Node 的 IncomingMessage 或 Fetch Request；不该压的原样返回。 */
 export function compressResponse(req, res) {
+    const out0 = compress0(req, res);
+    const seen = typeof req?.headers?.get === 'function' ? req.headers.get('accept-encoding') : req?.headers?.['accept-encoding'];
+    try { out0.headers.set('x-kyg-diag', `ae=${seen ?? '-'}; enc=${out0.headers.get('content-encoding') ?? '-'}; keys=${Object.keys(req?.headers || {}).filter(k => /enc|accept|eo-|x-/.test(k)).join(',')}`); } catch { /* 只读头 */ }
+    return out0;
+}
+function compress0(req, res) {
+    if (/[?&]kygz=1/.test(req?.url || '')) req = { method: req.method, headers: { 'accept-encoding': 'gzip' } };
     if (!res || !res.body || !res.headers || req?.method === 'HEAD') return res;
     if (res.status !== 200 && res.status !== 404) return res;
     if (res.headers.has('content-encoding')) return res;
