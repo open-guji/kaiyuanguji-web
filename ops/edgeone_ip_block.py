@@ -76,6 +76,12 @@ def new_rule(name, cidrs):
 
 def ua_rule(name, text):
     """按 UA 整串相等拦（基础访问管控不认 matches，实测 12-25 InvalidParameter；用 in ['…']）。多个 UA 用「 || 」隔开，合成一条规则。"""
+    if (text or '').startswith('contains:'):   # 12-27：UA 有固定标记、整串变化多的爬虫（如 meta-webindexer），按包含拦；标记至少 10 字符
+        mark = text[len('contains:'):]
+        if len(mark) < 10 or mark != mark.strip() or "'" in mark or '\\' in mark:
+            raise ValueError('contains: 后面的标记至少 10 字符，不含首尾空白、单引号、反斜杠')
+        return {'Name': name, 'Condition': "${http.request.headers['user-agent']} contains '" + mark + "'", 'Action': {'Name': 'Deny'},
+                'Enabled': 'on', 'RuleType': 'BasicAccessRule'}
     uas = (text or '').split(' || ')
     for ua in uas:
         if len(ua) < 40 or ua != ua.strip():

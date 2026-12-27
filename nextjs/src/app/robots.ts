@@ -12,6 +12,8 @@ const AI_TRAINING_BOTS = [
     'ExaBot', 'ExaSearchBot',
     // 12-26 用户定：和 SERankingBacklinksBot 一起挡（合占付费 Pages 请求约一成），边缘另有按 UA 拦的规则（ops/edgeone_ip_block.py）
     'ElevenlabsCrawler',
+    // 12-27：Meta 的 AI 搜索索引爬虫，渲染页面后触发 /api/pending、fixes、span-vote（约 750 次/天，占边缘函数调用近两成）
+    'meta-webindexer',
 ];
 
 export default function robots(): MetadataRoute.Robots {

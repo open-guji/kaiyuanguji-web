@@ -33,6 +33,13 @@ class IpBlockTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 b.with_ua_added(OLD, 'UA2', bad)
 
+    def test_ua_contains(self):
+        r = b.ua_rule('X', 'contains:meta-webindexer')
+        self.assertEqual(r['Condition'], "${http.request.headers['user-agent']} contains 'meta-webindexer'")
+        for bad in ('contains:abc', "contains:meta-web'indexer", 'contains: meta-webindexer'):
+            with self.assertRaises(ValueError):
+                b.ua_rule('X', bad)
+
     def test_remove_only_named(self):
         self.assertEqual(b.with_removed(b.with_added(OLD, '新', ['39.101.88.0/21']), '新'), [b.strip(OLD[0])])
         with self.assertRaises(ValueError):
