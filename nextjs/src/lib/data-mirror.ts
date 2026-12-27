@@ -89,17 +89,46 @@ const REPORT_KEY = 'kyg_mirror_reach_at';
 const REPORT_EVERY_MS = 7 * 24 * 3600_000;
 /** 抽样率：12-19 实测这个信标每天约 46 万次请求（占 EdgeOne 数据区请求的 1/9，套餐按请求次数计），统计地区占比不需要全量。 */
 export const REPORT_SAMPLE_RATE = 0.1;
-export function reportReach(kind: 'ok' | 'slow' | 'fail'): void {
-    if (process.env.NODE_ENV === 'test' || typeof window === 'undefined' || typeof fetch === 'undefined') return;
+/** 这个浏览器这次要不要参与连通性统计（可统计、7 天内没报过、抽中）；抽中就占名额 */
+function takeReachSlot(): boolean {
+    if (process.env.NODE_ENV === 'test' || typeof window === 'undefined' || typeof fetch === 'undefined') return false;
     try {
-        if (!shouldTrack(window.location.pathname, navigator)) return;
+        if (!shouldTrack(window.location.pathname, navigator)) return false;
         const st = storage();
         const last = Number(st?.getItem(REPORT_KEY) || 0);
-        if (last && Date.now() - last < REPORT_EVERY_MS) return;
-        if (Math.random() >= REPORT_SAMPLE_RATE) return;
+        if (last && Date.now() - last < REPORT_EVERY_MS) return false;
+        if (Math.random() >= REPORT_SAMPLE_RATE) return false;
         st?.setItem(REPORT_KEY, String(Date.now()));
+        return true;
+    } catch { return false; }
+}
+
+function sendReach(kind: 'ok' | 'slow' | 'fail'): void {
+    try {
         void fetch(`${DATA_ORIGIN}/_p/m-${kind}.json`, { mode: 'no-cors', credentials: 'omit', keepalive: true }).catch(() => {});
     } catch { /* 统计失败不影响页面 */ }
+}
+
+export function reportReach(kind: 'ok' | 'slow' | 'fail'): void {
+    if (takeReachSlot()) sendReach(kind);
+}
+
+/**
+ * 镜像停用（NEXT_PUBLIC_DATA_MIRROR=0）期间的连通性统计：先抽样、再探测，只有抽中的浏览器（约 10%、7 天一次）才请求镜像的 /__ping，
+ * 取数完全不走镜像。结果照旧报到 /_p/m-<ok|slow|fail>.json，用来判断各地区读者连不连得上 Cloudflare。
+ */
+let surveyStarted = false;
+export function surveyReach(): void {
+    if (surveyStarted || typeof window === 'undefined' || typeof fetch === 'undefined') return;
+    surveyStarted = true;
+    if (!takeReachSlot()) return;
+    const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctl ? setTimeout(() => ctl.abort(), PROBE_TIMEOUT_MS) : null;
+    const t0 = Date.now();
+    fetch(`${DATA_MIRROR_ORIGIN}/__ping?t=${t0}`, { cache: 'no-store', signal: ctl?.signal })
+        .then((res) => sendReach(res.ok && Date.now() - t0 <= PROBE_OK_RTT_MS ? 'ok' : res.ok ? 'slow' : 'fail'))
+        .catch(() => sendReach('fail'))
+        .finally(() => { if (timer) clearTimeout(timer); });
 }
 
 /** 镜像请求失败（网络错、5xx、超时）：改走主源，下次打开页面再探测 */
@@ -111,7 +140,12 @@ export function reportMirrorFailure(): void {
 /** 这个浏览器现在要不要先走镜像 */
 export function preferMirror(): boolean {
     if (override !== null) return override;
-    if (!isMirrorEnabled() || typeof window === 'undefined') return false;
+    if (!isMirrorEnabled()) {
+        // 镜像停用期间只保留连通性统计，不走镜像取数
+        if (override === null) surveyReach();
+        return false;
+    }
+    if (typeof window === 'undefined') return false;
     try {
         const forced = storage()?.getItem('kyg_data_mirror');
         if (forced === 'on') return true;
