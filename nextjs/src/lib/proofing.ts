@@ -655,7 +655,8 @@ const PROOF_PREFIX = process.env.NEXT_PUBLIC_PROOF_SPRITE_BASE || `${DATA_ORIGIN
 
 export const PROOF_BASE = PROOF_PREFIX;
 
-export interface ProofIndexEntry { n: number }
+/** released：这一章在 book-text 里有没有已上站的书文（同步脚本按线上 items 判；老 index.json 没有这个字段＝不知道，按已上站对待）。false＝未上站（书文还没发，待审格先挂着） */
+export interface ProofIndexEntry { n: number; released?: boolean }
 export type ProofIndex = Record<string, Record<string, ProofIndexEntry>>;
 
 export function parseProofIndex(raw: unknown): ProofIndex | null {
@@ -668,7 +669,7 @@ export function parseProofIndex(raw: unknown): ProofIndex | null {
         for (const [chap, e] of Object.entries(c)) {
             const r = asRecord(e);
             if (!r || typeof r.n !== 'number' || !Number.isFinite(r.n)) continue;
-            (out[book] ??= {})[chap] = { n: r.n };
+            (out[book] ??= {})[chap] = typeof r.released === 'boolean' ? { n: r.n, released: r.released } : { n: r.n };
         }
     }
     return out;
@@ -739,7 +740,9 @@ export function applyLiveCounts(index: ProofIndex | null, book: string, counts: 
     const chaps = index[book] ?? {};
     const next: Record<string, ProofIndexEntry> = {};
     for (const [vol, e] of Object.entries(chaps)) next[vol] = vol in counts ? { ...e, n: counts[vol] } : e;
-    for (const [vol, n] of Object.entries(counts)) if (!(vol in next) && n > 0) next[vol] = { n };
+    // 总表带了 released 标记（新版同步脚本）时，没列的章＝书文还没上站（章不在 index.json 里就没有上站的依据）；老总表没有标记，不猜
+    const flagged = Object.values(chaps).some(e => typeof e.released === 'boolean');
+    for (const [vol, n] of Object.entries(counts)) if (!(vol in next) && n > 0) next[vol] = flagged ? { n, released: false } : { n };
     return { ...index, [book]: next };
 }
 
@@ -1730,7 +1733,8 @@ export function writeDefer(book: string, vol: string, list: string[]): void {
 export const ALL_VOL = '_all';
 export const isAllVol = (vol: string): boolean => vol === ALL_VOL;
 
-export interface TocEntry { vol: string; title: string; n: number }
+/** released=false＝书文未上站的册（目录标出来，合审默认不并入）；没标记＝已上站 */
+export interface TocEntry { vol: string; title: string; n: number; released?: boolean }
 
 /** 总表里这本书的各册（册号升序）。标题取 titles（章目录），没有就「册 <号>」 */
 /** 目录/审阅卡标题：册序号＋章名，如「014 紀事本末類（卷四十九）」；没有章名退回「册 014」 */
@@ -1744,7 +1748,7 @@ export function buildToc(index: ProofIndex | null, book: string, titles?: Readon
     if (!chaps) return [];
     return Object.entries(chaps)
         .sort(([a], [b]) => a.localeCompare(b, 'en', { numeric: true }))
-        .map(([vol, e]) => ({ vol, n: e.n, title: volTitle(vol, titles?.get(vol)) }));
+        .map(([vol, e]) => ({ vol, n: e.n, title: volTitle(vol, titles?.get(vol)), ...(e.released === false ? { released: false } : {}) }));
 }
 
 /** 章目录里 文件名主干（即册号）→ 标题；取不到给空表，目录退回册号 */

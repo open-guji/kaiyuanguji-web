@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {
     buildProofIndex, mergeProofIndex, cellOrder, planCosPut, md5Hex, itemSnapshotPath, mergeItemSnapshot,
 } from './proofing-sync-plan.mjs';
-import { collectPendings, onlyFilter, syncOpinions, publishPendings, summarize } from './proofing-sync-run.mjs';
+import { collectPendings, annotateReleased, onlyFilter, syncOpinions, publishPendings, summarize } from './proofing-sync-run.mjs';
 
 const BOOK = '96mid1ogzk';
 const sha256 = (b) => createHash('sha256').update(b).digest('hex');
@@ -268,4 +268,42 @@ test('publishPendings only：只改选中那章在 index.json 里的条目，别
     const r = await publishPendings({ cos, entries, proofPrefix: 'proof/', only: onlyFilter(`${BOOK}/006`) });
     assert.equal(r.failed.length, 0);
     assert.deepEqual(JSON.parse(cos.objects.get('proof/index.json')).books[BOOK], { '004': { n: 9 }, '006': { n: 3 } });
+});
+
+test('buildProofIndex／mergeProofIndex：released 是布尔才写；merge 保留旧的、所选章用新的；老格式字节不变', () => {
+    assert.equal(buildProofIndex([{ book: 'b1', chap: '01', n: 2 }]), JSON.stringify({ books: { b1: { '01': { n: 2 } } } }, null, 2) + '\n');
+    const a = JSON.parse(buildProofIndex([{ book: 'b1', chap: '01', n: 2, released: true }, { book: 'b1', chap: '02', n: 3, released: false }]));
+    assert.deepEqual(a, { books: { b1: { '01': { n: 2, released: true }, '02': { n: 3, released: false } } } });
+    const m = JSON.parse(mergeProofIndex(JSON.stringify(a), [{ book: 'b1', chap: '02', n: 1, released: true }]));
+    assert.deepEqual(m, { books: { b1: { '01': { n: 2, released: true }, '02': { n: 1, released: true } } } });
+});
+
+test('annotateReleased：按线上 items 的 manifest／各版本章目录判；整本没发＝全未上站；读不到＝不标', async () => {
+    const files = {
+        '/b1/manifest.json': { versions: [{ key: 'default' }, { key: 'v2' }] },
+        '/b1/default/index.json': { chapters: [{ file: '01', char_file: '01.char.json' }, { file: '03' }] },
+        '/b1/v2/index.json': { chapters: [{ char_file: '005.char.json' }] },
+        '/b4/manifest.json': { versions: [{ key: 'default' }] },
+    };
+    const fetchJson = async (url) => {
+        const k = url.replace('http://x', '');
+        if (k.startsWith('/b3/')) throw new Error('网络断了');
+        if (k.startsWith('/b4/')) return { status: 503 };
+        return k in files ? { status: 200, json: files[k] } : { status: 404 };
+    };
+    const entries = [
+        { book: 'b1', chap: '01', n: 1 }, { book: 'b1', chap: '002', n: 1 }, { book: 'b1', chap: '3', n: 1 }, { book: 'b1', chap: '05', n: 1 },
+        { book: 'b2', chap: '01', n: 1 }, { book: 'b3', chap: '01', n: 1 }, { book: 'b4', chap: '01', n: 1 },
+    ];
+    const r = await annotateReleased({ fetchJson, itemsBase: 'http://x', entries });
+    const rel = (b, c) => r.entries.find((e) => e.book === b && e.chap === c).released;
+    assert.equal(rel('b1', '01'), true);
+    assert.equal(rel('b1', '002'), false);
+    assert.equal(rel('b1', '3'), true);      // 03／3 同一册
+    assert.equal(rel('b1', '05'), true);     // 另一个版本里有
+    assert.equal(rel('b2', '01'), false);    // manifest 404＝整本没发
+    assert.equal(rel('b3', '01'), undefined);
+    assert.equal(rel('b4', '01'), undefined);
+    assert.equal(r.problems.length, 2);
+    assert.ok(!r.problems.join('').includes('http'));
 });

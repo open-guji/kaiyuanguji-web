@@ -26,7 +26,7 @@
  *   DRY_RUN=1：只读不写（不 PUT 中心库、不传 COS；有 COS 密钥时仍 LIST 比对）
  */
 import { appendFileSync, writeFileSync } from 'node:fs';
-import { collectPendings, onlyFilter, syncOpinions, publishPendings, syncStatus, syncFixes, publishFixes, summarize } from './lib/proofing-sync-run.mjs';
+import { collectPendings, annotateReleased, onlyFilter, syncOpinions, publishPendings, syncStatus, syncFixes, publishFixes, summarize } from './lib/proofing-sync-run.mjs';
 import { publishTableTodo } from './lib/table-todo-sync.mjs';
 import { SITE_ORIGIN, DATA_ORIGIN } from '../../config/hosts.mjs';
 import { createCos } from './lib/cos-client.mjs';
@@ -170,7 +170,24 @@ if (ONLY) {
     if (!n) { console.log(`::error::ONLY=${process.env.ONLY} 在中心库里一章都没有`); process.exit(1); }
 }
 const opinions = doOpinions ? await syncOpinions({ worker, kv, entries: ONLY ? entries.filter(ONLY) : entries, dryRun: DRY_RUN }) : null;
-const publish = doPublish ? await publishPendings({ cos: cosOps, entries, proofPrefix: PROOF_PREFIX, dryRun: DRY_RUN, only: ONLY }) : null;
+// 每章书文有没有上站：看线上数据站（正式前缀，与 COS_PATH_PREFIX 无关），读不到的书不标
+let pubEntries = entries;
+if (doPublish) {
+    const rel = await annotateReleased({
+        itemsBase: `${DATA_ORIGIN}/current/items`,
+        entries,
+        fetchJson: async (url) => {
+            try {
+                const res = await fetch(url, { headers: { 'user-agent': 'guji-proofing-sync' }, signal: AbortSignal.timeout(30_000) });
+                return res.status === 200 ? { status: 200, json: await res.json() } : { status: res.status };
+            } catch (e) { throw new Error(String(e?.message || e).slice(0, 120)); }
+        },
+    });
+    pubEntries = rel.entries;
+    problems.push(...rel.problems);
+    console.log(`· 书文上站状态：已上站 ${pubEntries.filter((e) => e.released === true).length} 章，未上站 ${pubEntries.filter((e) => e.released === false).length} 章，没标 ${pubEntries.filter((e) => typeof e.released !== 'boolean').length} 章`);
+}
+const publish = doPublish ? await publishPendings({ cos: cosOps, entries: pubEntries, proofPrefix: PROOF_PREFIX, dryRun: DRY_RUN, only: ONLY }) : null;
 const status = doOpinions && !ONLY ? await syncStatus({ worker, site, ws: FIX_WS, books: FIX_BOOKS, dryRun: DRY_RUN }) : null;
 const fixes = doOpinions && !ONLY ? await syncFixes({ worker, kv, ws: FIX_WS, books: FIX_BOOKS, dryRun: DRY_RUN }) : null;
 const fixesPublish = doPublish && !ONLY ? await publishFixes({ worker, cos: cosOps, ws: FIX_WS, books: FIX_BOOKS, proofPrefix: PROOF_PREFIX, dryRun: DRY_RUN }) : null;

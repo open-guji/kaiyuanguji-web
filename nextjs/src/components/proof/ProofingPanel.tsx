@@ -1278,7 +1278,8 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
                 if (!cancelled) routerRef.current.replace(hrefOf(canon));
                 return;
             }
-            const allVols = merged ? buildToc(index, book).filter(e => e.n > 0) : [];
+            // 合审默认不并入书文还没上站的册（目录里标「未上站」，单册进去照常能点）
+            const allVols = merged ? buildToc(index, book).filter(e => e.n > 0 && e.released !== false) : [];
             let vols = merged ? allVols.map(e => e.vol) : [vol];
             let extra: typeof allVols = [];   // 合审：先按各册剩余格数凑够 MERGED_CELL_LIMIT 就停；若其中不少已回应过，再往后补载，直到有 MERGED_CELL_LIMIT 个没回应的格或册载完
             if (merged) {

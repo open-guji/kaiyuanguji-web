@@ -21,16 +21,19 @@ const RE_BOOK = /^[0-9a-z]{4,24}$/; // 与 edge-functions/api/cellreview.js 同
 export function buildProofIndex(entries) {
     const books = {};
     const sorted = [...entries].sort((x, y) => (x.book < y.book ? -1 : x.book > y.book ? 1 : x.chap < y.chap ? -1 : x.chap > y.chap ? 1 : 0));
-    for (const e of sorted) (books[e.book] ||= {})[e.chap] = { n: e.n };
+    for (const e of sorted) (books[e.book] ||= {})[e.chap] = typeof e.released === 'boolean' ? { n: e.n, released: e.released } : { n: e.n };
     return JSON.stringify({ books }, null, 2) + '\n';
 }
+
+/** 册号比较用：纯数字去前导 0（'001'／'01'／'1' 同一册），别的原样 */
+export const normVol = (v) => (/^[0-9]+$/.test(String(v)) ? String(Number(v)) : String(v));
 
 /** only 发布用：在 COS 现有 index.json 上只改 picked 那几章，别的章原样保留（旧文件里的 rev 一并丢掉）。 */
 export function mergeProofIndex(oldText, picked) {
     const books = {};
     for (const [b, chaps] of Object.entries(JSON.parse(oldText)?.books || {})) {
         books[b] = {};
-        for (const [c, m] of Object.entries(chaps)) books[b][c] = { n: m?.n ?? 0 };
+        for (const [c, m] of Object.entries(chaps)) books[b][c] = typeof m?.released === 'boolean' ? { n: m?.n ?? 0, released: m.released } : { n: m?.n ?? 0 };
     }
     for (const e of picked) {
         const chaps = (books[e.book] ||= {});
@@ -38,7 +41,7 @@ export function mergeProofIndex(oldText, picked) {
         if (/^[0-9]{1,6}$/.test(e.chap)) {
             for (const c of Object.keys(chaps)) if (c !== e.chap && /^[0-9]{1,6}$/.test(c) && Number(c) === Number(e.chap)) delete chaps[c];
         }
-        chaps[e.chap] = { n: e.n };
+        chaps[e.chap] = typeof e.released === 'boolean' ? { n: e.n, released: e.released } : { n: e.n };
     }
     const out = {};
     for (const b of Object.keys(books).sort()) {
