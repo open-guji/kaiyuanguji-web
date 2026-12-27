@@ -8,6 +8,7 @@
  * - 运行时开关：`fetchFulltextStatus()` 查 `/api/fulltext?op=status`；搜索时代理回 503 `{error:'disabled'}` 映射成 kind `disabled`。
  */
 import { snippetContextBefore } from './fulltext-locate';
+import { DATA_ORIGIN } from '../hosts';
 
 /** plain＝繁简异体归一（默认）；exact＝只认原字；near＝差一字（多一字、少一字、错一字，四字以上才放宽） */
 export type FulltextMode = 'plain' | 'exact' | 'near';
@@ -204,7 +205,14 @@ export interface FulltextStatus {
 export const FULLTEXT_STATUS_TIMEOUT_MS = 5000;
 
 /**
- * 运行时开关：`GET /api/fulltext?op=status` → `{ enabled, reason? }`。
+ * 开关文件的公开地址（数据域名，缓存层／COS 直出，不进边缘函数）。
+ * 12-27：首页、阅读首页每次打开都 GET /api/fulltext?op=status，每个读者一次函数调用；改成直接读开关文件（边缘函数读的也是它）。
+ * 与函数的区别：函数还要求配了搜索机地址才报开；这里只看开关文件，搜索机没配时 /api/fulltext 仍回 503，搜索页照旧提示不可用。
+ */
+export const FULLTEXT_SWITCH_URL = `${DATA_ORIGIN}/fulltext/switch.json`;
+
+/**
+ * 运行时开关：读开关文件 `FULLTEXT_SWITCH_URL`（`{ enabled, reason? }`）；`opts.base` 给了就走旧口径 `<base>?op=status`（边缘函数）。
  * 任何失败（网络错、超时、非 200、形状不对）都当关：宁可不显示入口，也别挂着坏的。
  */
 export async function fetchFulltextStatus(
@@ -215,7 +223,7 @@ export async function fetchFulltextStatus(
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs ?? FULLTEXT_STATUS_TIMEOUT_MS);
     try {
-        const res = await f(`${opts.base ?? FULLTEXT_ENDPOINT}?op=status`, { signal: ctrl.signal, headers: { Accept: 'application/json' } });
+        const res = await f(opts.base ? `${opts.base}?op=status` : FULLTEXT_SWITCH_URL, { signal: ctrl.signal, headers: { Accept: 'application/json' } });
         if (!res.ok) return { enabled: false };
         const j: unknown = await res.json();
         if (!j || typeof j !== 'object' || (j as { enabled?: unknown }).enabled !== true) {

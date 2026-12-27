@@ -36,6 +36,9 @@ export async function stubSearchApi(context: BrowserContext): Promise<void> {
         const results = wantedIndexes(url, post).map((i) => (!suggest && FIX[i]) || { indexUid: i, hits: [], estimatedTotalHits: 0, limit: 5, offset: 0 });
         await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'x-search-cache': 'E2E-STUB' }, body: JSON.stringify({ results }) });
     });
+    // 12-27 起前端读数据域名上的开关文件（不进边缘函数），旧的 /api/fulltext?op=status 一并桩掉
+    await context.route('**/fulltext/switch.json*', (route) =>
+        route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ enabled: false, reason: 'e2e-stub' }) }));
     await context.route('**/api/fulltext?op=status*', (route) =>
         route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ enabled: false, reason: 'e2e-stub' }) }));
 }

@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react';
 import { reportError } from '@/lib/error-report';
+import '@/lib/crawler-api-guard'; // 副作用：爬虫 UA 的浏览器里 /api/* 不出网（见该文件）
 
 /**
  * 非 chunk 的资源失败（img/link）上报前先复核一次：用 HEAD 重新取这个资源，

@@ -81,10 +81,12 @@ describe('fulltext-client', () => {
 });
 
 describe('fetchFulltextStatus（运行时开关）', () => {
-    it('请求 /api/fulltext?op=status；enabled:true → 开', async () => {
+    it('读数据域名上的开关文件（不进边缘函数）；enabled:true → 开', async () => {
         const f = jest.fn(async () => resp(200, { enabled: true }));
         expect(await fetchFulltextStatus(withFetch(f))).toEqual({ enabled: true });
-        expect((f.mock.calls[0] as unknown[])[0]).toBe('/api/fulltext?op=status');
+        expect((f.mock.calls[0] as unknown[])[0]).toBe('https://data.openguji.com/fulltext/switch.json');
+        await fetchFulltextStatus({ ...withFetch(f), base: '/api/fulltext' });
+        expect((f.mock.calls[1] as unknown[])[0]).toBe('/api/fulltext?op=status');
     });
     it('enabled:false 带 reason → 关并带 reason', async () => {
         expect(await fetchFulltextStatus(withFetch(async () => resp(200, { enabled: false, reason: '维护' })))).toEqual({ enabled: false, reason: '维护' });

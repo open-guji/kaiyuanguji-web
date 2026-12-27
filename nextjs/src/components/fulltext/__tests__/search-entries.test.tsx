@@ -21,7 +21,7 @@ const realFetch = global.fetch;
 const setStatus = (enabled: boolean) => {
     global.fetch = jest.fn(async (u: string) => ({
         ok: true, status: 200, headers: new Headers(),
-        json: async () => (String(u).includes('op=status') ? { enabled } : String(u).includes('/api/fulltext') ? sample : []),
+        json: async () => ((String(u).includes('op=status') || String(u).includes('fulltext/switch.json')) ? { enabled } : String(u).includes('/api/fulltext') ? sample : []),
     })) as unknown as typeof fetch;
 };
 beforeEach(() => { process.env.NEXT_PUBLIC_FULLTEXT_TAB = '1'; resetFulltextStatusCache(); mockPush.mockReset(); mockParams = new URLSearchParams(); });
