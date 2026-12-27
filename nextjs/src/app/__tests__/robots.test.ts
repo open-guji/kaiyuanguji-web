@@ -28,7 +28,7 @@ describe('app/robots.ts（T1 测试站全禁）', () => {
         const { default: robots } = await import('../robots');
         const result = robots();
         expect(result.rules).toEqual([
-            { userAgent: '*', allow: '/', disallow: '/private/' },
+            { userAgent: '*', allow: '/', disallow: ['/private/', '/api/', '/oauth/'] },
             expect.objectContaining({ disallow: '/', userAgent: expect.arrayContaining(['SemrushBot', 'SERankingBacklinksBot']) }),
             expect.objectContaining({ disallow: '/', userAgent: expect.arrayContaining(['GPTBot', 'ClaudeBot', 'CCBot', 'Reflectionbot', 'ExaSearchBot', 'ElevenlabsCrawler']) }),
         ]);
@@ -43,7 +43,7 @@ describe('app/robots.ts（T1 测试站全禁）', () => {
         const { SITE_URL } = await import('@/lib/constants');
         const result = robots();
         expect(result.rules).toEqual([
-            { userAgent: '*', allow: '/', disallow: '/private/' },
+            { userAgent: '*', allow: '/', disallow: ['/private/', '/api/', '/oauth/'] },
             expect.objectContaining({ disallow: '/', userAgent: expect.arrayContaining(['SemrushBot', 'SERankingBacklinksBot']) }),
             expect.objectContaining({ disallow: '/', userAgent: expect.arrayContaining(['GPTBot', 'ClaudeBot', 'CCBot', 'Reflectionbot', 'ExaSearchBot', 'ElevenlabsCrawler']) }),
         ]);

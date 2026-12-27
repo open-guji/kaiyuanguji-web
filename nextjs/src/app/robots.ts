@@ -3,7 +3,7 @@ import { SITE_URL, IS_STAGING } from '@/lib/constants';
 
 export const dynamic = 'force-static';
 
-/** AI 训练／语料爬虫（12-08 用户定全禁） */
+/** AI 训练／语料爬虫（12-08 用户定全禁）。AI 搜索和代读（OAI-SearchBot、ChatGPT-User、Claude-SearchBot、Claude-User、PerplexityBot 等）不在内：12-27 用户定可以抓普通页面，只是不许碰接口 */
 const AI_TRAINING_BOTS = [
     'GPTBot', 'ClaudeBot', 'anthropic-ai', 'CCBot', 'Google-Extended', 'Applebot-Extended',
     'Amazonbot', 'meta-externalagent', 'FacebookBot', 'cohere-ai', 'cohere-training-data-crawler',
@@ -26,7 +26,7 @@ export default function robots(): MetadataRoute.Robots {
     }
     return {
         rules: [
-            { userAgent: '*', allow: '/', disallow: '/private/' },
+            { userAgent: '*', allow: '/', disallow: ['/private/', '/api/', '/oauth/'] },
             // 云函数额度（11-30 用尽）：纯 SEO／数据贩卖爬虫（不含任何搜索引擎：谷歌、百度、必应、搜狗、360、神马、花瓣、头条（Bytespider）一概放行）对开源古籍没有价值，却会逐条抓条目页，全部禁掉
             { userAgent: ['SemrushBot', 'AhrefsBot', 'MJ12bot', 'DotBot', 'BLEXBot', 'DataForSeoBot', 'SERankingBacklinksBot'], disallow: '/' },
             // 12-08 用户定：禁 AI 训练爬虫（逐条抓条目页，带出大量 COS 读）。Google-Extended／Applebot-Extended 只管训练用途，不影响搜索收录；

@@ -14,6 +14,10 @@ on:
         description: 域名，逗号分隔（空＝只有测试站）
         required: false
         default: ''
+      api_hosts:
+        description: 挡爬虫请求接口的域名，逗号分隔（空＝同上）
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -33,4 +37,5 @@ jobs:
           EDGEONE_DATA_ZONE_ID: ${{ secrets.EDGEONE_DATA_ZONE_ID }}
           MODE: ${{ inputs.mode }}
           HOSTS: ${{ inputs.hosts }}
+          API_HOSTS: ${{ inputs.api_hosts }}
         run: python3 ops/edgeone_rule_reader_gate.py

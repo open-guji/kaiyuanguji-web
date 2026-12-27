@@ -8,6 +8,7 @@
     MODE=add    NAME=… CIDRS=…                  加一条（同名已存在则拒绝）
     MODE=append NAME=… CIDRS=…                  往已有的一条里加 IP 段（规则最多 5 条，新爬虫优先用这个）
     MODE=remove NAME=…                          删掉这一条（回滚）
+    MODE=ai-allow／ai-deny                        免费站点自带的「AI 爬虫控制」关／开（开＝一刀切，连 AI 搜索和读者让 AI 打开网页也拒；Sheldon 12-27 定：放开）
     MODE=ua-plan／ua-add NAME=… UA=…            按 UA 整串相等拦（Deny），多个 UA 用「 || 」隔开：只给「UA 固定、不是真人浏览器」的脚本用，例如 Playwright 默认 UA；
                                                 IP 段规则优先，UA 规则占同一个 5 条上限
 
@@ -237,6 +238,11 @@ def other_changes(before, after):
     return sorted(k for k in set(a) | set(b) if k != 'CustomRules' and a.get(k) != b.get(k))
 
 
+def ai_deny(policy):
+    ai = ((policy.get('BotManagementLite') or {}).get('AICrawlerDetection')) or {}
+    return ai.get('Enabled') == 'on' and (ai.get('Action') or {}).get('Name') == 'Deny'
+
+
 def show(rules):
     for r in rules:
         print(f"  [{r.get('Enabled')}] {r.get('Name')}  {r.get('Condition')}  → {(r.get('Action') or {}).get('Name')}  {r.get('RuleType')}")
@@ -265,7 +271,18 @@ def main():
     policy_before, before = read()
     print('现有规则：')
     show(before)
+    print('AI 爬虫控制：', '拒绝' if ai_deny(policy_before) else '放行')
     if mode == 'show':
+        return
+    if mode in ('ai-allow', 'ai-deny'):
+        lite = strip(policy_before.get('BotManagementLite') or {})
+        lite['AICrawlerDetection'] = {'Enabled': 'on', 'Action': {'Name': 'Deny'}} if mode == 'ai-deny' else {'Enabled': 'off'}
+        call('ModifySecurityPolicy', ZoneId=zone, Entity='ZoneDefaultPolicy', SecurityConfig={}, SecurityPolicy={'BotManagementLite': lite})
+        policy_after, after = read()
+        changed = [k for k in other_changes(policy_before, policy_after) if k != 'BotManagementLite']
+        if ai_deny(policy_after) != (mode == 'ai-deny') or same_rules(before, after) or len(before) != len(after) or changed:
+            sys.exit(f'✗ 读回与预期不符，变了的配置：{changed}')
+        print('✓ 完成，AI 爬虫控制：', '拒绝' if ai_deny(policy_after) else '放行', '；其余规则与防护配置未变')
         return
     if mode == 'scan':
         return scan(call, zone, before)

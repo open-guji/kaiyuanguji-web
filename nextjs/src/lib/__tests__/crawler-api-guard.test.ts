@@ -14,7 +14,7 @@ const META = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTM
 
 describe('isCrawlerUa', () => {
     it('认搜索／AI 爬虫', () => {
-        for (const ua of [META, 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)', 'Mozilla/5.0 (compatible; Baiduspider-render/2.0)', 'Mozilla/5.0 (compatible; bingbot/2.0)']) expect(isCrawlerUa(ua)).toBe(true);
+        for (const ua of [META, 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)', 'Mozilla/5.0 (compatible; Baiduspider-render/2.0)', 'Mozilla/5.0 (compatible; bingbot/2.0)', 'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; ChatGPT-User/1.0; +https://openai.com/bot)', 'Claude-User/1.0']) expect(isCrawlerUa(ua)).toBe(true);
     });
     it('不认真人浏览器、HeadlessChrome、curl（我们自己的验收要用）', () => {
         for (const ua of ['Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36', 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/151.0.7922.34 Safari/537.36', 'curl/8.5.0', '']) expect(isCrawlerUa(ua)).toBe(false);
