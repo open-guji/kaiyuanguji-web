@@ -9,9 +9,13 @@
 原网址放在提示页的 # 后面（不发给服务器，全部跳转共用一份边缘缓存；12-24 起初用 ?p=，每个网址都要回源到付费 Pages），点击后请求自带 Referer，不再符合第 2 条，直接放行，不用 cookie。
 免费站点不支持「HTTP 应答」动作（实测 FailedOperation），所以用跳转。规则改动约 2～3 分钟才在各节点生效。
 
+同一条规则还管第二件事（免费站点规则 20 条已满，动作又一样，所以合在一条里）：自报名字的爬虫请求 /api/、/oauth/ 时也跳到提示页，不让它们触发边缘函数。
+Sheldon 12-27 定：AI 搜索、Meta 等爬虫可以抓普通页面，不许碰接口。名单和浏览器里的 nextjs/src/lib/crawler-api-guard.ts 对应，改一处要看另一处。
+关掉或删掉这条规则，两件事会一起停。
+
 环境变量：MODE=show|apply|disable|delete，HOSTS=逗号分隔（默认只有测试站；正式站开关要 Sheldon 点头），
 TENCENT_SECRET_ID／TENCENT_SECRET_KEY、EDGEONE_DATA_ZONE_ID。各域名合用一条规则（免费套餐规则总数上限 20，已快用满）；
-HOSTS 写全要生效的域名，没写的就不再生效。
+HOSTS 写全要生效的域名，没写的就不再生效。API_HOSTS：挡爬虫请求接口的域名，空＝同 HOSTS。
 """
 import json
 import os
@@ -27,6 +31,10 @@ _KIT = r'[)] AppleWebKit/537[.]36 [(]KHTML, like Gecko[)] Chrome/'
 UA_RE = (r'^Mozilla/5[.]0 [(](Windows NT 10[.]0; Win64; x64' + _KIT + r'1([234][0-9]|5[0-4])'
          r'|X11; Linux x86_64' + _KIT + r'156)[.]0[.]0[.]0 Safari/537[.]36$')
 PATH_RE = '^/(item|read)/'
+API_RE = '^/(api|oauth)/'
+# 边缘正则不能写忽略大小写，所以逐个写明；末尾的 [^a-z] 是免得误中 robotics 之类的词
+BOT_RE = ('([Bb]ot([^a-z]|$)|[Ss]pider|[Cc]rawl|[Ss]lurp|webindexer|externalagent|externalfetcher|facebookexternalhit'
+          '|ChatGPT-User|Claude-User|Claude-Agent|Perplexity)')
 REFERER = "${http.request.headers['referer']}"
 
 
@@ -35,10 +43,18 @@ def is_gated(ua, referer, path):
     return bool(re.search(UA_RE, ua or '') and not referer and re.search(PATH_RE, path))
 
 
-def rule(want, status='enable'):
+def is_api_blocked(ua, path):
+    return bool(re.search(API_RE, path) and re.search(BOT_RE, ua or ''))
+
+
+def rule(want, status='enable', api_hosts=None):
+    """want：先点继续生效的域名；api_hosts：挡爬虫请求接口的域名（不给就和 want 一样），新改动可以先只给测试站。"""
     names = ', '.join(f"'{h}'" for h in want)
-    cond = (f"${{http.request.host}} in [{names}] and ${{http.request.method}} in ['GET'] and ${{http.request.uri.path}} matches '{PATH_RE}'"
-            f" and ${{http.request.headers['user-agent']}} matches '{UA_RE}' and not {REFERER} exists")
+    host = f"${{http.request.host}} in [{names}]"
+    api_names = ', '.join(f"'{h}'" for h in (api_hosts or want))
+    cond = (f"({host} and ${{http.request.method}} in ['GET'] and ${{http.request.uri.path}} matches '{PATH_RE}'"
+            f" and ${{http.request.headers['user-agent']}} matches '{UA_RE}' and not {REFERER} exists)"
+            f" or (${{http.request.host}} in [{api_names}] and ${{http.request.uri.path}} matches '{API_RE}' and ${{http.request.headers['user-agent']}} matches '{BOT_RE}')")
     return {'RuleName': NAME, 'Status': status, 'Branches': [{'Condition': cond, 'Actions': [
         {'Name': 'AccessURLRedirect', 'AccessURLRedirectParameters': {
             'StatusCode': 302, 'Protocol': 'https', 'HostName': {'Action': 'follow'},
@@ -53,7 +69,8 @@ def main():
     mode = os.environ.get('MODE', 'show')
     want = [h.strip() for h in (os.environ.get('HOSTS') or hosts.STAGING_ORIGIN.split('://', 1)[1]).split(',') if h.strip()]
     allowed = {hosts.STAGING_ORIGIN.split('://', 1)[1], hosts.SITE_ORIGIN.split('://', 1)[1]}
-    if not set(want) <= allowed:
+    api_hosts = [h.strip() for h in (os.environ.get('API_HOSTS') or '').split(',') if h.strip()] or want
+    if not set(want) | set(api_hosts) <= allowed:
         sys.exit(f'只收这些域名：{sorted(allowed)}')
 
     def call(name, **params):
@@ -77,7 +94,7 @@ def main():
         return 0
     if mode not in ('apply', 'disable'):
         sys.exit(f'不认识的 MODE：{mode}')
-    body = rule(want, 'enable' if mode == 'apply' else 'disable')
+    body = rule(want, 'enable' if mode == 'apply' else 'disable', api_hosts)
     if mine:
         call('ModifyL7AccRule', ZoneId=zone, Rule=dict(body, RuleId=mine[0]['RuleId']))
     else:

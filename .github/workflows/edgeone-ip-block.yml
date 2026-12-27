@@ -9,7 +9,7 @@ on:
         required: true
         default: show
         type: choice
-        options: [scan, show, plan, add, append, remove, ua-plan, ua-add]
+        options: [scan, show, plan, add, append, remove, ua-plan, ua-add, ai-allow, ai-deny]
       name:
         description: 规则名（plan／add／append／remove 要填）
         required: false

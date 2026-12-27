@@ -21,6 +21,19 @@ class Gate(unittest.TestCase):
         for v in ('Chrome/155.0.0.0', 'Chrome/158.0.0.0', 'HeadlessChrome/151.0.7922.34', 'Chrome/156.0.8000.1'):
             self.assertFalse(g.is_gated(lx % v, None, '/item/x'), v)
 
+    def test_bots_kept_off_api(self):
+        k = 'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; %s) Chrome/159.0.0.0 Safari/537.36'
+        for b in ('ChatGPT-User/1.0; +https://openai.com/bot', 'OAI-SearchBot/1.0', 'GPTBot/1.2', 'Claude-User/1.0', 'Claude-SearchBot/1.0', 'ClaudeBot/1.0', 'PerplexityBot/1.0',
+                  'Perplexity-User/1.0', 'meta-webindexer/1.1', 'Googlebot/2.1', 'Baiduspider/2.0'):
+            self.assertTrue(g.is_api_blocked(k % b, '/api/pending'), b)
+            self.assertTrue(g.is_api_blocked(k % b, '/oauth/authorize'), b)
+            for page in ('/', '/item/x', '/read/x/001', '/catalog', '/robots.txt'):
+                self.assertFalse(g.is_api_blocked(k % b, page) or g.is_gated(k % b, None, page), b)
+        for ua in ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/160.0.0.0 Safari/537.36', 'kaiyuanguji-monitor/1 (+github actions)', 'openguji-ssr/1',
+                   'openguji-edge/1.0', 'openguji-seq-contract/1', 'kaiyuanguji-web/proofing-smoke', 'Playwright/1.62.1 (x64; ubuntu 26.04) node/22.24 CI/1', 'node', 'curl/8.5.0', '',
+                   'Mozilla/5.0 (Linux; Android 13; CUBOT X50) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Mobile Safari/537.36'):
+            self.assertFalse(g.is_api_blocked(ua, '/api/search'), ua)
+
     def test_readers_pass(self):
         old = UA % '132.0.0.0'
         self.assertFalse(g.is_gated(old, 'https://cn.bing.com/', '/item/x'))           # 搜索引擎来的
@@ -36,6 +49,9 @@ class Gate(unittest.TestCase):
         self.assertIn("in ['staging.openguji.com'] and", r['Branches'][0]['Condition'])
         self.assertIn('not ${http.request.headers[\'referer\']} exists', r['Branches'][0]['Condition'])
         self.assertEqual(g.rule(['a'], 'disable')['Status'], 'disable')
+        c = g.rule(['s', 'w'], api_hosts=['s'])['Branches'][0]['Condition']   # 接口那一半可以只给测试站，先点继续不受影响
+        self.assertIn("(${http.request.host} in ['s', 'w'] and ${http.request.method}", c)
+        self.assertIn("or (${http.request.host} in ['s'] and ${http.request.uri.path} matches '^/(api|oauth)/'", c)
 
     def test_page_exists_and_only_links_inside(self):
         page = os.path.join(os.path.dirname(__file__), '..', '..', 'nextjs', 'public', g.PAGE.lstrip('/'))

@@ -8,7 +8,7 @@
  * 只认明确的爬虫 UA；HeadlessChrome／curl 等不算（我们自己的验收用得到，且它们不是「渲染页面的爬虫」）。
  * 接口服务端不认这个：直连 /api 的脚本不经过这里，由站点规则另行处理。
  */
-export const CRAWLER_UA_RE = /bot\b|bot\/|spider|crawl|slurp|webindexer|externalagent|facebookexternalhit|bytespider|gptbot|claudebot|perplexity/i;
+export const CRAWLER_UA_RE = /bot\b|bot\/|spider|crawl|slurp|webindexer|externalagent|facebookexternalhit|bytespider|gptbot|claudebot|chatgpt-user|claude-user|claude-agent|perplexity/i;
 
 export function isCrawlerUa(ua: string | undefined | null): boolean {
   return !!ua && CRAWLER_UA_RE.test(ua);
