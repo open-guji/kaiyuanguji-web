@@ -55,6 +55,10 @@ async function mockFulltext(page: Page, status: number, json: unknown, headers: 
 }
 
 test.describe('正文搜索前端（mock）', () => {
+    // 12-27 起前端读数据域名上的开关文件 fulltext/switch.json（不再打 /api/fulltext?op=status），一律回开
+    test.beforeEach(async ({ page }) => {
+        await page.route('**/fulltext/switch.json*', (route) => route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ enabled: true }) }));
+    });
     test.skip(!SITE.fullstack, `${SITE.host} 是静态站，不验正文搜索`);
 
     /** 总闸关 ⇒ 只有「即将开放」⇒ 跳过（不是失败） */

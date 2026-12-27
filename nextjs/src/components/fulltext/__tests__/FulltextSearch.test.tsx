@@ -19,9 +19,9 @@ jest.mock('next/navigation', () => ({
 const res = (st: number, body?: unknown) => ({ ok: st >= 200 && st < 300, status: st, headers: new Headers(), json: async () => body ?? {} });
 /** 按地址分流的假 fetch：op=status 回 status，其余回 search */
 const route = (status: unknown, search: (url: string) => unknown) => jest.fn(async (url: string) =>
-    (String(url).includes('op=status') ? status : search(String(url))));
+    ((String(url).includes('op=status') || String(url).includes('fulltext/switch.json')) ? status : search(String(url))));
 const asFetch = (f: jest.Mock) => f as unknown as typeof fetch;
-const searchCalls = (f: jest.Mock) => f.mock.calls.map(([u]) => String(u)).filter((u) => !u.includes('op=status'));
+const searchCalls = (f: jest.Mock) => f.mock.calls.map(([u]) => String(u)).filter((u) => !u.includes('op=status') && !u.includes('fulltext/switch.json'));
 
 const OLD = process.env.NEXT_PUBLIC_FULLTEXT_TAB;
 beforeEach(() => {
