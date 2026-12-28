@@ -1144,6 +1144,9 @@ jobs:
           NEXT_PUBLIC_COS_BASE: ${{ env.HOST_DATA }}
           # 海外镜像停用对比（2026-12-22 起一周，Sheldon 定）：三处构建一致；恢复＝删掉这一行（见 ops/data-mirror-worker/README.md）
           NEXT_PUBLIC_DATA_MIRROR: '0'
+          # 条目包（docs/book-index-packs.md）：正式站读 Cloudflare Pages 上的聚类包（海外出口免费），读者端按线路探测库选线路、失败回原路径；
+          # 测试站数据在 staging/ 前缀，和 Pages 上的正式数据对不上，所以只有正式站构建才设。三处构建必须一致。关掉＝删掉这一行，重新发布。
+          NEXT_PUBLIC_ENTRY_PACKS_BASE: ${{ env.DEPLOY_TARGET == 'production' && 'https://guji-packs-pages.pages.dev' || '' }}
           # overview#470 P1：数据流程已拆出时 sitemap 走路由代理（构建时开关；build 与 prod-artifact 两份必须一致）
           NEXT_PUBLIC_SITEMAP_PROXY: ${{ needs.resolve.outputs.split == 'true' && '1' || '' }}
           NEXT_PUBLIC_SITE_ENV: ''
@@ -1203,6 +1206,9 @@ jobs:
           NEXT_PUBLIC_COS_BASE: ${{ needs.resolve.outputs.split == 'true' && env.HOST_DATA || format('{0}/staging', env.HOST_DATA) }}
           # 海外镜像停用对比（2026-12-22 起一周，Sheldon 定）：三处构建一致；恢复＝删掉这一行（见 ops/data-mirror-worker/README.md）
           NEXT_PUBLIC_DATA_MIRROR: '0'
+          # 条目包（docs/book-index-packs.md）：正式站读 Cloudflare Pages 上的聚类包（海外出口免费），读者端按线路探测库选线路、失败回原路径；
+          # 测试站数据在 staging/ 前缀，和 Pages 上的正式数据对不上，所以只有正式站构建才设。三处构建必须一致。关掉＝删掉这一行，重新发布。
+          NEXT_PUBLIC_ENTRY_PACKS_BASE: ${{ env.DEPLOY_TARGET == 'production' && 'https://guji-packs-pages.pages.dev' || '' }}
           NEXT_PUBLIC_SITEMAP_PROXY: ${{ needs.resolve.outputs.split == 'true' && '1' || '' }}
           NEXT_PUBLIC_SITE_ENV: staging
           NEXT_PUBLIC_SITE_URL: ${{ env.HOST_STAGING }}
@@ -1908,6 +1914,9 @@ jobs:
           NEXT_PUBLIC_COS_BASE: ${{ env.HOST_DATA }}
           # 海外镜像停用对比（2026-12-22 起一周，Sheldon 定）：三处构建一致；恢复＝删掉这一行（见 ops/data-mirror-worker/README.md）
           NEXT_PUBLIC_DATA_MIRROR: '0'
+          # 条目包（docs/book-index-packs.md）：正式站读 Cloudflare Pages 上的聚类包（海外出口免费），读者端按线路探测库选线路、失败回原路径；
+          # 测试站数据在 staging/ 前缀，和 Pages 上的正式数据对不上，所以只有正式站构建才设。三处构建必须一致。关掉＝删掉这一行，重新发布。
+          NEXT_PUBLIC_ENTRY_PACKS_BASE: ${{ env.DEPLOY_TARGET == 'production' && 'https://guji-packs-pages.pages.dev' || '' }}
           # overview#470 P1：数据流程已拆出时 sitemap 走路由代理（构建时开关；build 与 prod-artifact 两份必须一致）
           NEXT_PUBLIC_SITEMAP_PROXY: ${{ needs.resolve.outputs.split == 'true' && '1' || '' }}
           NEXT_PUBLIC_SITE_ENV: ''

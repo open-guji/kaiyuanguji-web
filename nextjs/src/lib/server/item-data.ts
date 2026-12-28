@@ -657,9 +657,9 @@ export function defaultItemDataMirrorBase(base = defaultItemDataBase()): string 
     return base === DATA_ORIGIN ? DATA_MIRROR_ORIGIN : undefined;
 }
 
-/** 条目包数据根：环境变量 KYG_ENTRY_PACKS_BASE（如 https://<静态资源域名>）；不设就不用条目包 */
+/** 条目包数据根：环境变量 KYG_ENTRY_PACKS_BASE（运行时），没有就用构建时内联的 NEXT_PUBLIC_ENTRY_PACKS_BASE（如 https://<静态资源域名>）；都不设就不用条目包 */
 export function defaultItemDataPacksBase(): string | undefined {
-    const v = process.env.KYG_ENTRY_PACKS_BASE?.trim();
+    const v = (process.env.KYG_ENTRY_PACKS_BASE || process.env.NEXT_PUBLIC_ENTRY_PACKS_BASE)?.trim();
     return v ? v : undefined;
 }
 
