@@ -741,8 +741,30 @@ function SameCharReview({ groups, cropOf, onConfirm, view = false }: {
         else { setOut(prev => new Set(prev).add(a)); setBack(prev => { const n = new Set(prev); n.delete(a); return n; }); }
     };
     const resetPick = () => { setOut(new Set()); setBack(new Set()); setOther(''); };
-    const otherCh = [...other.trim()].length === 1 ? other.trim() : '';
-    const confirm = (char: string = g.char, items: PendingCell[] = okItems) => {
+    const otherTrim = other.trim();
+    const otherCh = [...otherTrim].length === 1 ? otherTrim : '';
+    const otherTooLong = [...otherTrim].length > 1;
+    // 同字归并（!view）：从当前待确认格的候选字／机器字中提取常见异形候选（至少半数格出现，最多 3 个），一键切换目标字
+    const altSuggestions = (() => {
+        if (view || !okItems.length) return [];
+        const cnt = new Map<string, number>();
+        for (const c of okItems) {
+            const seen = new Set<string>();
+            if (c.c && c.c !== g.char) seen.add(c.c);
+            for (const x of (c.cand ?? []).slice(0, 3)) {
+                if (x?.c && x.c !== g.char) seen.add(x.c);
+            }
+            for (const ch of seen) cnt.set(ch, (cnt.get(ch) ?? 0) + 1);
+        }
+        const minHits = Math.max(1, Math.ceil(okItems.length / 2));
+        return [...cnt.entries()]
+            .filter(([, n]) => n >= minHits)
+            .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+            .slice(0, 3)
+            .map(([ch]) => ch);
+    })();
+    const targetCh = !view && otherCh ? otherCh : g.char;
+    const confirm = (char: string = targetCh, items: PendingCell[] = okItems) => {
         const rejected = onConfirm(items.map(cell => ({ cell, char })), view ? { grp: `${g.char}${g.char}`, shown: page.map(c => rawA(c.a)), via: 'group' } : undefined);
         setErr(rejected ? `有 ${rejected} 格交不了（缺條目編號或字格編號衝突），已留在下面逐格處理` : null);
         setPassed(prev => new Set([...prev, ...page.filter(c => (view ? out.has(c.a) : isOut(c)) && !items.includes(c) || noImg.has(c.a)).map(c => c.a)]));
@@ -754,7 +776,7 @@ function SameCharReview({ groups, cropOf, onConfirm, view = false }: {
                 <b style={{ fontSize: 16 }}>{view ? '同字逐圖確認' : '同字歸並'}</b>
                 <span style={{ fontSize: 12, color: '#666' }}>{view
                     ? '現字就是識別首位、但有備註或證據不全的格，同一冊同一個字排在一起。請逐張看圖（備註在圖下），不是這個字的點一下剔除，其餘整組確認一次；備註提示「文意讀作」「圖上像」之類可能是別的字的格默認剔除。備註指出是別的字的格按那個字分開，各有一個按鈕；備註沒指出字的格可自己填字。不想算進去的格先點一下剔除。剔除的格留在下面逐格細看。'
-                    : '建議是同一個字的格排在一起。對著圖看一遍，不是這個字的點一下剔除，其餘一次確認；剔除的格留在下面逐格細看。'}</span>
+                    : '建議是同一個字的格排在一起。對著圖看一遍，不是這個字的點一下剔除，其餘一次確認；若整批都是另一個字，可選候補字或自己填字後一起確認。'}</span>
             </div>
             <div data-testid={view ? 'view-char-groups' : 'same-char-groups'} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
                 {chips.map(x => (
@@ -795,10 +817,30 @@ function SameCharReview({ groups, cropOf, onConfirm, view = false }: {
                     );
                 })}
             </ul>
-            <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
-                <button type="button" data-testid={view ? 'view-char-confirm' : 'same-char-confirm'} disabled={!okItems.length || waiting > 0} onClick={() => confirm()} className={BTN_CLASS} style={btnStyle('primary', false, !okItems.length || waiting > 0)}>
-                    {okItems.length ? <>確認這 {okItems.length} 格都是「<span data-no-convert="">{zis(g.char)}</span>」{outCount ? `，${outCount} 格剔除` : ''}</> : '這批全剔除了，點上面的格可以取消剔除'}
+            <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                <button type="button" data-testid={view ? 'view-char-confirm' : 'same-char-confirm'} disabled={!okItems.length || waiting > 0 || (!view && otherTooLong)} onClick={() => confirm()} className={BTN_CLASS} style={btnStyle('primary', false, !okItems.length || waiting > 0 || (!view && otherTooLong))}>
+                    {okItems.length ? <>確認這 {okItems.length} 格都是「<span data-no-convert="" style={{ fontFamily: ZI_FONT }}>{zis(targetCh)}</span>」{outCount ? `，${outCount} 格剔除` : ''}</> : '這批全剔除了，點上面的格可以取消剔除'}
                 </button>
+                {!view && okItems.length > 0 && (
+                    <span data-testid="same-char-other" style={{ display: 'inline-flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                        <span style={{ fontSize: 12, color: '#666' }}>或改為：</span>
+                        {altSuggestions.map(ch => (
+                            <button key={ch} type="button" data-testid="same-char-alt-chip" data-char={ch} aria-pressed={otherCh === ch}
+                                onClick={() => setOther(otherCh === ch ? '' : ch)} className={BTN_CLASS} style={btnStyle('small', otherCh === ch)}>
+                                <span data-no-convert="" style={{ fontFamily: ZI_FONT, fontSize: 15 }}>{zis(ch)}</span>
+                            </button>
+                        ))}
+                        <input data-testid="same-char-other-input" value={other} onChange={e => setOther(e.target.value)} maxLength={4}
+                            placeholder={altSuggestions[0] ? `如 ${altSuggestions[0]}` : '其他字'} aria-label="改為其他字"
+                            style={{ width: 68, padding: '2px 6px', border: otherTooLong ? '1px solid #c33' : '1px solid #ccc', borderRadius: 4, fontFamily: ZI_FONT, fontSize: 16 }} />
+                        {otherCh && otherCh !== g.char && (
+                            <button type="button" data-testid="same-char-other-reset" onClick={() => setOther('')} className={BTN_CLASS} style={btnStyle('small')}>
+                                改回「<span data-no-convert="" style={{ fontFamily: ZI_FONT }}>{zis(g.char)}</span>」
+                            </button>
+                        )}
+                        {otherTooLong && <span data-testid="same-char-other-warn" style={{ fontSize: 12, color: '#c33' }}>請填單個字</span>}
+                    </span>
+                )}
                 {!okItems.length && <button type="button" data-testid={view ? 'view-char-skip' : 'same-char-skip'} onClick={() => { setPassed(prev => new Set([...prev, ...page.map(c => c.a)])); resetPick(); }} className={BTN_CLASS} style={btnStyle('small')}>這批都留給逐格細看</button>}
                 {view && altBuckets.size > 0 && (
                     <span data-testid="view-char-other" style={{ display: 'inline-flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>

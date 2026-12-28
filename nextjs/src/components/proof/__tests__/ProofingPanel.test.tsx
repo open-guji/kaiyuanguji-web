@@ -1060,6 +1060,38 @@ describe('同字归并（12-22 批量确认）', () => {
         await waitFor(() => expect(Object.keys(JSON.parse(localStorage.getItem('kyg-cr-done:i:b1:vol01') ?? '{}')).sort()).toEqual([iid('3:1:1'), iid('3:1:4')]));
     });
 
+    it('同字归并可改为常见候选字或任意自定义单字，主按钮联动后一次提交；多字提示并禁用确认', async () => {
+        const fetchSpy = jest.fn().mockResolvedValue(okBatch(2));
+        (global as { fetch?: unknown }).fetch = fetchSpy;
+        loadProofing.mockResolvedValue(okc([cd('3:1:1', '㣲', '微'), cd('3:1:2', '㣲', '微')]));
+        render(<ProofingClient book="b1" vol="vol01" />);
+        await screen.findAllByTestId('same-char-tile');
+        const chip = screen.getByTestId('same-char-alt-chip');
+        expect(chip.getAttribute('data-char')).toBe('微');
+        expect(screen.getByTestId('same-char-confirm').textContent).toBe('確認這 2 格都是「㣲」');
+
+        // 手动输入多字：禁用确认并提示
+        fireEvent.change(screen.getByTestId('same-char-other-input'), { target: { value: '微細' } });
+        expect((screen.getByTestId('same-char-confirm') as HTMLButtonElement).disabled).toBe(true);
+        expect(screen.getByTestId('same-char-other-warn').textContent).toContain('單個字');
+
+        // 输入自定义单字再改回原字
+        fireEvent.change(screen.getByTestId('same-char-other-input'), { target: { value: '徴' } });
+        expect(screen.getByTestId('same-char-confirm').textContent).toBe('確認這 2 格都是「徴」');
+        fireEvent.click(screen.getByTestId('same-char-other-reset'));
+        expect(screen.getByTestId('same-char-confirm').textContent).toBe('確認這 2 格都是「㣲」');
+
+        // 一键点候选字「微」，主按钮联动并一次提交
+        fireEvent.click(chip);
+        expect(chip.getAttribute('aria-pressed')).toBe('true');
+        expect(screen.getByTestId('same-char-confirm').textContent).toBe('確認這 2 格都是「微」');
+        fireEvent.click(screen.getByTestId('same-char-confirm'));
+        await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+        const body = JSON.parse(fetchSpy.mock.calls[0][1].body);
+        expect(body.votes).toHaveLength(2);
+        expect(body.votes.every((v: { choice: string; char: string; via: string }) => v.choice === 'char' && v.char === '微' && v.via === 'group')).toBe(true);
+    });
+
     it('后台某票没交上：只恢复那一格并报错，本机只记交成的', async () => {
         (global as { fetch?: unknown }).fetch = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ success: false, results: [{ ok: true }, { ok: false, error: '服务器错误' }] }) });
         loadProofing.mockResolvedValue(okc([cd('3:1:1', '羨', '美'), cd('3:1:2', '羨', '美')]));
