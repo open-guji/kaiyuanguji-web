@@ -259,6 +259,8 @@ export interface PendingData {
     cells: PendingCell[];
     /** 已放行格的 AI 摘要（GM3 11-27：待审单顶层 released:[{u,ai}]），审阅用，不入待审 */
     released: { u: number; book?: string; ai: AiAnalysis }[];
+    /** 因字格编号与书文对不上而收起、没列进 cells 的张数（holdConflicts） */
+    held?: number;
 }
 
 const RE_ITEM = /^pi_[0-9a-f]{12}$/;
@@ -1291,13 +1293,25 @@ export async function loadProofing(deps: ProofingDeps, book: string, vol: string
                 pending.cells = pending.cells.map(c => (c.c || isPlaceholder(chars.get(c.a)) ? c : { ...c, c: chars.get(c.a) }));
             }
             const chapterTitle = typeof chapter.title === 'string' && chapter.title.trim() ? chapter.title.trim() : undefined;
-            return { status: 'ok', pending, cord: cordRaw ? parseCord(cordRaw) : null, versionKey, pendingFile, order: charRaw ? attachPunct(readingOrder(charRaw), punctRaw, charRaw) : [], chapterTitle };
+            const order = charRaw ? attachPunct(readingOrder(charRaw), punctRaw, charRaw) : [];
+            return { status: 'ok', pending: holdConflicts(pending, order), cord: cordRaw ? parseCord(cordRaw) : null, versionKey, pendingFile, order, chapterTitle };
         }
         // COS 上有待审单、文本目录里却找不到这一章：照样给待审单，只是没有整页框和前后文
         return { status: 'ok', pending: parsePending(cosRaw), cord: null, versionKey: 'default', pendingFile: `${vol}.pending.json`, order: [] };
     } catch {
         return { status: 'error' };
     }
+}
+
+/**
+ * 提交时一定会被 cutConflict 挡下的卡先收起、不给读者（GM 12-28：三史约 430 张卡所在页的书文还没跟着身份账换包，用户点了交不上）。
+ * 只是不显示：中心库的卡照样开着，书文换好后自动回来。收起几张记在 `held`。
+ */
+export function holdConflicts(pending: PendingData, order: ReadSlot[]): PendingData {
+    const pos = positionIndex(order);
+    const cells = pending.cells.filter(c => !cutConflict(c, order, pos).conflict);
+    const held = pending.cells.length - cells.length;
+    return held ? { ...pending, cells, held } : pending;
 }
 
 // ---- 提交 ----

@@ -59,6 +59,8 @@ interface VolInfo {
     versionKey: string;
     /** 该册待审格的原格号（上下文里标「也在待审」用） */
     rawSet: Set<string>;
+    /** 暂时收起的张数（字格编号对不上，见 holdConflicts） */
+    held: number;
 }
 const BOOK_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -1309,7 +1311,7 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
         const ingest = (v: string, res: Extract<ProofingLoad, { status: 'ok' }>) => {
             const cs = merged ? res.pending.cells.map(c => ({ ...c, a: mergedKey(v, c.a), vol: v })) : res.pending.cells;
             const info: VolInfo = { cells: cs, released: res.pending.released, cord: res.cord, order: res.order ?? [], pos: positionIndex(res.order ?? []), pendingFile: res.pendingFile,
-                chapterTitle: res.chapterTitle, versionKey: res.versionKey, rawSet: new Set(res.pending.cells.map(c => c.a)) };
+                chapterTitle: res.chapterTitle, versionKey: res.versionKey, rawSet: new Set(res.pending.cells.map(c => c.a)), held: res.pending.held ?? 0 };
             const k = (a: string) => (merged ? mergedKey(v, a) : a);
             // 本机状态按条目存：条目 id → 这一格现在的位置
             const stored = readDone(book, v);
@@ -1859,6 +1861,7 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
     useEffect(() => {
         if (merged && capped && pendingMore === 0 && openLeft < 30) void loadMoreRef.current?.();
     }, [merged, capped, pendingMore, openLeft]);
+    const heldCount = volOrder.reduce((n, v) => n + (loaded[v]?.held ?? 0), 0);
     const header = <ProofBar book={book} vol={vol} chapterTitle={chapterTitle} versionKey={versionKey} total={merged ? cells.length + unloadedLeft : cells.length} done={doneCount} />;
     const note = (t: string) => <>{header}<div className="mx-auto max-w-[1400px] px-4 py-8" style={{ color: 'var(--color-ink-2)' }}>{t}</div></>;
     if (state === 'loading') return note('加载中…');
@@ -1895,7 +1898,12 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
                     <button type="button" data-testid="fresh-load" onClick={() => { freshSkip.current = reloadTick + 1; setFreshN(0); setReloadTick(t => t + 1); }} className={BTN_CLASS} style={{ ...btnStyle('small', false, false), marginLeft: 6 }}>點這裡載入</button>
                 </p>
             )}
-            {cells.length === 0 && <p>这一章的字都已校完，谢谢！</p>}
+            {heldCount > 0 && (
+                <p data-testid="held-note" style={{ color: 'var(--color-ink-3)', fontSize: 13 }}>
+                    另有 {heldCount} 格的字格编号还没和书文对上，暂时收起，整理组处理好后会自动回来。
+                </p>
+            )}
+            {cells.length === 0 && heldCount === 0 && <p>这一章的字都已校完，谢谢！</p>}
             {cells.length > 0 && (
                 <div className="lg:flex lg:items-start lg:gap-6">
                     <aside className={`sticky top-[var(--nav-h)] z-10 mb-4 bg-[var(--color-paper)] py-2 [--proof-page-h:38vh] lg:top-[calc(var(--nav-h)+1rem)] lg:[--proof-page-h:calc(100vh-var(--nav-h)-6rem)] lg:mb-0 ${panelOpen ? 'lg:w-[46%]' : 'lg:w-auto'} lg:shrink-0 lg:py-0`}>

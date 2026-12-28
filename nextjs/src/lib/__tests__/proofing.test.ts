@@ -5,7 +5,7 @@ import {
     itemFields, parsePending, parseCord, alignFacsToCord, resolveCrop, estimateBox, resolvePage, cropRect, versionKeys, pickProofingChapter, loadProofing, submitReview, candsShownOf,
     proposedChar, refCharOf, ocrUnbacked, groupable, sameCharGroups, groupPick, submitReviewBatch, evidenceDisputed, GROUP_EXCLUDED_CHARS, MIXED_USE_CHARS,
     parseExtras, noteHint, pairGroups, viewGroups, parseCands, pickFields, candSourceWord, hardPairChoices, parsePending, whyLabel, whyLabels, boxInCrop, shownCandidates, preselect, ctxWorthShowing, proofInvite,
-    readingOrder, cutConflict, chapterFileVariants, contextAround, attachPunct, positionIndex, pageColOf, classLabel, refOpLabel,
+    readingOrder, cutConflict, holdConflicts, chapterFileVariants, contextAround, attachPunct, positionIndex, pageColOf, classLabel, refOpLabel,
     isStaleDone, parseProofIndex, proofState, loadProofIndex, loadLiveCounts, applyLiveCounts, loadProofIndexLive, chapterStems, resetProofIndexCache, loadPendingDoc, pickChapterByStem, canonicalProofVol, ALT_MAX,
 } from '../proofing';
 import type { PendingCell } from '../proofing';
@@ -1241,5 +1241,21 @@ describe('上没上站以书文章目录为准（12-28 07、08、10、18、99 �
         expect(applyLiveCounts(idx, 'bk', { '007': 1 }, new Set(['07']))!.bk['007'].released).toBe(true);
         expect([...chapterStems({ chapters: [{ file: '01' }, { char_file: '02.char.json' }, {}] })!]).toEqual(['01', '02']);
         expect(chapterStems({ chapters: [] })).toBeNull();
+    });
+});
+
+describe('holdConflicts：提交一定被挡的卡收起', () => {
+    const order = readingOrder({ pages: [{ page: 1, columns: [{ col: 1, cells: [{ a: '1:1:1', u: 5, c: '甲' }, { a: '1:1:2', u: 6, c: '乙' }] }] }] });
+    const data = (cells: { a: string; u?: number }[]) => ({ cells, released: [] });
+    it('同格号 u 不同、u 在别的格号的卡收起并计数', () => {
+        const r = holdConflicts(data([{ a: '1:1:1', u: 5 }, { a: '1:1:2', u: 5 }, { a: '1:1:9', u: 6 }]), order);
+        expect(r.cells.map(c => c.a)).toEqual(['1:1:1']);
+        expect(r.held).toBe(2);
+    });
+    it('对得上、没 u、没书文时原样给', () => {
+        const d = data([{ a: '1:1:1', u: 5 }, { a: '1:1:2' }]);
+        expect(holdConflicts(d, order)).toBe(d);
+        const e = data([{ a: '1:1:2', u: 5 }]);
+        expect(holdConflicts(e, [])).toBe(e);
     });
 });
