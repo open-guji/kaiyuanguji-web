@@ -735,7 +735,7 @@ export async function loadLiveCounts(book: string, fetchImpl: typeof fetch = fet
 
 /** 把现算的剩余格数盖到总表上：总表里已有的章改 n，没算到的章沿用静态数；总表没列、但现算有待审格（n>0）的章补进去
  *  （发站后新挂上来的待审格，如复核回来的 recheck，静态总表里没有这一章，不补就在目录和合审里整册看不到）。不改入参 */
-export function applyLiveCounts(index: ProofIndex | null, book: string, counts: Record<string, number> | null): ProofIndex | null {
+export function applyLiveCounts(index: ProofIndex | null, book: string, counts: Record<string, number> | null, shipped?: ReadonlySet<string> | null): ProofIndex | null {
     if (!index || !counts) return index;
     const chaps = index[book] ?? {};
     const next: Record<string, ProofIndexEntry> = {};
@@ -743,13 +743,22 @@ export function applyLiveCounts(index: ProofIndex | null, book: string, counts: 
     // 总表带了 released 标记（新版同步脚本）时，没列的章＝书文还没上站（章不在 index.json 里就没有上站的依据）；老总表没有标记，不猜
     const flagged = Object.values(chaps).some(e => typeof e.released === 'boolean');
     for (const [vol, n] of Object.entries(counts)) if (!(vol in next) && n > 0) next[vol] = flagged ? { n, released: false } : { n };
+    // 书文章目录（shipped＝线上已发的章）读到了就以它为准：总表只列同步当时还有待审格的册，没列不等于没上站（12-28 07、08、10、18、99 册被误标）。
+    // 章目录读不到（null／没传）时不动上面按总表判的结果；读到了就不再猜（老总表没标记也照章目录判）
+    if (shipped) {
+        const has = (vol: string) => [...shipped].some(k => sameChapter(k, vol));
+        for (const [vol, e] of Object.entries(next)) {
+            if (has(vol)) { if (e.released === false) { const { released: _r, ...rest } = e; next[vol] = { ...rest, released: true }; } }
+            else next[vol] = { ...e, released: false };
+        }
+    }
     return { ...index, [book]: next };
 }
 
 /** 总表（发站时生成）＋现算的剩余格数：精校页打开就是现算的数，不先显示一个偏大的静态数再一路往下掉。现算取不到时就是静态总表 */
-export async function loadProofIndexLive(book: string): Promise<ProofIndex | null> {
-    const [index, counts] = await Promise.all([loadProofIndex(), loadLiveCounts(book)]);
-    return applyLiveCounts(index, book, counts);
+export async function loadProofIndexLive(book: string, loadShipped?: () => Promise<ReadonlySet<string> | null>): Promise<ProofIndex | null> {
+    const [index, counts, shipped] = await Promise.all([loadProofIndex(), loadLiveCounts(book), loadShipped ? loadShipped().catch(() => null) : null]);
+    return applyLiveCounts(index, book, counts, shipped);
 }
 
 export const PENDING_API = '/api/pending';
@@ -1752,6 +1761,18 @@ export function buildToc(index: ProofIndex | null, book: string, titles?: Readon
     return Object.entries(chaps)
         .sort(([a], [b]) => a.localeCompare(b, 'en', { numeric: true }))
         .map(([vol, e]) => ({ vol, n: e.n, title: volTitle(vol, titles?.get(vol)), ...(e.released === false ? { released: false } : {}) }));
+}
+
+/** 书文章目录里各章的文件名主干（册号）；一章都没有给 null（当作读不到，不据此判未上站） */
+export function chapterStems(index: unknown): Set<string> | null {
+    const chapters = asRecord(index)?.chapters;
+    const out = new Set<string>();
+    for (const raw of Array.isArray(chapters) ? chapters : []) {
+        const c = asRecord(raw);
+        const f = c && (typeof c.file === 'string' ? c.file : typeof c.char_file === 'string' ? c.char_file : '');
+        if (f) out.add(f.replace(/\.[^.]+$/, '').replace(/\.char$/, ''));
+    }
+    return out.size ? out : null;
 }
 
 /** 章目录里 文件名主干（即册号）→ 标题；取不到给空表，目录退回册号 */

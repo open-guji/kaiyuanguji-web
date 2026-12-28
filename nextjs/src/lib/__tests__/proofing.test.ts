@@ -6,7 +6,7 @@ import {
     proposedChar, refCharOf, ocrUnbacked, groupable, sameCharGroups, groupPick, submitReviewBatch, evidenceDisputed, GROUP_EXCLUDED_CHARS, MIXED_USE_CHARS,
     parseExtras, noteHint, pairGroups, viewGroups, parseCands, pickFields, candSourceWord, hardPairChoices, parsePending, whyLabel, whyLabels, boxInCrop, shownCandidates, preselect, ctxWorthShowing, proofInvite,
     readingOrder, cutConflict, chapterFileVariants, contextAround, attachPunct, positionIndex, pageColOf, classLabel, refOpLabel,
-    isStaleDone, parseProofIndex, proofState, loadProofIndex, loadLiveCounts, applyLiveCounts, loadProofIndexLive, resetProofIndexCache, loadPendingDoc, pickChapterByStem, canonicalProofVol, ALT_MAX,
+    isStaleDone, parseProofIndex, proofState, loadProofIndex, loadLiveCounts, applyLiveCounts, loadProofIndexLive, chapterStems, resetProofIndexCache, loadPendingDoc, pickChapterByStem, canonicalProofVol, ALT_MAX,
 } from '../proofing';
 import type { PendingCell } from '../proofing';
 
@@ -1206,5 +1206,32 @@ describe('书文上站标记 released（精校目录区分未上站册）', () =
         const { buildToc } = await import('../proofing');
         const idx = parseProofIndex({ books: { bk: { '01': { n: 3, released: true }, '02': { n: 5, released: false }, '03': { n: 1 } } } });
         expect(buildToc(idx, 'bk').map(e => [e.vol, e.released])).toEqual([['01', undefined], ['02', false], ['03', undefined]]);
+    });
+});
+
+describe('上没上站以书文章目录为准（12-28 07、08、10、18、99 册误标）', () => {
+    const idx = parseProofIndex({ books: { bk: { '01': { n: 3, released: true }, '02': { n: 5, released: true } } } })!;
+    const shipped = new Set(['01', '02', '07', '08']);
+    it('册在书文目录里、总表没列、现算有格：算已上站，进合审', async () => {
+        const { buildToc } = await import('../proofing');
+        const out = applyLiveCounts(idx, 'bk', { '07': 1, '08': 2 }, shipped)!;
+        expect(out.bk['07']).toEqual({ n: 1, released: true });
+        expect(buildToc(out, 'bk').filter(e => e.n > 0 && e.released !== false).map(e => e.vol)).toEqual(['01', '02', '07', '08']);
+    });
+    it('章目录里确实没有的册仍标未上站；章目录读不到（null／没传）时沿用总表判法', () => {
+        expect(applyLiveCounts(idx, 'bk', { '09': 1 }, shipped)!.bk['09']).toEqual({ n: 1, released: false });
+        expect(applyLiveCounts(idx, 'bk', { '09': 1 }, null)!.bk['09']).toEqual({ n: 1, released: false });
+        expect(applyLiveCounts(idx, 'bk', { '07': 1 }, null)!.bk['07']).toEqual({ n: 1, released: false });
+    });
+    it('总表里写着 released=false、但书文目录已发：改按已上站；老总表没标记、目录读到了：按目录判', () => {
+        const old = parseProofIndex({ books: { bk: { '01': { n: 3, released: false } } } })!;
+        expect(applyLiveCounts(old, 'bk', { '01': 3 }, shipped)!.bk['01']).toEqual({ n: 3, released: true });
+        const noflag = parseProofIndex({ books: { bk: { '01': { n: 3 } } } })!;
+        expect(applyLiveCounts(noflag, 'bk', { '09': 1 }, shipped)!.bk['09']).toEqual({ n: 1, released: false });
+    });
+    it('册号位数不同（07／007）也认得；chapterStems 取 file／char_file 主干，空目录给 null', () => {
+        expect(applyLiveCounts(idx, 'bk', { '007': 1 }, new Set(['07']))!.bk['007'].released).toBe(true);
+        expect([...chapterStems({ chapters: [{ file: '01' }, { char_file: '02.char.json' }, {}] })!]).toEqual(['01', '02']);
+        expect(chapterStems({ chapters: [] })).toBeNull();
     });
 });

@@ -29,6 +29,11 @@ describe('ProofToc 未上站册', () => {
         expect(two.textContent).toContain('未上站');
         expect(two).toHaveAttribute('href', '/p/02');   // 单册照常能点
     });
+    it('标记不放在会被省略号截掉的标题里（长标题的册也看得到标记）', () => {
+        render(<ProofToc book="b" vol="01" toc={[{ vol: '13', title: '13 礼类七至九（卷二十五至二十九）很长很长的册名', n: 1, released: false }]} hrefOf={v => `/p/${v}`} />);
+        const tag = screen.getByTestId('toc-unreleased');
+        expect(tag.closest('.truncate')).toBeNull();
+    });
     it('没有未上站册时不出现标记和第二行', () => {
         render(<ProofToc book="b" vol="01" toc={toc.filter(e => e.released !== false)} hrefOf={v => `/p/${v}`} />);
         expect(screen.queryByTestId('toc-unreleased')).toBeNull();
