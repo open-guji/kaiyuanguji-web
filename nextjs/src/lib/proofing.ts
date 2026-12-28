@@ -1391,7 +1391,8 @@ export function itemFields(cell: { item?: string; itemVer?: number; pageSha?: st
 export async function submitReview(draft: ReviewDraft, aid: string, fetchImpl: typeof fetch = fetch, retryDelayMs = 1500, timeoutMs?: number): Promise<string | null> {
     // 点选时刻：调用方（排队提交）点下去时就带了；没带的这里取现在。重试沿用同一个值
     const payload = { ...draft, t: draft.t ?? Date.now(), ...(draft.web_ver || !WEB_VER ? {} : { web_ver: WEB_VER }), aid };
-    // 给了 timeoutMs（网页端 3 秒）：单次请求超时即算失败，不重试，由界面右下角提示
+    // 给了 timeoutMs（网页端 3 秒）：单次请求超时／断网即算失败，不重试，由界面右下角提示；
+    // 但服务端明确回了 5xx（如 12-28 实测的 EdgeOne 545 边缘函数执行异常）说明请求已很快返回，重发一次便宜，同票同键幂等
     const once = async (): Promise<{ err: string | null; retry: boolean }> => {
         const ctl = timeoutMs ? new AbortController() : null;
         const timer = ctl ? setTimeout(() => ctl.abort(), timeoutMs) : null;
@@ -1408,7 +1409,7 @@ export async function submitReview(draft: ReviewDraft, aid: string, fetchImpl: t
             if (res.status === 429) return { err: '提交太频繁，请稍后再试', retry: false };
             return { err: body?.error || `提交失败（${res.status}）`, retry: res.status >= 500 };
         } catch {
-            return { err: ctl?.signal.aborted ? '超时（3 秒没回应）' : '网络出错，请稍后再试', retry: true };
+            return { err: ctl?.signal.aborted ? '超时（3 秒没回应）' : '网络出错，请稍后再试', retry: !timeoutMs };
         } finally {
             if (timer) clearTimeout(timer);
         }
@@ -1416,7 +1417,7 @@ export async function submitReview(draft: ReviewDraft, aid: string, fetchImpl: t
     // 服务端 5xx／断网最多再试两次（隔 1.5、3 秒，别立刻重打同一个 KV 键）：同格同人覆盖旧票，重发不会多出一票。
     // 10-26 实测存票偶发 KvStore Put 超时（net_exception_timeout），一次重试不够，放宽到两次
     let r = await once();
-    for (let i = 1; !timeoutMs && r.retry && i <= 2; i++) {
+    for (let i = 1; r.retry && i <= (timeoutMs ? 1 : 2); i++) {
         await new Promise((resolve) => setTimeout(resolve, retryDelayMs * i));
         r = await once();
     }
