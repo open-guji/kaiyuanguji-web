@@ -1180,6 +1180,11 @@ export function cutConflict(cell: { a: string; u?: number; box?: Box }, order: R
     const i = pos.get(rawA(cell.a));
     const slot = i === undefined ? undefined : order[i];
     if (slot) return isU(slot.u) ? { conflict: slot.u !== cell.u, uBox: slot.u } : { conflict: false };
+    // 夹注整格后来拆成半格（a／b）：卡还是旧的整格号（如 225:1:2），char 里同一个 u 在 225:1:2a／2b 上。
+    // 格身份 u 没变、框也是同一次切分里的那半格，不算冲突（殿本 21 册 225:1:2、30 册 140:1:2 「卷」卡交不上，12-28）
+    const ra = rawA(cell.a);
+    const half = order.find(s => s.u === cell.u && (rawA(s.a) === `${ra}a` || rawA(s.a) === `${ra}b`));
+    if (half) return { conflict: false, uBox: half.u };
     // char 里没有这个格号：条目的 u 若在别的格号上，也是两次切分对不上
     const elsewhere = order.some(s => s.u === cell.u);
     return { conflict: elsewhere };

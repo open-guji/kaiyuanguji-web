@@ -1058,6 +1058,14 @@ describe('cutConflict：条目 u 与框是否同源', () => {
         expect(cutConflict({ a: '11:12:9', u: 971 }, order, pos).conflict).toBe(true);
         expect(cutConflict({ a: '11:12:9', u: 5 }, order, pos).conflict).toBe(false);
     });
+    it('整格拆成半格（卡是旧整格号、char 里同 u 在 a／b 半格上）：不冲突；u 对不上仍冲突', () => {
+        const ch = { pages: [{ page: 225, columns: [{ col: 1, cells: [{ a: '225:1:2a', c: '卷', u: 36168 }, { a: '225:1:2b', c: '數', u: 36169 }] }] }] };
+        const o = readingOrder(ch);
+        const p = positionIndex(o);
+        expect(cutConflict({ a: '225:1:2', u: 36168 }, o, p)).toEqual({ conflict: false, uBox: 36168 });
+        expect(cutConflict({ a: '225:1:2', u: 36169 }, o, p).conflict).toBe(false);
+        expect(cutConflict({ a: '225:1:3', u: 36168 }, o, p).conflict).toBe(true);
+    });
     it('条目自带框、没有 u、没有 char：不查', () => {
         expect(cutConflict({ a: '11:12:2', u: 971, box: [1, 2, 3, 4] }, order, pos).conflict).toBe(false);
         expect(cutConflict({ a: '11:12:2' }, order, pos).conflict).toBe(false);
