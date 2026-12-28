@@ -16,6 +16,7 @@
  *   - 时限只管到响应头：头一到就撤掉定时器，正文下载不受它限制（大文件在慢网上下 4 秒以上是常事，不能中途掐断）。
  */
 import { isPreloaded, mirrorUrlFor, preferMirror, reportMirrorFailure } from './data-mirror';
+import { noteFetchStatus } from './error-report';
 
 const RETRY_STATUS = new Set([425, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524, 525, 526]);
 
@@ -40,6 +41,7 @@ export async function fetchRetry(url: string, init?: RequestInit, retries = 3, b
             res = await fetchHeaders(useMirror ? mirror : url, reqInit, limit);
             // 镜像还没同步到这个文件（发布中途）：立刻问主源，主源的答复算数
             if (useMirror && (res.status === 404 || res.status === 403)) { discard(res); res = await fetchHeaders(url, init, limit); }
+            if (res.status === 567) noteFetchStatus(567); // 被 EdgeOne 拦了：之后的取数错误不上报
             if (!RETRY_STATUS.has(res.status)) return res;
             if (useMirror) reportMirrorFailure();
         } catch (e) {
