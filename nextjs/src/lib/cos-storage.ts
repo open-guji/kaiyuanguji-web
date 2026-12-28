@@ -33,6 +33,7 @@ import { reportError, setRelease } from './error-report';
 import { fetchRetry } from './fetch-retry';
 import { dataVersionKey, type LatestPointer } from './data-version';
 import { bookVersionShardKey, bookVersionShardUrl, parseBookVersionShard, type BookVersionShard } from './book-version';
+import { fetchEntryFromPacks } from './entry-packs-client';
 
 export const COS_BASE = (process.env.NEXT_PUBLIC_COS_BASE || '').replace(/\/$/, '');
 
@@ -799,6 +800,9 @@ export function createCosStorage(): IndexStorage {
 
     // 取原始 detail JSON（getItem 返回原貌，getEntry 在此基础上转 IndexEntry shape）
     async function fetchRawDetail(canonicalId: string): Promise<Record<string, unknown> | null> {
+        // 条目包（docs/book-index-packs.md）：设了 NEXT_PUBLIC_ENTRY_PACKS_BASE 且这个浏览器连得上才先试；任何失败回到下面的原路径
+        const packed = await fetchEntryFromPacks(canonicalId);
+        if (packed) return packed;
         // 开关打开时整条走 h1 路径；默认（未设置或非 'hashed'）以下现行逻辑原样不动。
         if (DATA_LAYOUT === 'hashed') return fetchRawDetailH1(canonicalId);
 

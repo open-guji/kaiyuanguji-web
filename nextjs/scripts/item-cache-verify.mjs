@@ -4,7 +4,7 @@
  * （W2-3 判据）。在 item-revalidate.mjs 之后跑。（原来后面还有 item-prewarm.mjs，overview#293 起已删。）
  *
  *  1. 改动页：从改动集里抽至多 3 个（新增／变更），每 20 秒取一次，直到页面的
- *     data-ssr-version 等于本轮新 root（h1:<newRoot>），超时 5 分钟判失败；
+ *     data-ssr-version 等于本轮新 root（h1:<newRoot>，或走条目包时的 packs:<newRoot>），超时 5 分钟判失败；
  *  2. 未改动页：取一个不在改动集里的热门页，连取两次，第二次须 CDN 命中（EO-Cache-Status 含 hit）。
  * 结果写进 $GITHUB_STEP_SUMMARY（有的话）。
  *
@@ -19,6 +19,8 @@ const TIMEOUT_S = Number(process.env.ITEM_VERIFY_TIMEOUT_S || 300);
 const { root, dataDir } = resolveDataDirs();
 const changes = readChanges(process.env.ITEM_CHANGES_OUT || join(root, 'item-changes.json'));
 const want = `h1:${changes.newRoot}`;
+// 条目包（docs/book-index-packs.md）取到的页面版本写成 packs:<同一个 h1 root>，两种都算换新
+const wants = new Set([want, `packs:${changes.newRoot}`]);
 const lines = [`### 条目页缓存实测（${SITE}）`, ''];
 let failed = false;
 
@@ -33,7 +35,7 @@ if (!sample.length) {
         for (const id of [...pending.keys()]) {
             const r = await getItemPage(id);
             pending.set(id, r);
-            if (r.status === 200 && r.version === want) {
+            if (r.status === 200 && wants.has(r.version)) {
                 lines.push(`- ✓ 改动页 \`${id}\` ${((Date.now() - t0) / 1000).toFixed(0)} s 内换成新版（${r.cache || '无缓存头'}）`);
                 pending.delete(id);
             }
@@ -42,7 +44,7 @@ if (!sample.length) {
     }
     for (const [id, r] of pending) {
         failed = true;
-        lines.push(`- ✗ 改动页 \`${id}\` ${TIMEOUT_S} s 后仍是旧版：status ${r?.status}、version ${r?.version}、${r?.cache}（应为 ${want}）`);
+        lines.push(`- ✗ 改动页 \`${id}\` ${TIMEOUT_S} s 后仍是旧版：status ${r?.status}、version ${r?.version}、${r?.cache}（应为 ${[...wants].join(' 或 ')}）`);
     }
 }
 
