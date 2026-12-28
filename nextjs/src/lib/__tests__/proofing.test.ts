@@ -285,6 +285,27 @@ describe('submitReview', () => {
     });
 });
 
+describe('submitReview 网页端 3 秒超时路径', () => {
+    const draft = { book: 'b1', vol: 'vol01', a: '3:1:2', choice: 'char' as const, char: '天' };
+    it('服务端回 5xx（如 545）重试一次，成功就算成功', async () => {
+        const f = jest.fn()
+            .mockResolvedValueOnce(new Response('', { status: 545 }))
+            .mockResolvedValueOnce(new Response('{"success":true}', { status: 200 }));
+        expect(await submitReview(draft, 'a', f as unknown as typeof fetch, 0, 3000)).toBeNull();
+        expect(f).toHaveBeenCalledTimes(2);
+    });
+    it('5xx 重试后仍失败：只重试一次，给出带状态码的文案', async () => {
+        const f = jest.fn(async () => new Response('', { status: 545 }));
+        expect(await submitReview(draft, 'a', f as unknown as typeof fetch, 0, 3000)).toMatch(/545/);
+        expect(f).toHaveBeenCalledTimes(2);
+    });
+    it('断网／超时不重试', async () => {
+        const f = jest.fn(async () => { throw new Error('reset'); });
+        expect(await submitReview(draft, 'a', f as unknown as typeof fetch, 0, 3000)).toMatch(/网络/);
+        expect(f).toHaveBeenCalledTimes(1);
+    });
+});
+
 describe('同字归并（12-22 批量确认）', () => {
     const cell = (a: string, extra: Record<string, unknown> = {}) => ({ a, item: `pi_${a.replace(/\D/g, '').padStart(12, '0')}`, ...extra });
     const withCands = (a: string, ...cs: string[]) => cell(a, { c: cs[0], cands: { top: 3, list: cs.map(c => ({ c })) } });
