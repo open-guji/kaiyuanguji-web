@@ -20,6 +20,12 @@ describe('route-channel', () => {
         expect(createChannel({ name: 'a', routes: [{ id: 'x', guess: guessMainland }, { id: 'y' }] }, c).order()[0]).toBe('x');
     });
 
+    it('基线线路（无探测无猜测）：猜不中的探测线路排它后面，猜得中的排它前面', () => {
+        const r = [{ id: 'cf', probeUrl: 'https://x/ping', guess: guessOutsideMainland }, { id: 'cos' }];
+        expect(createChannel({ name: 'a', routes: r }, { storage: mem(), tz: 'Asia/Shanghai', canProbe: false }).order()).toEqual(['cos', 'cf']);
+        expect(createChannel({ name: 'a', routes: r }, { storage: mem(), tz: 'Europe/Paris', canProbe: false }).order()).toEqual(['cf', 'cos']);
+    });
+
     it('失败的线路排最后但仍在列表里，并且记住（新实例读存储）', () => {
         const storage = mem();
         const env = { storage, tz: 'America/New_York', canProbe: false };

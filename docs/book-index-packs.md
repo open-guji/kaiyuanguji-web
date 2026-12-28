@@ -63,6 +63,14 @@ node --test scripts/lib/entry-packs.test.mjs
   设了则按浏览器探测（同 data-mirror：往返 ≤1.5 秒算能连上，结果存 localStorage `kyg_entry_packs_state`，并上报 /_p/m-*.json 信标），
   读者可用 localStorage `kyg_entry_packs=on|off` 强制。取包失败记不可用、回到原路径。
 
+## 线路探测库（route-channel）
+
+`nextjs/src/lib/route-channel.ts`：前端统一的线路选择。一个「通道」（条目数据、数据镜像、以后的图片、各 API）有若干候选线路（主源、Cloudflare 等），各通道、各线路各自独立记忆（localStorage `kyg_route_<通道>`），互为备用：
+- `order()` 给尝试顺序：探测可用的在前（往返短优先）→ 没结论的按时区等猜测 → 已判不可用的排最后仍当备用；
+- 判不可用后一直记着，下次打开页面默认按这个结论走，同时后台重新探测，探通了才改回；无探测的基线线路（主源）失败只记 10 分钟；
+- 每个通道每个页面加载探测一次，不阻塞请求；强制：localStorage `kyg_route_<通道>_force=<线路 id>`。
+已接入：条目包（通道 `entry`，线路 packs／origin）、数据镜像（通道 `mirror`，线路 mirror／origin，旧的 `kyg_data_mirror_state` 不再用）。新增通道照这两处写。
+
 ## 待做
 
 - 发布流水线接入（出包 → 部署静态资源 → 切指针）：本 PR 不接，默认关闭。

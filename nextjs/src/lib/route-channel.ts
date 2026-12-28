@@ -110,7 +110,8 @@ export function createChannel(opts: ChannelOptions, env: ChannelEnv = {}) {
             if (r.id === f) return -1;
             const s = status(r.id);
             if (s === true) return 0;
-            if (s === null) return r.guess?.({ tz }) ? 1 : 2;
+            // 没结论：猜得中排前；没探测也没猜测的（主源这类基线线路）排在猜得中和猜不中之间
+            if (s === null) return r.guess ? (r.guess({ tz }) ? 1 : 2) : r.probeUrl ? 2 : 1.5;
             return 3;
         };
         return opts.routes
