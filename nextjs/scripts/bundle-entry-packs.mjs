@@ -20,7 +20,7 @@ import { readdirSync, readFileSync, writeFileSync, rmSync, mkdirSync, existsSync
 import { resolve } from 'path';
 import { join, dirname } from 'path';
 import { resolveDataDirs } from './lib/data-dirs.mjs';
-import { buildPacks, DEFAULT_PACK_OPTIONS, stableStringify, planRetention } from './lib/entry-packs.mjs';
+import { buildPacksLazy, slimEntry, DEFAULT_PACK_OPTIONS, stableStringify, planRetention } from './lib/entry-packs.mjs';
 
 const { dataDir, h1Dir } = resolveDataDirs();
 const outDir = process.env.PACKS_OUT_DIR?.trim() || join(dirname(h1Dir), 'data-packs');
@@ -37,12 +37,14 @@ if (!existsSync(entryDir)) {
     process.exit(1);
 }
 const t0 = Date.now();
-const entries = [];
-for (const f of readdirSync(entryDir)) {
-    if (!f.endsWith('.json')) continue;
-    entries.push(JSON.parse(readFileSync(join(entryDir, f), 'utf8')));
+// 内存：第一遍只留瘦条目（排序分包用），第二遍每个包按需再读文件、写完即丢；全量 150 万条、2GB+ 不能一次读进内存（12-28 CI 实测 4GB 堆爆）
+const files = readdirSync(entryDir).filter((f) => f.endsWith('.json'));
+const slims = [];
+for (const f of files) {
+    const text = readFileSync(join(entryDir, f), 'utf8');
+    slims.push(slimEntry(JSON.parse(text), text.length));
 }
-const { packs, shards, root } = buildPacks(entries, options);
+const entryCount = slims.length;
 
 // 旧包保留：PACKS_PREV_DIR＝上一次部署的目录（含 pk/ 与 packs-history.json）；不设就只保留本次的包
 const prevDir = process.env.PACKS_PREV_DIR?.trim() ? resolve(process.env.PACKS_PREV_DIR) : null;
@@ -63,16 +65,21 @@ if (!prevDir && prevUrl) {
 if (prevDir) {
     try { prevHistory = JSON.parse(readFileSync(join(prevDir, 'packs-history.json'), 'utf8')); } catch { console.warn('上一次部署没有 packs-history.json，不带旧包'); }
 }
-const retention = planRetention(packs.map((p) => p.name), root, prevHistory, {
-    keep: Number(process.env.PACKS_KEEP_GENERATIONS || 20),
-    fixedFiles: Object.keys(shards).length + 5,
-});
-
 rmSync(outDir, { recursive: true, force: true });
 mkdirSync(join(outDir, 'pk'), { recursive: true });
 mkdirSync(join(outDir, 'm'), { recursive: true });
-for (const p of packs) writeFileSync(join(outDir, 'pk', `${p.name}.json`), p.body);
-for (const [k, s] of Object.entries(shards)) writeFileSync(join(outDir, 'm', `${k}.json`), stableStringify(s));
+const names = [];
+const { shards, root, packCount } = buildPacksLazy(
+    slims,
+    (id) => JSON.parse(readFileSync(join(entryDir, `${id}.json`), 'utf8')),
+    (p) => { writeFileSync(join(outDir, 'pk', `${p.name}.json`), p.body); names.push(p.name); },
+    options,
+);
+for (const [k, sh] of Object.entries(shards)) writeFileSync(join(outDir, 'm', `${k}.json`), stableStringify(sh));
+const retention = planRetention(names, root, prevHistory, {
+    keep: Number(process.env.PACKS_KEEP_GENERATIONS || 20),
+    fixedFiles: Object.keys(shards).length + 5,
+});
 // 同一次发布的 h1 root 文件名（指针 h1Dir/manifest-root.json 的 root 字段）：条目页的 data-ssr-version 用它，item-cache-verify 才对得上
 let carried = 0;
 if (prevDir) {
@@ -101,10 +108,10 @@ let dataCommit = null;
 try { dataCommit = JSON.parse(readFileSync(join(dataDir, 'version.json'), 'utf8')); } catch { /* 没有就不写 */ }
 writeFileSync(
     join(outDir, 'packs-root.json'),
-    stableStringify({ version: 1, root, shardKeyLength: DEFAULT_PACK_OPTIONS.shardKeyLength, packCount: packs.length, entryCount: entries.length, h1Root, dataCommit }),
+    stableStringify({ version: 1, root, shardKeyLength: DEFAULT_PACK_OPTIONS.shardKeyLength, packCount, entryCount, h1Root, dataCommit }),
 );
 writeFileSync(
     join(outDir, '_headers'),
     ['/pk/*', '  Cache-Control: public, max-age=31536000, immutable', '/m/*', '  Cache-Control: public, max-age=60', '/packs-root.json', '  Cache-Control: public, max-age=30', ''].join('\n'),
 );
-console.log(`条目 ${entries.length} → 包 ${packs.length}、分片 ${Object.keys(shards).length}，root=${root}，${((Date.now() - t0) / 1000).toFixed(1)}s，带旧包 ${carried}，输出 ${outDir}`);
+console.log(`条目 ${entryCount} → 包 ${packCount}、分片 ${Object.keys(shards).length}，root=${root}，${((Date.now() - t0) / 1000).toFixed(1)}s，带旧包 ${carried}，输出 ${outDir}`);
