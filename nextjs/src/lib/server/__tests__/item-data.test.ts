@@ -922,3 +922,53 @@ describe('createItemFetcher：数据地址按书版本化（items/<书>/** 的 ?
         expect(calls.filter((u) => u.includes('/vers/'))).toHaveLength(1);
     });
 });
+
+describe('createItemFetcher 条目包（packsBase）', () => {
+    const PACKS = 'https://packs.example.com';
+    const packRoutes = (): Routes => ({
+        [`${PACKS}/packs-root.json`]: { version: 1, root: 'rootabc', shardKeyLength: 2 },
+        [`${PACKS}/m/9c.json`]: { [ID]: '00007.aaaa1111' },
+        [`${PACKS}/pk/00007.aaaa1111.json`]: { [ID]: { ...ENTRY, title: '史記（包）' } },
+    });
+    const makeP = (routes: Routes) => {
+        const { fn, calls } = mockFetch(routes);
+        const f = createItemFetcher({ base: BASE, packsBase: `${PACKS}/`, fetch: fn as never, retryDelayMs: 0, now: () => 1_000_000 });
+        return { f, calls };
+    };
+
+    it('包里有：指针 → 分片 → 包，三次请求取到，不碰 h1', async () => {
+        const { f, calls } = makeP({ ...packRoutes(), ...h1Routes() });
+        const r = await f.getItem(ID);
+        expect(r?.entry.title).toBe('史記（包）');
+        expect(r?.version).toBe('packs:rootabc');
+        expect(calls.filter((u) => u.startsWith(PACKS))).toHaveLength(3);
+        expect(calls.some((u) => u.startsWith(BASE))).toBe(false);
+    });
+
+    it('同一个包里的另一条：只多读缓存，不再请求', async () => {
+        const routes = packRoutes();
+        routes[`${PACKS}/pk/00007.aaaa1111.json`] = { [ID]: ENTRY, d59f20aowc9c: { ...ENTRY, id: 'd59f20aowc9c' } };
+        routes[`${PACKS}/m/9c.json`] = { [ID]: '00007.aaaa1111', d59f20aowc9c: '00007.aaaa1111' };
+        const { f, calls } = makeP({ ...routes, ...h1Routes() });
+        await f.getItem(ID);
+        const n = calls.length;
+        const r2 = await f.getItem('d59f20aowc9c');
+        expect(r2?.entry.id).toBe('d59f20aowc9c');
+        expect(calls.length).toBe(n);
+    });
+
+    it('包取不到（404、网络错、分片里没有这个 id）一律回到 h1', async () => {
+        for (const bad of [{ [`${PACKS}/pk/00007.aaaa1111.json`]: 404 }, { [`${PACKS}/m/9c.json`]: 'THROW' }, { [`${PACKS}/m/9c.json`]: {} }]) {
+            const { f } = makeP({ ...packRoutes(), ...bad, ...h1Routes() });
+            const r = await f.getItem(ID);
+            expect(r?.entry.title).toBe('史記');
+            expect(r?.version).toBe('h1:r1.json');
+        }
+    });
+
+    it('没配 packsBase：行为不变，不请求包', async () => {
+        const { f, calls } = make({ ...packRoutes(), ...h1Routes() });
+        await f.getItem(ID);
+        expect(calls.some((u) => u.startsWith(PACKS))).toBe(false);
+    });
+});

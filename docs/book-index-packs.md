@@ -1,0 +1,59 @@
+# book-index 条目聚类打包
+
+> 2026-12-28 起。状态：**打包脚本和读取分支已写好，默认关闭，不影响现有发布和读取**；正式接入前先看下面〈待做〉。
+> 全量模拟、费用对比、试部署数据见 Claude 文档「book-index 聚类打包放 Cloudflare 方案」和 ai-team／项目文件 `reports/book-index-pack-1228/`。
+
+## 为什么
+
+约 154.5 万个条目文件（Work 91.7 万、Book 42.9 万、Entity 19.2 万、Collection 0.7 万），平均 1.4KB。按「个」存、传、缓存都贵：
+EdgeOne 按请求次数计，COS 按对象数计写请求，R2 每个对象一次 Class A。相关条目放进同一个包，整包压缩，文件数降到千级。
+
+## 算法（`nextjs/scripts/lib/entry-packs.mjs`）
+
+1. **不可拆单元**：Work 加它的全部 Book；Entity、Collection、找不到 Work 的 Book 各自一个单元。
+2. **关系感知排序**：锚点（第一作者 → 丛编 → 总集 → 自己）→ 分组（所属总集或自己）→ 总集在前单篇在后 → Book 紧跟 Work。
+3. **内容定义分块**：每个单元之后，`hash(单元 id) % T == 0` 且包已有 ≥ min 条就切；满 max 条或 maxBytes 强制切。切点只由单元自己决定，增删一条只改它所在的包。
+4. 包是 `{ id: 条目 }`，键排序的稳定 JSON，文件名 `<序号>.<内容哈希 8 位>.json`。
+
+模拟数字（book-index 6eb2c563，全量真实数据）：
+
+| T | 包数 | 每包中位条目 | 每包中位原始 |
+|---|---|---|---|
+| 72 | 13,591 | 85 | 104KB |
+| 150（默认） | 约 6,700 | 175 | 219KB |
+
+压缩（brotli q11，抽 150 包）：逐条 1.8 倍，随机凑包 4.8 倍，聚类 11.1 倍。边缘现压（Cloudflare）实测约 6.8 倍。
+增删 200 条只变约 228 个包；固定每 100 条一包会变 85%。
+
+## 用法
+
+```bash
+node scripts/bundle-data.mjs          # 先有 public/data/entry/
+node scripts/bundle-entry-packs.mjs   # 输出 public/data-packs/（PACKS_OUT_DIR 可改）
+node --test scripts/lib/entry-packs.test.mjs
+```
+
+产出：`pk/<包>.json`（一年不可变缓存）、`m/<末2位>.json`（id → 包名，60 秒）、`packs-root.json`（指针，30 秒）、`_headers`。
+
+## 读取（`src/lib/server/item-data.ts`）
+
+设环境变量 `KYG_ENTRY_PACKS_BASE=https://<静态资源域名>` 后，条目页服务端取数先走 `packs-root.json → m/ → pk/`，
+**任何一步失败（404、网络错、超时、包里没有）都回到原来的 h1／current/ 路径**；不设就和以前完全一样。
+版本字符串为 `packs:<root>`，**不是 `h1:<root>`**——`item-cache-verify` 按 `data-ssr-version=h1:<新 root>` 判断缓存换新，正式开启前要先让它也认 `packs:`。
+浏览器端（`cos-storage.ts`）还没接。
+
+## 部署
+
+试验过 Cloudflare Workers 静态资源（`wrangler deploy`，`assets.directory`，不写脚本）：7,954 个文件 1.83GB 首次 88 秒、改 500 个文件增量 17 秒；
+静态请求免费不限量；`_headers` 生效。每站免费 2 万个文件。线程令牌无 Pages 权限，真用 Pages 需要加权限。
+
+## 旧包保留（待做）
+
+静态资源每次部署替换整站，旧哈希包会 404（读到旧 root 的读者）。读取分支会回退 h1，不致命，但应在部署时带上最近 N 次发布引用过的包（每次改动约几百个包，20 次远低于 2 万上限）。
+
+## 待做
+
+- 发布流水线接入（出包 → 部署 → 切指针），旧包保留。
+- `item-cache-verify` 认 `packs:` 版本；浏览器端读包；海外和大陆的分流（Cloudflare 在大陆不稳，12-18 样本约 29% 顺畅）。
+- 用线上 `h1/entry`（带 `_books`、`_related` 等派生字段）做一次同样的全量压缩测试。
+- book-text 同样可用，另测。
