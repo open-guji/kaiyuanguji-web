@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useId, useRef, useState } from 'react';
-import { NOTE_MAX, SPAN_SUBS, SPAN_TEXT_MAX, submitSpanFix, type CharFixCtx, type SpanSel, type SpanSub } from '@/lib/charfix';
+import { cellWhere, NOTE_MAX, SPAN_SUBS, SPAN_TEXT_MAX, submitSpanFix, type CharFixCtx, type SpanSel, type SpanSub } from '@/lib/charfix';
 import { DialogFrame, useDialog } from '@/components/CharFixEntry';
 import type { SiteT } from '@/i18n/translate';
 import { discussHref } from '@/lib/discuss-href';
@@ -28,7 +28,6 @@ export default function SpanFixDialog({ t, ctx, span, onClose, fetchImpl }: Prop
     const titleId = useId();
     useEffect(() => { selRef.current?.focus(); }, []);
 
-    const [page, col, slot] = span.start.replace(/[ab]{1,2}$/, '').split(':');
     const nt = newText.trim();
     const n = note.trim();
     const same = !!nt && nt === span.text;
@@ -42,7 +41,7 @@ export default function SpanFixDialog({ t, ctx, span, onClose, fetchImpl }: Prop
         <DialogFrame t={t} title={t('charfix.span.title')} titleId={titleId} onClose={onClose} done={status === 'done' ? t('charfix.span.done') : null} doneLink={discussHref(ctx.book, ctx.volume)}>
             <form onSubmit={submit} noValidate>
                 <div className="og-fb-context">
-                    <div>{t('charfix.span.where', { page, col, slot, count: span.count })}</div>
+                    <div>{t('charfix.span.where', { ...cellWhere(span.start), count: span.count })}</div>
                     {span.text && <div>{t('charfix.span.quote', { text: span.text })}</div>}
                 </div>
                 <label className="og-fb-sr" htmlFor={`${titleId}-sub`}>{t('charfix.span.subLabel')}</label>

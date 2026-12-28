@@ -1094,7 +1094,7 @@ export function pageColOf(a: string): [number, number] | null {
     return m ? [Number(m[1]), Number(m[2])] : null;
 }
 
-/** char_file → 全册阅读顺序（页升序、列升序即从右到左、列内照文件顺序）。坏数据返回空表，不抛 */
+/** char_file → 全册阅读顺序（页升序、列升序即从右到左、列内照文件顺序；有表格的页列也照文件顺序）。坏数据返回空表，不抛 */
 export function readingOrder(charRaw: unknown): ReadSlot[] {
     const out: ReadSlot[] = [];
     const pages = asObject(charRaw)?.pages;
@@ -1102,7 +1102,9 @@ export function readingOrder(charRaw: unknown): ReadSlot[] {
     const sorted = [...list].sort((x, y) => (Number(x.page) || 0) - (Number(y.page) || 0));
     for (const p of sorted) {
         const cols = (Array.isArray(p.columns) ? p.columns : []).map(asObject).filter((c): c is Record<string, unknown> => !!c);
-        for (const col of [...cols].sort((x, y) => (Number(x.col) || 0) - (Number(y.col) || 0))) {
+        // 有表格短行的页照文件的先后：表格的列号另成一套（7 位），按列号排会把表后面的正文排到表前面
+        const ordered = cols.some((c) => c.kind === 'table') ? cols : [...cols].sort((x, y) => (Number(x.col) || 0) - (Number(y.col) || 0));
+        for (const col of ordered) {
             for (const cell of Array.isArray(col.cells) ? col.cells : []) {
                 const co = asObject(cell);
                 if (co && typeof co.a === 'string' && pageColOf(co.a)) out.push({ a: co.a, c: typeof co.c === 'string' ? co.c : '', ...(isU(co.u) ? { u: co.u } : {}) });
