@@ -65,6 +65,7 @@ import { createStateGuard } from './lib/state-guard.mjs';
 import { cosUploadClientOptions } from './lib/cos-domain.mjs';
 import { createHash } from 'crypto';
 import { createCos } from './lib/cos-client.mjs';
+import { needsMpVerify, verifyMpObjects, META_MD5 } from './lib/mp-verify.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -265,6 +266,9 @@ const LATEST_CACHE = 'public, max-age=30, must-revalidate';
 // 所以超过 1 MB 就走分块（每块 1 MB，各自签名、各自重试）。
 const SMALL_FILE_THRESHOLD = 1 * 1024 * 1024;  // 1 MB
 
+/** 本地文件 MD5（相对路径 → md5），上传分块对象时写进元数据 */
+const uploadMd5 = new Map();
+
 async function uploadOne({ full, relative, size }, attempt = 1) {
     const key = keyFor(relative);
     const cacheControl = ISOLATED_DIRS.has(relative.split('/')[0]) ? IMMUTABLE_CACHE : SHARED_CACHE;
@@ -293,6 +297,8 @@ async function uploadOne({ full, relative, size }, attempt = 1) {
                 ChunkSize: 1024 * 1024,      // 每块 1 MB
                 ChunkRetryTimes: 4,
                 onProgress: () => {},
+                // 分块对象的 ETag 不是 MD5：把本地 MD5 存进元数据，下次从 COS 重建 state 时靠它判断内容变没变（lib/mp-verify.mjs）
+                ...(uploadMd5.get(relative) ? { Headers: { [META_MD5]: uploadMd5.get(relative) } } : {}),
             }, (err) => err ? rejectP(err) : resolveP({ key, size }));
         });
     } catch (e) {
@@ -666,13 +672,40 @@ async function main() {
     // shared: 用 state 增量
     const sharedToUpload = [];
     let sharedSkipped = 0;
+    for (const [rel, md5] of localMd5) uploadMd5.set(rel, md5);
+    const mpUnverified = new Set();  // 超额度没核对的分块对象：state 不能记成「已同步」
+    const mpCandidates = [];  // state 里是「mp:大小」（从 COS 重建的分块对象）且本地大小相同：大小一样不等于内容一样，要核对
     for (const f of sharedFiles) {
         const stateMd5 = stateMap.get(f.relative);
-        if (stateMd5 === localMd5.get(f.relative) || (stateMd5 && stateMd5 === `mp:${f.size}`)) {
+        if (stateMd5 === localMd5.get(f.relative)) {
             sharedSkipped++;
+        } else if (needsMpVerify(stateMd5, f.size)) {
+            mpCandidates.push(f);
         } else {
             sharedToUpload.push(f);
         }
+    }
+    if (mpCandidates.length > 0) {
+        const byKey = new Map(mpCandidates.map(f => [keyFor(f.relative), f]));
+        const downloadBudget = Number(process.env.MP_VERIFY_DOWNLOAD_BYTES || 8e9);
+        const backfillBudget = Number(process.env.MP_VERIFY_BACKFILL_BYTES || 1.5e9);
+        console.log(`  分块对象核对：${mpCandidates.length} 个（${(mpCandidates.reduce((a, f) => a + f.size, 0) / 1e9).toFixed(2)} GB），下载额度 ${(downloadBudget / 1e9).toFixed(1)} GB、补元数据重传额度 ${(backfillBudget / 1e9).toFixed(1)} GB`);
+        const tMp = Date.now();
+        const callCos = (method, params) => new Promise((ok, no) => cos[method]({ Bucket: BUCKET, Region: REGION, ...params }, (e, d) => e ? no(e) : ok(d)));
+        const r = await verifyMpObjects(
+            mpCandidates.map(f => ({ key: keyFor(f.relative), size: f.size, md5: localMd5.get(f.relative) })),
+            {
+                head: async (key) => ({ meta: (await callCos('headObject', { Key: key })).headers?.[META_MD5] || '' }),
+                get: async (key) => (await callCos('getObject', { Key: key })).Body,
+            },
+            { downloadBudget, backfillBudget, concurrency: 24 });
+        for (const key of r.upload) sharedToUpload.push(byKey.get(key));
+        sharedSkipped += r.same.length + r.skipped.length;
+        for (const key of r.skipped) mpUnverified.add(byKey.get(key).relative);
+        console.log(`  分块对象核对完成（${((Date.now() - tMp) / 1000).toFixed(0)} 秒）：内容相同 ${r.same.length}、内容不同要重传 ${r.upload.length - r.backfill.length}、`
+            + `内容相同但补元数据重传 ${r.backfill.length}、超额度暂按没变 ${r.skipped.length}`);
+        for (const key of r.upload.filter(k => !r.backfill.includes(k)).slice(0, 20)) console.log(`    内容不同：${key}`);
+        if (r.skipped.length > 0) console.warn(`  ⚠ ${r.skipped.length} 个分块对象超额度没核对，按没变处理；下次发布会接着核`);
     }
     // isolated: 每次必传到新 v/<cacheKey>/search/
     const isolatedToUpload = isolatedFiles;
@@ -734,7 +767,7 @@ async function main() {
     // ── Step 5: 写 state（成功后才更新，失败保留旧 state 让下次重试） ──
     const newState = new Map();
     for (const f of sharedFiles) {
-        newState.set(f.relative, localMd5.get(f.relative));
+        newState.set(f.relative, mpUnverified.has(f.relative) ? `mp:${f.size}` : localMd5.get(f.relative));
     }
     saveSyncState(newState, { generation, pointer: cacheKey });
     console.log(`  ✓ sync-state saved (${newState.size} keys)`);
