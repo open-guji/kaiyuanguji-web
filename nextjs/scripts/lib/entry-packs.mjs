@@ -80,15 +80,27 @@ function cmpKey(a, b) {
 }
 
 /**
- * 规划分包。
- * @param {Array<object>} entries 条目（带 id、type 等字段）
- * @param {Partial<typeof DEFAULT_PACK_OPTIONS>} [options]
- * @returns {string[][]} 每包的条目 id 列表（包内按排序键排好）
+ * 排序与分包只用到条目的少数字段：这里抽成「瘦条目」，大数据量（150 万条、2GB+）时只在内存里留瘦条目，包体按需再读（见 buildPacksLazy）。
+ * @param {object} entry 完整条目
+ * @param {number} [size] 条目序列化后的字节数，缺省按 JSON.stringify 算
  */
-export function planPacks(entries, options = {}) {
+export function slimEntry(entry, size = JSON.stringify(entry).length) {
+    const s = { id: entry.id, type: entry.type, size };
+    if (entry.work_id) s.work_id = entry.work_id;
+    const au = entry.authors?.[0]?.entity_id;
+    if (au) s.authors = [{ entity_id: au }];
+    const ci = entry.contained_in?.[0]?.id;
+    if (ci) s.contained_in = [{ id: ci }];
+    const rel = (entry.related_works ?? []).filter((r) => r && (r.relation === 'collected_in' || r.relation === 'part_of') && typeof r.id === 'string');
+    if (rel.length) s.related_works = rel.map((r) => ({ relation: r.relation, id: r.id, volume_index: r.volume_index, order: r.order }));
+    return s;
+}
+
+/** 由瘦条目规划分包（planPacks 的内核） */
+export function planPacksFromSlims(slims, options = {}) {
     const o = { ...DEFAULT_PACK_OPTIONS, ...options };
-    const works = new Map(entries.filter((e) => e.type === 'work').map((e) => [e.id, e]));
-    const infos = entries.map((e) => ({ id: e.id, size: JSON.stringify(e).length, ...sortInfo(e, works) }));
+    const works = new Map(slims.filter((e) => e.type === 'work').map((e) => [e.id, e]));
+    const infos = slims.map((e) => ({ id: e.id, size: e.size, ...sortInfo(e, works) }));
     infos.sort((a, b) => cmpKey(a.key, b.key));
     const packs = [];
     let cur = [];
@@ -113,6 +125,16 @@ export function planPacks(entries, options = {}) {
     return packs;
 }
 
+/**
+ * 规划分包。
+ * @param {Array<object>} entries 条目（带 id、type 等字段）
+ * @param {Partial<typeof DEFAULT_PACK_OPTIONS>} [options]
+ * @returns {string[][]} 每包的条目 id 列表（包内按排序键排好）
+ */
+export function planPacks(entries, options = {}) {
+    return planPacksFromSlims(entries.map((e) => slimEntry(e)), options);
+}
+
 /** 键排序的稳定 JSON（同样内容永远同样字节） */
 export function stableStringify(v) {
     if (Array.isArray(v)) return `[${v.map(stableStringify).join(',')}]`;
@@ -126,32 +148,44 @@ export function stableStringify(v) {
 }
 
 /**
- * 出包。
- * @returns {{ packs: Array<{ name: string, ids: string[], body: string }>, shards: Record<string, Record<string,string>>, root: string }}
- *  packs[].name = `<首条 id>.<内容哈希 8 位>`（无扩展名）；shards[后缀] = { id: 包名 }；root = 全部分片内容的哈希
+ * 出包（流式）：内存里只有瘦条目；每个包按需 load(id) 读条目、写出后即丢。
+ * @param {Array<object>} slims 瘦条目（slimEntry 的结果）
+ * @param {(id: string) => object} load 取完整条目
+ * @param {(pack: { name: string, ids: string[], body: string }) => void} onPack 每个包出来时调用
+ * @returns {{ shards: Record<string, Record<string,string>>, root: string, packCount: number }}
  */
-export function buildPacks(entries, options = {}) {
+export function buildPacksLazy(slims, load, onPack, options = {}) {
     const o = { ...DEFAULT_PACK_OPTIONS, ...options };
-    const byId = new Map(entries.map((e) => [e.id, e]));
-    const planned = planPacks(entries, o);
-    const packs = [];
+    const planned = planPacksFromSlims(slims, o);
     const shards = {};
-    planned.forEach((ids) => {
+    for (const ids of planned) {
         const obj = {};
-        for (const id of ids) obj[id] = byId.get(id);
+        for (const id of ids) obj[id] = load(id);
         const body = stableStringify(obj);
         // 包名＝首条 id＋内容哈希：不含序号，别处增删条目导致包数变化时，没动过的包文件名不变
         const name = `${ids[0]}.${createHash('sha256').update(body).digest('hex').slice(0, 8)}`;
-        packs.push({ name, ids, body });
+        onPack({ name, ids, body });
         for (const id of ids) (shards[id.slice(-o.shardKeyLength)] ??= {})[id] = name;
-    });
+    }
     const rootHash = createHash('sha256');
     for (const k of Object.keys(shards).sort()) {
         const sorted = Object.fromEntries(Object.entries(shards[k]).sort(([a], [b]) => cmp(a, b)));
         shards[k] = sorted;
         rootHash.update(`${k}\n${stableStringify(sorted)}\n`);
     }
-    return { packs, shards, root: rootHash.digest('hex').slice(0, 16) };
+    return { shards, root: rootHash.digest('hex').slice(0, 16), packCount: planned.length };
+}
+
+/**
+ * 出包（全在内存里，小数据量与测试用）。
+ * @returns {{ packs: Array<{ name: string, ids: string[], body: string }>, shards: Record<string, Record<string,string>>, root: string }}
+ *  packs[].name = `<首条 id>.<内容哈希 8 位>`（无扩展名）；shards[后缀] = { id: 包名 }；root = 全部分片内容的哈希
+ */
+export function buildPacks(entries, options = {}) {
+    const byId = new Map(entries.map((e) => [e.id, e]));
+    const packs = [];
+    const { shards, root } = buildPacksLazy(entries.map((e) => slimEntry(e)), (id) => byId.get(id), (p) => packs.push(p), options);
+    return { packs, shards, root };
 }
 
 /**

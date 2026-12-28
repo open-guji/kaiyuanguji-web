@@ -107,3 +107,18 @@ describe('planRetention 旧包保留', () => {
         assert.equal(r.history.gens.length, 1);
     });
 });
+
+it('buildPacksLazy 与 buildPacks 结果一致，且只通过 load 取完整条目', async () => {
+    const { buildPacks, buildPacksLazy, slimEntry } = await import('./entry-packs.mjs');
+    const entries = [];
+    for (let i = 0; i < 300; i++) entries.push({ id: `w${String(i).padStart(4, '0')}`, type: 'work', authors: [{ entity_id: `e${i % 7}` }], title: 'x'.repeat(i % 50) });
+    for (let i = 0; i < 100; i++) entries.push({ id: `b${String(i).padStart(4, '0')}`, type: 'book', work_id: `w${String(i * 3).padStart(4, '0')}` });
+    const a = buildPacks(entries, { T: 6, min: 5, max: 40 });
+    const byId = new Map(entries.map((e) => [e.id, e]));
+    const loaded = new Set();
+    const packs = [];
+    const b = buildPacksLazy(entries.map((e) => slimEntry(e)), (id) => { loaded.add(id); return byId.get(id); }, (p) => packs.push(p), { T: 6, min: 5, max: 40 });
+    assert.equal(b.root, a.root);
+    assert.deepEqual(packs.map((p) => p.name), a.packs.map((p) => p.name));
+    assert.equal(loaded.size, entries.length);
+});

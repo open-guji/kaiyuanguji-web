@@ -814,6 +814,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PACKS_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           PACKS_PROJECT: guji-packs-pages
+          NODE_OPTIONS: --max-old-space-size=6144
         run: |
           if [ "$HAS_PACKS_TOKEN" != "true" ]; then echo "· 没设 CLOUDFLARE_PACKS_TOKEN，跳过条目包"; exit 0; fi
           set -e

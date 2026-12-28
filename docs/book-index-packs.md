@@ -73,6 +73,8 @@ node --test scripts/lib/entry-packs.test.mjs
 
 ## 流水线
 
+出包是流式的：第一遍只在内存里留「瘦条目」（排序分包要的几个字段，150 万条约 1GB），第二遍按包再读文件、写完即丢。12-28 第一次 CI 试跑一次读进全部 2GB+ 条目，Node 堆 4GB 爆了，所以改成这样。
+
 `data.yml` 的 `Entry packs — bundle and deploy to Cloudflare Pages` 一步：正式前缀、COS 两路成功后，出包并 `wrangler pages deploy` 到项目 `guji-packs-pages`（旧包从线上站取，`PACKS_PREV_URL`）。仓库密钥 `CLOUDFLARE_PACKS_TOKEN`（只给 Pages 编辑权限）和 `CLOUDFLARE_ACCOUNT_ID` 没设就整步跳过；失败只警告。读取端开关另算：构建变量 `NEXT_PUBLIC_ENTRY_PACKS_BASE`、`KYG_ENTRY_PACKS_BASE`。
 
 ## 待做
