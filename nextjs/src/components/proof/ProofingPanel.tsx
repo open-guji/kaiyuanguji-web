@@ -751,7 +751,8 @@ function SameCharReview({ groups, cropOf, onConfirm, view = false }: {
         for (const c of okItems) {
             const seen = new Set<string>();
             if (c.c && c.c !== g.char) seen.add(c.c);
-            for (const x of (c.cand ?? []).slice(0, 3)) {
+            const { top, more } = shownCandidates(c);
+            for (const x of [...top, ...more].slice(0, 4)) {
                 if (x?.c && x.c !== g.char) seen.add(x.c);
             }
             for (const ch of seen) cnt.set(ch, (cnt.get(ch) ?? 0) + 1);
