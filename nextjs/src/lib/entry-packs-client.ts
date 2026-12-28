@@ -7,12 +7,9 @@
  * 探测结果用 data-mirror 同一套信标上报（/_p/m-<ok|slow|fail>.json），统计各地区读者能不能连上 Cloudflare。
  */
 import { reportReach } from './data-mirror';
+import { createChannel, guessOutsideMainland, type RouteChannel } from './route-channel';
 
-const STATE_KEY = 'kyg_entry_packs_state';
 const FORCE_KEY = 'kyg_entry_packs';
-const PROBE_TIMEOUT_MS = 2500;
-const PROBE_OK_RTT_MS = 1500;
-const MAINLAND_TZ = new Set(['Asia/Shanghai', 'Asia/Chongqing', 'Asia/Harbin', 'Asia/Urumqi', 'Asia/Kashgar', 'PRC']);
 
 export function entryPacksBase(): string | null {
     const v = process.env.NEXT_PUBLIC_ENTRY_PACKS_BASE?.trim();
@@ -92,38 +89,22 @@ export function createPacksClient(opts: PacksClientOptions) {
     return { get };
 }
 
-// ---- 浏览器状态：要不要用包 ----
-let memState: boolean | null = null;
-let probeStarted = false;
+// ---- 浏览器状态：要不要用包（线路选择交给 route-channel：条目包 cf 与原路径 origin 互为备用） ----
 let client: ReturnType<typeof createPacksClient> | null = null;
+let channel: RouteChannel | null = null;
 
-function saveState(ok: boolean): void {
-    memState = ok;
-    try { storage()?.setItem(STATE_KEY, JSON.stringify({ ok, at: Date.now() })); } catch { /* 只记内存 */ }
-}
-function loadState(): boolean | null {
-    try {
-        const raw = storage()?.getItem(STATE_KEY);
-        if (!raw) return null;
-        const v = JSON.parse(raw) as { ok?: unknown };
-        return typeof v.ok === 'boolean' ? v.ok : null;
-    } catch { return null; }
-}
-
-function startProbe(base: string): void {
-    if (probeStarted || typeof window === 'undefined' || typeof fetch === 'undefined') return;
-    probeStarted = true;
-    const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timer = ctl ? setTimeout(() => ctl.abort(), PROBE_TIMEOUT_MS) : null;
-    const t0 = Date.now();
-    fetch(`${base}/packs-root.json?t=${t0}`, { cache: 'no-store', signal: ctl?.signal })
-        .then((res) => {
-            const ok = res.ok && Date.now() - t0 <= PROBE_OK_RTT_MS;
-            saveState(ok);
-            reportReach(ok ? 'ok' : res.ok ? 'slow' : 'fail');
-        })
-        .catch(() => { saveState(false); reportReach('fail'); })
-        .finally(() => { if (timer) clearTimeout(timer); });
+function packsChannel(base: string): RouteChannel {
+    if (!channel) {
+        channel = createChannel({
+            name: 'entry',
+            routes: [
+                { id: 'packs', probeUrl: `${base}/packs-root.json`, guess: guessOutsideMainland },
+                { id: 'origin' },
+            ],
+            onProbe: (id, r) => { if (id === 'packs') reportReach(r); },
+        });
+    }
+    return channel;
 }
 
 /** 这个浏览器现在要不要先走条目包（没设 NEXT_PUBLIC_ENTRY_PACKS_BASE 恒为 false） */
@@ -135,30 +116,27 @@ export function preferPacks(): boolean {
         if (forced === 'on') return true;
         if (forced === 'off') return false;
     } catch { /* 取不到 localStorage 就按自动判断 */ }
-    if (process.env.NODE_ENV !== 'test') startProbe(base);
-    if (memState === null) memState = loadState();
-    if (memState !== null) return memState;
-    try {
-        const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-        return !!tz && !MAINLAND_TZ.has(tz);
-    } catch { return false; }
+    const ch = packsChannel(base);
+    if (process.env.NODE_ENV !== 'test') ch.startProbe();
+    return ch.order()[0] === 'packs';
 }
 
 /**
  * 取一条条目：用包取到就返回；不用包、取不到、包里没有一律返回 undefined（调用方走原路径）。
- * 取数出错会把状态记成不可用，本次会话后面不再试。
+ * 取数出错会把包线路记成不可用（持久），下次打开页面后台重新探测，探通了才改回。
  */
 export async function fetchEntryFromPacks(id: string): Promise<Entry | undefined> {
     const base = entryPacksBase();
     if (!base || !preferPacks()) return undefined;
     if (!client) client = createPacksClient({ base });
     try {
-        return (await client.get(id)) ?? undefined;
+        const e = (await client.get(id)) ?? undefined;
+        packsChannel(base).succeed('packs');
+        return e;
     } catch {
-        // 读者手动强制开着就不改状态；否则记成不可用，下次打开页面再探测
         let forced = false;
         try { forced = storage()?.getItem(FORCE_KEY) === 'on'; } catch { /* 取不到当没强制 */ }
-        if (!forced) saveState(false);
+        if (!forced) packsChannel(base).fail('packs');
         return undefined;
     }
 }

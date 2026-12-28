@@ -12,12 +12,13 @@
  */
 import { DATA_ORIGIN, DATA_MIRROR_ORIGIN } from './hosts';
 import { shouldTrack } from './analytics';
+import { createChannel, guessOutsideMainland, type RouteChannel } from './route-channel';
 
 /** 镜像里有的路径（其余如 iiif/、v/、proof/ 一律只走主源） */
 const MIRRORED = /^\/(latest\.json$|h1\/|current\/)/;
 
-/** 首次访问、探测还没出结果时的猜测：大陆时区先走主源，港澳台与其他地区先走镜像 */
-const MAINLAND_TZ = new Set(['Asia/Shanghai', 'Asia/Chongqing', 'Asia/Harbin', 'Asia/Urumqi', 'Asia/Kashgar', 'PRC']);
+const PROBE_TIMEOUT_MS = 2500;
+const PROBE_OK_RTT_MS = 1500;
 
 export function isMirrorEnabled(): boolean {
     return process.env.NEXT_PUBLIC_DATA_MIRROR !== '0';
@@ -37,46 +38,31 @@ export function setMirrorOverride(v: boolean | null): void {
  *   - 用着用着连不上（fetch-retry 里镜像网络错、5xx、超时）：reportMirrorFailure 立刻改记「不可用」，改走主源，下次打开页面再探测、能连就切回。
  * 大陆读者若能连上 Cloudflare 也会走镜像；连不上的读者只多一次 2.5 秒内就放弃的探测，不影响取数。
  */
-const STATE_KEY = 'kyg_data_mirror_state';
-const PROBE_TIMEOUT_MS = 2500;
-const PROBE_OK_RTT_MS = 1500;
-let memState: boolean | null = null;
-let probeStarted = false;
+let channelInst: RouteChannel | null = null;
+/** 镜像通道：mirror（Cloudflare R2）与 origin（主源）互为备用，状态按 route-channel 持久化 */
+function mirrorChannel(): RouteChannel {
+    if (!channelInst) {
+        channelInst = createChannel({
+            name: 'mirror',
+            routes: [
+                { id: 'mirror', probeUrl: `${DATA_MIRROR_ORIGIN}/__ping`, guess: guessOutsideMainland },
+                { id: 'origin' },
+            ],
+            probeTimeoutMs: PROBE_TIMEOUT_MS,
+            okRttMs: PROBE_OK_RTT_MS,
+            onProbe: (id, r) => { if (id === 'mirror') reportReach(r); },
+        });
+    }
+    return channelInst;
+}
 
 function storage(): Storage | null {
     try { return typeof window === 'undefined' ? null : window.localStorage ?? null; } catch { return null; }
 }
 
-function saveState(ok: boolean): void {
-    memState = ok;
-    try { storage()?.setItem(STATE_KEY, JSON.stringify({ ok, at: Date.now() })); } catch { /* 存不了就只记内存 */ }
-}
-
-function loadState(): boolean | null {
-    try {
-        const raw = storage()?.getItem(STATE_KEY);
-        if (!raw) return null;
-        const v = JSON.parse(raw) as { ok?: unknown };
-        return typeof v.ok === 'boolean' ? v.ok : null;
-    } catch { return null; }
-}
-
 /** 每个页面加载探测一次（第一次用到 preferMirror 时自动开始），不阻塞任何请求 */
 export function startMirrorProbe(): void {
-    if (probeStarted || typeof window === 'undefined' || typeof fetch === 'undefined') return;
-    probeStarted = true;
-    const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timer = ctl ? setTimeout(() => ctl.abort(), PROBE_TIMEOUT_MS) : null;
-    const t0 = Date.now();
-    fetch(`${DATA_MIRROR_ORIGIN}/__ping?t=${t0}`, { cache: 'no-store', signal: ctl?.signal })
-        .then((res) => {
-            const rtt = Date.now() - t0;
-            const ok = res.ok && rtt <= PROBE_OK_RTT_MS;
-            saveState(ok);
-            reportReach(ok ? 'ok' : res.ok ? 'slow' : 'fail');
-        })
-        .catch(() => { saveState(false); reportReach('fail'); })
-        .finally(() => { if (timer) clearTimeout(timer); });
+    mirrorChannel().startProbe();
 }
 
 /**
@@ -134,7 +120,7 @@ export function surveyReach(): void {
 /** 镜像请求失败（网络错、5xx、超时）：改走主源，下次打开页面再探测 */
 export function reportMirrorFailure(): void {
     if (override !== null) return;
-    saveState(false);
+    mirrorChannel().fail('mirror');
 }
 
 /** 这个浏览器现在要不要先走镜像 */
@@ -152,15 +138,7 @@ export function preferMirror(): boolean {
         if (forced === 'off') return false;
     } catch { /* 隐私模式取不到 localStorage，按自动判断 */ }
     if (process.env.NODE_ENV !== 'test') startMirrorProbe();
-    if (memState === null) memState = loadState();
-    if (memState !== null) return memState;
-    // 首次访问、探测还没出结果：按时区猜
-    try {
-        const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-        return !!tz && !MAINLAND_TZ.has(tz);
-    } catch {
-        return false;
-    }
+    return mirrorChannel().order()[0] === 'mirror';
 }
 
 /** 主源地址 → 镜像地址；不在镜像范围（别的域名、测试站 /staging、镜像里没有的路径）返回 null */

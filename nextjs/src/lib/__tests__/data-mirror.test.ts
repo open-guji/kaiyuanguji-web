@@ -3,7 +3,9 @@
  */
 import { describe, it, expect, beforeEach, jest } from '@jest/globals';
 
-const KEY = 'kyg_data_mirror_state';
+const KEY = 'kyg_route_mirror';
+const st = (ok: boolean) => JSON.stringify({ mirror: { ok, at: Date.now() } });
+const okOf = () => JSON.parse(window.localStorage.getItem(KEY) as string).mirror.ok;
 const load = async () => {
     jest.resetModules();
     return await import('../data-mirror');
@@ -23,7 +25,7 @@ describe('data-mirror 探测结论', () => {
     });
 
     it('存过「可用」：大陆时区也走镜像（探测结论优先于时区）', async () => {
-        window.localStorage.setItem(KEY, JSON.stringify({ ok: true, at: Date.now() }));
+        window.localStorage.setItem(KEY, st(true));
         const m = await load();
         const tz = jest.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({ timeZone: 'Asia/Shanghai' } as Intl.ResolvedDateTimeFormatOptions);
         expect(m.preferMirror()).toBe(true);
@@ -31,22 +33,22 @@ describe('data-mirror 探测结论', () => {
     });
 
     it('请求失败后改记「不可用」并存下来，下次加载仍走主源', async () => {
-        window.localStorage.setItem(KEY, JSON.stringify({ ok: true, at: Date.now() }));
+        window.localStorage.setItem(KEY, st(true));
         const m = await load();
         expect(m.preferMirror()).toBe(true);
         m.reportMirrorFailure();
         expect(m.preferMirror()).toBe(false);
-        expect(JSON.parse(window.localStorage.getItem(KEY) as string).ok).toBe(false);
+        expect(okOf()).toBe(false);
         const m2 = await load();
         expect(m2.preferMirror()).toBe(false);
     });
 
     it('读者手动开关优先：kyg_data_mirror=off／on', async () => {
-        window.localStorage.setItem(KEY, JSON.stringify({ ok: true, at: Date.now() }));
+        window.localStorage.setItem(KEY, st(true));
         window.localStorage.setItem('kyg_data_mirror', 'off');
         expect((await load()).preferMirror()).toBe(false);
         window.localStorage.setItem('kyg_data_mirror', 'on');
-        window.localStorage.setItem(KEY, JSON.stringify({ ok: false, at: Date.now() }));
+        window.localStorage.setItem(KEY, st(false));
         expect((await load()).preferMirror()).toBe(true);
     });
 
@@ -57,13 +59,13 @@ describe('data-mirror 探测结论', () => {
             const m = await load();
             m.startMirrorProbe();
             await new Promise(r => setTimeout(r, 20));
-            expect(JSON.parse(window.localStorage.getItem(KEY) as string).ok).toBe(true);
+            expect(okOf()).toBe(true);
 
             globalThis.fetch = jest.fn(async () => { throw new TypeError('Failed to fetch'); }) as unknown as typeof fetch;
             const m2 = await load();
             m2.startMirrorProbe();
             await new Promise(r => setTimeout(r, 20));
-            expect(JSON.parse(window.localStorage.getItem(KEY) as string).ok).toBe(false);
+            expect(okOf()).toBe(false);
         } finally { globalThis.fetch = orig; }
     });
 });
