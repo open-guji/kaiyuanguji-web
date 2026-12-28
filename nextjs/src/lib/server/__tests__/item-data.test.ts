@@ -5,7 +5,7 @@
  * 临时故障不被当成 404、指针缓存与刷新。
  */
 import { describe, it, expect, jest, beforeEach, afterEach } from '@jest/globals';
-import { createItemFetcher, defaultItemDataFallbackBase, edgeFetcherOptions, isValidItemId } from '../item-data';
+import { createItemFetcher, defaultItemDataFallbackBase, defaultItemDataPacksBase, edgeFetcherOptions, isValidItemId } from '../item-data';
 
 // 回退时的 console.warn 是给线上排查看的，单测里静音
 beforeEach(() => { jest.spyOn(console, 'warn').mockImplementation(() => {}); });
@@ -970,5 +970,25 @@ describe('createItemFetcher 条目包（packsBase）', () => {
         const { f, calls } = make({ ...packRoutes(), ...h1Routes() });
         await f.getItem(ID);
         expect(calls.some((u) => u.startsWith(PACKS))).toBe(false);
+    });
+});
+
+describe('defaultItemDataPacksBase', () => {
+    const keep = { a: process.env.KYG_ENTRY_PACKS_BASE, b: process.env.NEXT_PUBLIC_ENTRY_PACKS_BASE };
+    afterEach(() => {
+        if (keep.a === undefined) delete process.env.KYG_ENTRY_PACKS_BASE; else process.env.KYG_ENTRY_PACKS_BASE = keep.a;
+        if (keep.b === undefined) delete process.env.NEXT_PUBLIC_ENTRY_PACKS_BASE; else process.env.NEXT_PUBLIC_ENTRY_PACKS_BASE = keep.b;
+    });
+    it('都没设就不用条目包；运行时变量优先，其次构建时内联的 NEXT_PUBLIC_ 变量；空串当没设', () => {
+        delete process.env.KYG_ENTRY_PACKS_BASE;
+        delete process.env.NEXT_PUBLIC_ENTRY_PACKS_BASE;
+        expect(defaultItemDataPacksBase()).toBeUndefined();
+        process.env.NEXT_PUBLIC_ENTRY_PACKS_BASE = 'https://pages.example';
+        expect(defaultItemDataPacksBase()).toBe('https://pages.example');
+        process.env.KYG_ENTRY_PACKS_BASE = 'https://runtime.example';
+        expect(defaultItemDataPacksBase()).toBe('https://runtime.example');
+        process.env.KYG_ENTRY_PACKS_BASE = '';
+        process.env.NEXT_PUBLIC_ENTRY_PACKS_BASE = '';
+        expect(defaultItemDataPacksBase()).toBeUndefined();
     });
 });
