@@ -100,6 +100,11 @@ describe('改字 POST', () => {
         expect(keysOf('cf:')).toHaveLength(0);
     });
 
+    it('表格短行的 7 位列号也收（guji-format spec/12），8 位不收', async () => {
+        expect((await fn.onRequestPost(post({ ...fix, cell_id: '111:1010101:4' }))).status).toBe(200);
+        expect((await fn.onRequestPost(post({ ...fix, cell_id: '111:10101011:4' }))).status).toBe(400);
+    });
+
     it('GUJI-737「这是图形，不是字」：figure=true 不要 new_char，记 □ 与 figure、alt；alt 超长 400；原字是 □ 也能交', async () => {
         const { new_char: _n, ...noNew } = fix;
         const res = await fn.onRequestPost(post({ ...noNew, figure: true, alt: '圈中一点' }));

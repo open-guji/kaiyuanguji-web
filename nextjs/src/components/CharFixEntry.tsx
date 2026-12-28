@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import {
-    ALT_MAX, BASIS_MAX, NOTE_MAX, canFixChar, isNewChar, reportableEntitiesAt, submitCharFix, submitEntityFix,
+    ALT_MAX, BASIS_MAX, NOTE_MAX, canFixChar, cellWhere, isNewChar, reportableEntitiesAt, submitCharFix, submitEntityFix,
     type CharFixCtx, type CharFixEntity,
 } from '@/lib/charfix';
 import { useSiteT } from '@/i18n/use-site-t';
@@ -34,8 +34,7 @@ interface At {
 
 /** 「第 4 页 3 列 8 格」：格位去掉夹注 a／b 后缀 */
 function whereOf(t: SiteT, cell: string) {
-    const [page, col, slot] = cell.replace(/[ab]{1,2}$/, '').split(':');
-    return t('charfix.bar.where', { page, col, slot });
+    return t('charfix.bar.where', cellWhere(cell));
 }
 
 /** 字的矩形 → 浮条的初始落点 */
@@ -253,8 +252,7 @@ function EntityFixDialog({ t, ctx, entities, fetchImpl, onClose }: { t: SiteT; c
     const entity = entities[Math.min(pick, entities.length - 1)];
     const n = note.trim();
     const label = (e: CharFixEntity) => {
-        const [page, col, slot] = e.start.replace(/[ab]{1,2}$/, '').split(':');
-        return t('charfix.entity.which', { text: e.text, page, col, slot });
+        return t('charfix.entity.which', { text: e.text, ...cellWhere(e.start) });
     };
     const submit = (e: React.FormEvent) => {
         e.preventDefault();

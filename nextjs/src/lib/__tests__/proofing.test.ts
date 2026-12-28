@@ -619,6 +619,12 @@ describe('上下文（char_file 阅读顺序）', () => {
         null,
     ] };
     const order = readingOrder(charRaw);
+    it('有表格的页照文件先后：表后面的正文列号小，也排在表后面；没有表格的页照旧按列号', () => {
+        const col = (n: number, c: string, kind?: string) => ({ col: n, ...(kind ? { kind, tab: 1 } : {}), cells: c ? [{ a: `1:${n}:1`, c }] : [] });
+        const text = (columns: unknown[]) => readingOrder({ pages: [{ page: 1, columns }] }).map(x => x.c).join('');
+        expect(text([col(1010101, '甲', 'table'), col(1010102, '', 'table'), col(1010103, '乙', 'table'), col(5, '丙')])).toBe('甲乙丙');
+        expect(text([col(2, '乙'), col(1, '甲')])).toBe('甲乙');
+    });
     it('跨列跨页排好，坏格号跳过，缺字记空串', () => {
         expect(order.map(s => s.a)).toEqual(['9:1:1', '9:1:2', '9:2:1', '9:2:2a', '9:2:2b', '10:1:1']);
         expect(order[1].c).toBe('');

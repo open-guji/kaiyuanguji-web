@@ -10,7 +10,7 @@ import type { EditItem } from '@/lib/text-edit';
 
 export const CHARFIX_API = '/api/charfix';
 
-export const CELL_RE = /^\d{1,6}:\d{1,4}:-?\d{1,4}(?:[ab]{1,2})?(?:\.[1-9])?$/; // .n 是叠格后缀（char v0.8，圈十五＝.1 十、.2 五） // 含抬头字的 -1 格
+export const CELL_RE = /^\d{1,6}:\d{1,7}:-?\d{1,4}(?:[ab]{1,2})?(?:\.[1-9])?$/; // .n 是叠格后缀（char v0.8，圈十五＝.1 十、.2 五） // 含抬头字的 -1 格
 /** 与接口同口径的版本号（text_version／entity_version）；对不上就当没有 */
 export const VERSION_RE = /^[A-Za-z0-9._-]{1,16}$/;
 const ENTITY_ID_RE = /^e\d{1,8}$/;
@@ -88,6 +88,15 @@ export function collectEntities(raw: unknown): CharFixEntity[] {
 export function entityFileVersion(raw: unknown): string {
     const v = asObj(raw)?.version;
     return typeof v === 'string' && VERSION_RE.test(v) ? v : '';
+}
+
+/** 格位 → 说给人听的页、列、格（去掉夹注 a／b 后缀）。表格短行的 7 位列号＝块 1 位＋竖栏、横栏、格内行各 2 位（guji-format spec/12），拆开说，接在「第 N 頁」「列」之间 */
+export function cellWhere(cell: string): { page: string; col: string; slot: string } {
+    const [page, col, slot] = cell.replace(/[ab]{1,2}$/, '').split(':');
+    const n = Number(col);
+    if (!(n >= 1000000)) return { page, col, slot };
+    const [strip, tier, line] = [Math.floor(n / 10000) % 100, Math.floor(n / 100) % 100, n % 100];
+    return { page, col: `表格 ${strip}-${tier} 第 ${line}`, slot };
 }
 
 function parseCell(a: string): { k: [number, number, number]; sub: string } | null {
