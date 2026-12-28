@@ -58,6 +58,10 @@ on:
         description: '只生成并上传条目 sitemap 到 [前缀/]sitemaps/（新目录，不动已有对象）；其余上传步骤全部跳过'
         type: boolean
         default: false
+      force_packs:
+        description: '只补一次条目包：即使数据没变、COS 同步被跳过，也出包并部署到 Cloudflare Pages（需要密钥 CLOUDFLARE_PACKS_TOKEN）。只在 target=production 时有意义；不改 COS 上的任何东西'
+        type: boolean
+        default: false
       force_sync:
         description: '演练专用（只在 target=staging 时生效）：即使数据与脚本都没变，也强制走数据同步，让 refresh／verify-live／告警路径真跑一遍。target=production 时忽略（日志里会写一行说明）'
         type: boolean
@@ -801,7 +805,7 @@ jobs:
       # 旧包保留：从线上 Pages 站取 packs-history.json 和要带的旧包（PACKS_PREV_URL），Pages 上始终有最近 20 次发布引用过的包。
       - name: Entry packs — bundle and deploy to Cloudflare Pages
         id: packs_deploy
-        if: ${{ steps.cos_sync.outputs.all_ok == 'true' && steps.gate.outputs.prefix == '' }}
+        if: ${{ (steps.cos_sync.outputs.all_ok == 'true' || (inputs.force_packs == true && steps.gate.outputs.publish == 'true')) && steps.gate.outputs.prefix == '' }}
         continue-on-error: true
         timeout-minutes: 25
         working-directory: nextjs
@@ -813,6 +817,9 @@ jobs:
         run: |
           if [ "$HAS_PACKS_TOKEN" != "true" ]; then echo "· 没设 CLOUDFLARE_PACKS_TOKEN，跳过条目包"; exit 0; fi
           set -e
+          # 同步被跳过（force_packs）时 h1 目录还没打：打一份（只写本地，不上传），条目包要 h1 root 文件名
+          H1="$(node --input-type=module -e "import { resolveDataDirs } from './scripts/lib/data-dirs.mjs'; console.log(resolveDataDirs().h1Dir)")"
+          [ -f "$H1/manifest-root.json" ] || node scripts/bundle-hashed.mjs
           OUT="$RUNNER_TEMP/packs"
           PACKS_OUT_DIR="$OUT" PACKS_PREV_URL="https://${PACKS_PROJECT}.pages.dev" node scripts/bundle-entry-packs.mjs
           npx --yes wrangler@4 pages deploy "$OUT" --project-name "$PACKS_PROJECT" --branch main --commit-dirty=true
