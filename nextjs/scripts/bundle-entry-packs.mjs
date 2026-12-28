@@ -11,7 +11,7 @@
  *                            h1Root＝同一次发布的 h1 root 文件名，读取端据此写页面版本 packs:<h1Root>
  *   _headers                 Cloudflare 静态资源／Pages 的缓存头
  *
- * 每次运行清空输出目录再写。旧包保留：设 PACKS_PREV_DIR＝上一次部署的目录，会把最近 PACKS_KEEP_GENERATIONS（默认 20）次发布引用过的旧包
+ * 每次运行清空输出目录再写。旧包保留：设 PACKS_PREV_URL＝上一次部署的站点地址（CI）或 PACKS_PREV_DIR＝上一次部署的目录，会把最近 PACKS_KEEP_GENERATIONS（默认 20）次发布引用过的旧包
  * 从那里复制过来，并写 packs-history.json 供下次用（见 docs/book-index-packs.md〈旧包保留〉）。
  *
  * 用法： node scripts/bundle-entry-packs.mjs [--T 150] [--min 40] [--max 600]
@@ -50,7 +50,16 @@ if (prevDir && prevDir === resolve(outDir)) {
     console.error('PACKS_PREV_DIR 不能与输出目录相同（输出前会清空）');
     process.exit(1);
 }
+// 或 PACKS_PREV_URL＝上一次部署的站点地址（CI 用：从线上取 packs-history.json，只下载要带的旧包）
+const prevUrl = process.env.PACKS_PREV_URL?.trim().replace(/\/$/, '') || null;
 let prevHistory = null;
+if (!prevDir && prevUrl) {
+    try {
+        const res = await fetch(`${prevUrl}/packs-history.json`);
+        if (res.ok) prevHistory = await res.json();
+        else console.warn(`上一次部署的 packs-history.json HTTP ${res.status}，不带旧包`);
+    } catch (e) { console.warn(`取不到上一次部署的 packs-history.json（${e.message}），不带旧包`); }
+}
 if (prevDir) {
     try { prevHistory = JSON.parse(readFileSync(join(prevDir, 'packs-history.json'), 'utf8')); } catch { console.warn('上一次部署没有 packs-history.json，不带旧包'); }
 }
@@ -66,8 +75,24 @@ for (const p of packs) writeFileSync(join(outDir, 'pk', `${p.name}.json`), p.bod
 for (const [k, s] of Object.entries(shards)) writeFileSync(join(outDir, 'm', `${k}.json`), stableStringify(s));
 // 同一次发布的 h1 root 文件名（指针 h1Dir/manifest-root.json 的 root 字段）：条目页的 data-ssr-version 用它，item-cache-verify 才对得上
 let carried = 0;
-for (const name of retention.carry) {
-    try { copyFileSync(join(prevDir, 'pk', `${name}.json`), join(outDir, 'pk', `${name}.json`)); carried++; } catch { console.warn(`旧包 ${name} 在上一次部署里找不到，跳过`); }
+if (prevDir) {
+    for (const name of retention.carry) {
+        try { copyFileSync(join(prevDir, 'pk', `${name}.json`), join(outDir, 'pk', `${name}.json`)); carried++; } catch { console.warn(`旧包 ${name} 在上一次部署里找不到，跳过`); }
+    }
+} else if (prevUrl && retention.carry.length) {
+    // 并发 16 下载；某个包取不到只跳过（读者读到旧指针时回退原路径，不致命）
+    const queue = [...retention.carry];
+    const worker = async () => {
+        for (let name = queue.pop(); name; name = queue.pop()) {
+            try {
+                const res = await fetch(`${prevUrl}/pk/${name}.json`);
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                writeFileSync(join(outDir, 'pk', `${name}.json`), Buffer.from(await res.arrayBuffer()));
+                carried++;
+            } catch (e) { console.warn(`旧包 ${name} 下载失败（${e.message}），跳过`); }
+        }
+    };
+    await Promise.all(Array.from({ length: 16 }, worker));
 }
 writeFileSync(join(outDir, 'packs-history.json'), stableStringify(retention.history));
 let h1Root = null;

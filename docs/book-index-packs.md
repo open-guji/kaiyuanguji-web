@@ -1,6 +1,6 @@
 # book-index 条目聚类打包
 
-> 2026-12-28 起。状态：**打包脚本和读取分支已写好，默认关闭，不影响现有发布和读取**；正式接入前先看下面〈待做〉。
+> 2026-12-28 起。状态：**打包脚本、读取分支、流水线步骤都已写好，默认关闭**（密钥和构建变量没设就不跑、不读）；正式开启见〈流水线〉。
 > 全量模拟、费用对比、试部署数据见 Claude 文档「book-index 聚类打包放 Cloudflare 方案」和 ai-team／项目文件 `reports/book-index-pack-1228/`。
 
 ## 为什么
@@ -71,8 +71,11 @@ node --test scripts/lib/entry-packs.test.mjs
 - 每个通道每个页面加载探测一次，不阻塞请求；强制：localStorage `kyg_route_<通道>_force=<线路 id>`。
 已接入：条目包（通道 `entry`，线路 packs／origin）、数据镜像（通道 `mirror`，线路 mirror／origin，旧的 `kyg_data_mirror_state` 不再用）。新增通道照这两处写。
 
+## 流水线
+
+`data.yml` 的 `Entry packs — bundle and deploy to Cloudflare Pages` 一步：正式前缀、COS 两路成功后，出包并 `wrangler pages deploy` 到项目 `guji-packs-pages`（旧包从线上站取，`PACKS_PREV_URL`）。仓库密钥 `CLOUDFLARE_PACKS_TOKEN`（只给 Pages 编辑权限）和 `CLOUDFLARE_ACCOUNT_ID` 没设就整步跳过；失败只警告。读取端开关另算：构建变量 `NEXT_PUBLIC_ENTRY_PACKS_BASE`、`KYG_ENTRY_PACKS_BASE`。
+
 ## 待做
 
-- 发布流水线接入（出包 → 部署静态资源 → 切指针）：本 PR 不接，默认关闭。
-- 海外和大陆的分流：Cloudflare 在大陆不稳（12-18 样本约 29% 顺畅），先只给海外开；大陆的探测结果用信标看。
+- 海外和大陆：两个方向都开、互为备用，由线路探测库按探测结果与时区选线路；大陆连 Cloudflare 的比例靠信标（/_p/m-*.json）看，不行的读者自动回原路径。
 - book-text 同样可用，另测。
