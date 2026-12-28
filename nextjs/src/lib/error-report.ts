@@ -37,6 +37,16 @@ const WEB_VERSION = (process.env.NEXT_PUBLIC_WEB_COMMIT || '').slice(0, 40);
 const seen = new Set<string>();
 let sentCount = 0;
 
+/**
+ * EdgeOne 用 567 表示「这个访问者被安全规则拦了」。拦了之后本页取数、字体、图片都会接着失败，
+ * 这些不是本站缺陷，上报了也没法修，而每一条都要调一次边缘函数：2026-12-28 一个被数据站拦掉的爬虫
+ * 直连旧域名，14 小时打了约 1.8 万次 /api/track-error，函数 CPU 超出套餐。见过一次 567，本页就不再报取数类错误。
+ */
+let edgeBlocked = false;
+export function noteFetchStatus(status: number): void {
+  if (status === 567) edgeBlocked = true;
+}
+
 function fingerprint(p: ErrorPayload): string {
   return [p.kind, p.message, p.source || p.resource || '', p.status ?? ''].join('|');
 }
@@ -113,6 +123,8 @@ export function reportError(payload: ErrorPayload): void {
   if (payload.kind === 'js' || payload.kind === 'unhandledrejection') {
     if (isNoiseJsMessage(payload.message, payload.stack)) return; // 16 噪音
   }
+  if (payload.status !== undefined) noteFetchStatus(payload.status);
+  if (edgeBlocked && (payload.kind === 'fetch' || payload.kind === 'resource')) return;
   if (sentCount >= MAX_PER_PAGE) return;
 
   const fp = fingerprint(payload);

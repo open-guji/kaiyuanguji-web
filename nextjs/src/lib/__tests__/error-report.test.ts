@@ -38,6 +38,26 @@ beforeEach(() => {
 });
 
 describe('reportError', () => {
+    it('被 EdgeOne 拦（567）：这一条和之后的取数、资源错误都不发，JS 错误照发', async () => {
+        const { reportError } = await freshModule();
+        reportError({ kind: 'fetch', message: 'entry 拉取失败: HTTP 567', status: 567 });
+        reportError({ kind: 'fetch', message: 'promotions 分片取不到' });
+        reportError({ kind: 'resource', message: '字体加载失败' });
+        expect(beacons).toHaveLength(0);
+        reportError({ kind: 'js', message: '真实错误' });
+        expect(beacons).toHaveLength(1);
+    });
+
+    it('取数时见过 567（noteFetchStatus）：之后的取数错误不发', async () => {
+        const { reportError, noteFetchStatus } = await freshModule();
+        noteFetchStatus(503);
+        reportError({ kind: 'fetch', message: '别的故障', status: 503 });
+        expect(beacons).toHaveLength(1);
+        noteFetchStatus(567);
+        reportError({ kind: 'fetch', message: 'promotions 分片取不到' });
+        expect(beacons).toHaveLength(1);
+    });
+
     it('真实浏览器：正常上报', async () => {
         const { reportError } = await freshModule();
         reportError({ kind: 'js', message: '真实错误' });
