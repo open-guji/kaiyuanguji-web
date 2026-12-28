@@ -12,7 +12,7 @@
  *   第一次见到某行时取线上 latest.json 的 textCommitId，之后沿用线上 latest.json.heldVolumes 里记的，直到该行被删。
  * 解除：线上 heldVolumes 里有、表里没有的行＝已解除，这些书被列进 released，调用方要把它们并进本趟的变动集合（整书按 main 重做），
  *   不靠两个提交的差异——textCommitId 在暂缓期间照常前进，差异里看不到这些册了。
- * 表读不到：文件不存在（且 git 里也没有）＝没有暂缓；文件在但 JSON 或字段不对、册不存在、钉住提交取不到＝退出 2，整趟发布停下，不当空表。
+ * 表读不到：文件不存在（且 git 里也没有）＝没有暂缓；文件在但 JSON 或字段不对、钉住提交取不到＝退出 2（册在 main 和钉住提交里都没有只记警告，不停），整趟发布停下，不当空表。
  * 超过 7 天没解除：stale 列表，调用方写日志并开（或续）一张单。
  *
  * 用法：node ops/apply-hold.mjs --text-dir <book-text 检出> [--latest-json <文件> | --latest-url <地址>] [--table <文件>] [--state-out <文件>]
@@ -212,7 +212,12 @@ export function applyHold({ textDir, repoDir = textDir, table, live, today = new
         for (const row of rows) {
             const here = walk(abs).filter((f) => isVolFile(f, row.vol));
             const atPin = listFilesAt(repoDir, row.pin, rel).map((f) => f.slice(rel.length + 1)).filter((f) => isVolFile(f, row.vol));
-            if (!here.length && !atPin.length) throw new HoldError(`${liveKey(row)}：main 和钉住提交里都没有这一册（册号写错？）`);
+            if (!here.length && !atPin.length) {
+                // 12-28：暂缓的册 main 里还没有（被拦在 main 之外）、线上也没发布过：没有东西可换回也没有东西要拦，记警告、继续。
+                // 册存在而没拦住（here 有文件）走下面的整册换回／整册不发，保护不变；册号写错会在这条警告里看到。
+                notes.push(`⚠ ${liveKey(row)}：main 和钉住提交里都没有这一册（还没进 main？册号写错？），按没有处理，暂缓行保留`);
+                continue;
+            }
             for (const f of here) rmSync(join(abs, f), { force: true });
             for (const f of atPin) {
                 const dest = join(abs, f);
