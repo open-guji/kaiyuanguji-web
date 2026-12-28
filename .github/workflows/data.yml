@@ -795,6 +795,29 @@ jobs:
           export TEXT_COMMIT="${{ steps.clone.outputs.text_sha }}"
           node scripts/cos-sync-decision.mjs mark
 
+      # 条目包（docs/book-index-packs.md）：把 h1 条目聚类打包，部署到 Cloudflare Pages（读者端按线路探测库选线路，海外从这里读、出口免费）。
+      # **默认不跑**：仓库密钥 CLOUDFLARE_PACKS_TOKEN（只给 Pages 编辑权限的专用令牌）和 CLOUDFLARE_ACCOUNT_ID 没设就直接跳过；
+      # 只在正式前缀（prefix 为空）、两路 COS 都成功之后跑；失败只警告，不拦发布，也不改任何指针。
+      # 旧包保留：从线上 Pages 站取 packs-history.json 和要带的旧包（PACKS_PREV_URL），Pages 上始终有最近 20 次发布引用过的包。
+      - name: Entry packs — bundle and deploy to Cloudflare Pages
+        id: packs_deploy
+        if: ${{ steps.cos_sync.outputs.all_ok == 'true' && steps.gate.outputs.prefix == '' }}
+        continue-on-error: true
+        timeout-minutes: 25
+        working-directory: nextjs
+        env:
+          HAS_PACKS_TOKEN: ${{ secrets.CLOUDFLARE_PACKS_TOKEN != '' && secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PACKS_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PACKS_PROJECT: guji-packs-pages
+        run: |
+          if [ "$HAS_PACKS_TOKEN" != "true" ]; then echo "· 没设 CLOUDFLARE_PACKS_TOKEN，跳过条目包"; exit 0; fi
+          set -e
+          OUT="$RUNNER_TEMP/packs"
+          PACKS_OUT_DIR="$OUT" PACKS_PREV_URL="https://${PACKS_PROJECT}.pages.dev" node scripts/bundle-entry-packs.mjs
+          npx --yes wrangler@4 pages deploy "$OUT" --project-name "$PACKS_PROJECT" --branch main --commit-dirty=true
+          echo "条目包已部署到 https://${PACKS_PROJECT}.pages.dev" >> "$GITHUB_STEP_SUMMARY"
+
       # 刷新阶段要的"哪些条目变了"：在这里算（本地有刚打出来的 h1 根和分片，旧 root 在上面记过），交给 refresh 任务。
       # 不拦：算不出来 refresh 里就没有要失效的条目，最坏是条目页按 s-maxage（1 小时）自然过期。
       - name: Compute changed items
