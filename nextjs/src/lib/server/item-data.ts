@@ -58,6 +58,8 @@ export interface ItemFetcherOptions {
     timeoutMs?: number;
     /** 不可变对象（root、分片、entry）的进程内缓存条数上限 */
     lruSize?: number;
+    /** 条目包 LRU 的容量（包是几十到几百 KB，默认 40） */
+    packLruSize?: number;
     /**
      * 网络错或 5xx 时原地再试几次（默认 1 次，间隔 retryDelayMs）。overview#322：冷渲染时取数一出临时故障，
      * ISR 页面整页只回 21 字节的纯文本「Internal Server Error」，读者要自己刷新；在服务端多试一次就过去了。
@@ -80,6 +82,13 @@ export interface ItemFetcherOptions {
      * 镜像可能比主源落后一个发布（同步在 COS 之后），所以镜像的 404 不当「不存在」，一律再问主源。
      */
     mirrorBase?: string;
+    /**
+     * 条目包数据根（docs/book-index-packs.md：相关条目聚类打成包，放 Cloudflare 静态资源，出口免费）：
+     * 给了它，条目页的取数先查 `<packsBase>/packs-root.json` → `m/<末2位>.json` → `pk/<包>.json`，里面有就用，
+     * 任何一步取不到（404、网络错、超时、包里没有这个 id）都回到原来的 h1／current/ 路径，所以随时可以关掉（不设）。
+     * 默认不设；由环境变量 KYG_ENTRY_PACKS_BASE 提供。
+     */
+    packsBase?: string;
     /** 配了 fallbackBase 时，第一次（先选的那个来源）最多等这么久，毫秒；缺省 2500 */
     primaryTimeoutMs?: number;
     /**
@@ -90,6 +99,7 @@ export interface ItemFetcherOptions {
 }
 
 interface H1Pointer { root?: string }
+interface PacksRoot { root: string; shardKeyLength: number }
 interface H1RootDoc {
     shardKeyLength: number;
     shards: Record<string, string>;
@@ -275,6 +285,56 @@ export function createItemFetcher(opts: ItemFetcherOptions) {
         return { hash, root: pointer.root };
     }
 
+    // ---- 条目包（packsBase）：指针 → 分片 → 包；包按内容哈希命名，进 LRU；指针与分片按 pointerTtl 缓存 ----
+    const packsBase = opts.packsBase ? opts.packsBase.replace(/\/$/, '') : null;
+    const packShards = new Lru<{ at: number; value: Promise<Record<string, string>> }>(64);
+    const packFiles = new Lru<Promise<Record<string, ItemEntry>>>(opts.packLruSize ?? 40);
+    let packPointer: { at: number; value: Promise<PacksRoot> } | null = null;
+
+    async function packGet<T>(url: string): Promise<T> {
+        const timeout = timeoutSignal(primaryTimeoutMs);
+        try {
+            const res = await doFetch(url, { signal: timeout.signal, headers: { 'User-Agent': 'openguji-ssr/1', 'Accept-Encoding': 'br, gzip' } });
+            if (res.status === 404 || res.status === 403) throw new NotFound(`${url} HTTP ${res.status}`);
+            if (!res.ok) throw new Error(`${url} HTTP ${res.status}`);
+            return (await res.json()) as T;
+        } finally {
+            timeout.clear();
+        }
+    }
+
+    async function fromPacks(id: string): Promise<{ entry: ItemEntry; version: string } | null> {
+        if (!packsBase) return null;
+        const t = now();
+        if (!packPointer || t - packPointer.at >= pointerTtl) {
+            const value = packGet<PacksRoot>(`${packsBase}/packs-root.json`);
+            const entryOfPointer = { at: t, value };
+            packPointer = entryOfPointer;
+            value.catch(() => { if (packPointer === entryOfPointer) packPointer = null; });
+        }
+        const root = await packPointer.value;
+        const shardKey = id.slice(-root.shardKeyLength);
+        let shard = packShards.get(shardKey);
+        if (!shard || t - shard.at >= pointerTtl) {
+            const value = packGet<Record<string, string>>(`${packsBase}/m/${shardKey}.json`);
+            const fresh = { at: t, value };
+            shard = fresh;
+            packShards.set(shardKey, fresh);
+            value.catch(() => packShards.delete(shardKey));
+        }
+        const name = (await shard.value)[id];
+        if (!name) return null;
+        let pack = packFiles.get(name);
+        if (!pack) {
+            const p: Promise<Record<string, ItemEntry>> = packGet<Record<string, ItemEntry>>(`${packsBase}/pk/${name}.json`);
+            packFiles.set(name, p);
+            p.catch(() => packFiles.delete(name));
+            pack = p;
+        }
+        const entry = (await pack)[id];
+        return entry ? { entry, version: `packs:${root.root}` } : null;
+    }
+
     async function fromH1(id: string): Promise<{ entry: ItemEntry; version: string }> {
         const first = await resolveH1Hash(id, false);
         try {
@@ -431,6 +491,14 @@ export function createItemFetcher(opts: ItemFetcherOptions) {
     async function getItem(id: string, opts?: ItemGetOptions): Promise<ItemFetchResult | null> {
         if (!isValidItemId(id)) return null;
         if (opts?.prefer === 'current') return getItemCurrentFirst(id, opts.currentOnly === true);
+        if (packsBase) {
+            try {
+                const hit = await fromPacks(id);
+                if (hit) return { ...hit, source: 'h1' };
+            } catch (err) {
+                console.warn(`[item-data] 条目包取 ${id} 失败，改走 h1：${(err as Error).message}`);
+            }
+        }
         try {
             return { ...(await fromH1(id)), source: 'h1' };
         } catch (err) {
@@ -589,10 +657,16 @@ export function defaultItemDataMirrorBase(base = defaultItemDataBase()): string 
     return base === DATA_ORIGIN ? DATA_MIRROR_ORIGIN : undefined;
 }
 
+/** 条目包数据根：环境变量 KYG_ENTRY_PACKS_BASE（如 https://<静态资源域名>）；不设就不用条目包 */
+export function defaultItemDataPacksBase(): string | undefined {
+    const v = process.env.KYG_ENTRY_PACKS_BASE?.trim();
+    return v ? v : undefined;
+}
+
 let _default: ReturnType<typeof createItemFetcher> | null = null;
 
 function defaultFetcher(): ReturnType<typeof createItemFetcher> {
-    if (!_default) _default = createItemFetcher({ base: defaultItemDataBase(), fallbackBase: defaultItemDataFallbackBase(), mirrorBase: defaultItemDataMirrorBase() });
+    if (!_default) _default = createItemFetcher({ base: defaultItemDataBase(), fallbackBase: defaultItemDataFallbackBase(), mirrorBase: defaultItemDataMirrorBase(), packsBase: defaultItemDataPacksBase() });
     return _default;
 }
 
