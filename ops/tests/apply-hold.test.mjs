@@ -121,10 +121,16 @@ test('applyHold：沿用线上记的钉住提交；表里删掉的行进 release
     } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('applyHold：册号两边都没有、线上缺 textCommitId、钉住提交取不到，都抛 HoldError', () => {
+test('applyHold：册号两边都没有只记警告不停；线上缺 textCommitId、钉住提交取不到，仍抛 HoldError', () => {
     const { dir, pin } = fixture();
     try {
-        assert.throws(() => applyHold({ textDir: dir, table: [row('77')], live: { textCommitId: pin } }), HoldError);
+        const r = applyHold({ textDir: dir, table: [row('77')], live: { textCommitId: pin } });
+        assert.ok(r.notes.some((n) => n.includes('⚠') && n.includes('77')), '警告要写进 notes');
+        assert.deepEqual(r.held.map((h) => h.vol), ['77'], '暂缓行保留');
+        // 同表里别的册照常处理：09 仍整册换回旧版
+        const r2 = applyHold({ textDir: dir, table: [row('77'), row('09')], live: { textCommitId: pin } });
+        assert.equal(readFileSync(join(dir, REL, 'default/09.char.json'), 'utf8'), 'c09-old');
+        assert.equal(r2.held.length, 2);
         assert.throws(() => applyHold({ textDir: dir, table: [row('09')], live: {} }), HoldError);
         assert.throws(() => applyHold({ textDir: dir, table: [row('09')], live: { textCommitId: 'f'.repeat(40) } }), HoldError);
     } finally { rmSync(dir, { recursive: true, force: true }); }
