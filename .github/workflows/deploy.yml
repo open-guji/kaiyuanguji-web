@@ -1142,7 +1142,7 @@ jobs:
           # 数据源 = cos：浏览器与云函数都从 data.kaiyuanguji.com 拉，靠 latest.json 解析版本
           NEXT_PUBLIC_DATA_SOURCE: ${{ secrets.COS_SECRET_ID != '' && 'cos' || 'bundle' }}
           NEXT_PUBLIC_COS_BASE: ${{ env.HOST_DATA }}
-          # 海外镜像停用对比（2026-12-22 起一周，Sheldon 定）：三处构建一致；恢复＝删掉这一行（见 ops/data-mirror-worker/README.md）
+          # 海外镜像已删（2026-12-28，Sheldon 定），三处构建一致保持 '0'（见 ops/data-mirror-worker/README.md）
           NEXT_PUBLIC_DATA_MIRROR: '0'
           # 条目包（docs/book-index-packs.md）：正式站读 Cloudflare Pages 上的聚类包（海外出口免费），读者端按线路探测库选线路、失败回原路径；
           # 测试站数据在 staging/ 前缀，和 Pages 上的正式数据对不上，所以只有正式站构建才设。三处构建必须一致。关掉＝删掉这一行，重新发布。
@@ -1204,7 +1204,7 @@ jobs:
           NEXT_PUBLIC_DATA_SOURCE: ${{ secrets.COS_SECRET_ID != '' && 'cos' || 'bundle' }}
           # overview#470 P1：数据流程已拆出时测试站直接读正式站数据前缀（没有自己的数据）
           NEXT_PUBLIC_COS_BASE: ${{ needs.resolve.outputs.split == 'true' && env.HOST_DATA || format('{0}/staging', env.HOST_DATA) }}
-          # 海外镜像停用对比（2026-12-22 起一周，Sheldon 定）：三处构建一致；恢复＝删掉这一行（见 ops/data-mirror-worker/README.md）
+          # 海外镜像已删（2026-12-28，Sheldon 定），三处构建一致保持 '0'（见 ops/data-mirror-worker/README.md）
           NEXT_PUBLIC_DATA_MIRROR: '0'
           # 条目包（docs/book-index-packs.md）：正式站读 Cloudflare Pages 上的聚类包（海外出口免费），读者端按线路探测库选线路、失败回原路径；
           # 测试站数据在 staging/ 前缀，和 Pages 上的正式数据对不上，所以只有正式站构建才设。三处构建必须一致。关掉＝删掉这一行，重新发布。
@@ -1912,7 +1912,7 @@ jobs:
           # 数据源 = cos：浏览器与云函数都从 data.kaiyuanguji.com 拉，靠 latest.json 解析版本
           NEXT_PUBLIC_DATA_SOURCE: ${{ secrets.COS_SECRET_ID != '' && 'cos' || 'bundle' }}
           NEXT_PUBLIC_COS_BASE: ${{ env.HOST_DATA }}
-          # 海外镜像停用对比（2026-12-22 起一周，Sheldon 定）：三处构建一致；恢复＝删掉这一行（见 ops/data-mirror-worker/README.md）
+          # 海外镜像已删（2026-12-28，Sheldon 定），三处构建一致保持 '0'（见 ops/data-mirror-worker/README.md）
           NEXT_PUBLIC_DATA_MIRROR: '0'
           # 条目包（docs/book-index-packs.md）：正式站读 Cloudflare Pages 上的聚类包（海外出口免费），读者端按线路探测库选线路、失败回原路径；
           # 测试站数据在 staging/ 前缀，和 Pages 上的正式数据对不上，所以只有正式站构建才设。三处构建必须一致。关掉＝删掉这一行，重新发布。
