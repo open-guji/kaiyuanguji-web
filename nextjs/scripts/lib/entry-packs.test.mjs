@@ -62,8 +62,8 @@ describe('entry-packs', () => {
         const a = buildPacks(entries, opts);
         const extra = { id: 'w' + b36(555555).slice(1), type: 'work', title: 'new', authors: [{ entity_id: entries[0].id }] };
         const b = buildPacks([...entries, extra], opts);
-        const sa = new Set(a.packs.map((p) => p.name.slice(6)));
-        const changed = b.packs.filter((p) => !sa.has(p.name.slice(6))).length;
+        const sa = new Set(a.packs.map((p) => p.name));
+        const changed = b.packs.filter((p) => !sa.has(p.name)).length;
         assert.ok(changed <= 2, `changed ${changed}`);
     });
 
@@ -76,5 +76,34 @@ describe('entry-packs', () => {
     it('planPacks 与 buildPacks 一致；stableStringify 键序无关', () => {
         assert.deepEqual(planPacks(entries, opts).map((p) => p.length), buildPacks(entries, opts).packs.map((p) => p.ids.length));
         assert.equal(stableStringify({ b: 1, a: { d: 2, c: [3, { z: 1, y: 2 }] } }), '{"a":{"c":[3,{"y":2,"z":1}],"d":2},"b":1}');
+    });
+});
+
+import { planRetention } from './entry-packs.mjs';
+
+describe('planRetention 旧包保留', () => {
+    const gen = (root, ...packs) => ({ root, packs });
+    it('带上最近几次发布引用过、本次不再用的包', () => {
+        const prev = { gens: [gen('r2', 'a', 'b', 'c'), gen('r1', 'a', 'x')] };
+        const r = planRetention(['a', 'd'], 'r3', prev, { keep: 3, fixedFiles: 0 });
+        assert.deepEqual(r.carry, ['b', 'c', 'x']);
+        assert.deepEqual(r.history.gens.map((g) => g.root), ['r3', 'r2', 'r1']);
+    });
+    it('keep 限制代数；同一 root 重复出包不重复记录', () => {
+        const prev = { gens: [gen('r2', 'b'), gen('r1', 'x')] };
+        assert.deepEqual(planRetention(['a'], 'r3', prev, { keep: 2, fixedFiles: 0 }).carry, ['b']);
+        const again = planRetention(['a'], 'r2', prev, { keep: 5, fixedFiles: 0 });
+        assert.deepEqual(again.history.gens.map((g) => g.root), ['r2', 'r1']);
+    });
+    it('文件总数超上限从最老的一代开始丢', () => {
+        const prev = { gens: [gen('r2', 'b1', 'b2'), gen('r1', 'x1', 'x2', 'x3')] };
+        const r = planRetention(['a'], 'r3', prev, { keep: 5, maxFiles: 4, fixedFiles: 0 });
+        assert.deepEqual(r.carry, ['b1', 'b2']);
+        assert.deepEqual(r.history.gens.map((g) => g.root), ['r3', 'r2']);
+    });
+    it('没有历史：什么也不带', () => {
+        const r = planRetention(['a'], 'r1', null);
+        assert.deepEqual(r.carry, []);
+        assert.equal(r.history.gens.length, 1);
     });
 });

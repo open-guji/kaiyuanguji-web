@@ -5,19 +5,22 @@
  * 必须在 bundle-data.mjs 之后运行（与 bundle-hashed.mjs 读同一份 entry/）。算法与参数见 lib/entry-packs.mjs、docs/book-index-packs.md。
  *
  * 产出（默认 <KYG_DATA_ROOT 或 public>/data-packs/，可用 PACKS_OUT_DIR 指定）：
- *   pk/<序号>.<hash8>.json   包：{ <条目 id>: 条目, … }，文件名含内容哈希，可设一年不可变缓存
- *   m/<id 末 2 位>.json      分片：{ <条目 id>: "<序号>.<hash8>" }，短缓存
- *   packs-root.json          指针：{ version, root, shardKeyLength, packCount, entryCount, dataCommit }，短缓存
+ *   pk/<首条id>.<hash8>.json   包：{ <条目 id>: 条目, … }，文件名含内容哈希，可设一年不可变缓存
+ *   m/<id 末 2 位>.json      分片：{ <条目 id>: "<首条id>.<hash8>" }，短缓存
+ *   packs-root.json          指针：{ version, root, shardKeyLength, packCount, entryCount, h1Root, dataCommit }，短缓存
+ *                            h1Root＝同一次发布的 h1 root 文件名，读取端据此写页面版本 packs:<h1Root>
  *   _headers                 Cloudflare 静态资源／Pages 的缓存头
  *
- * 每次运行清空输出目录再写（旧包的跨发布保留是上传步骤的事，见 docs/book-index-packs.md〈旧包保留〉）。
+ * 每次运行清空输出目录再写。旧包保留：设 PACKS_PREV_DIR＝上一次部署的目录，会把最近 PACKS_KEEP_GENERATIONS（默认 20）次发布引用过的旧包
+ * 从那里复制过来，并写 packs-history.json 供下次用（见 docs/book-index-packs.md〈旧包保留〉）。
  *
  * 用法： node scripts/bundle-entry-packs.mjs [--T 150] [--min 40] [--max 600]
  */
-import { readdirSync, readFileSync, writeFileSync, rmSync, mkdirSync, existsSync } from 'fs';
+import { readdirSync, readFileSync, writeFileSync, rmSync, mkdirSync, existsSync, copyFileSync } from 'fs';
+import { resolve } from 'path';
 import { join, dirname } from 'path';
 import { resolveDataDirs } from './lib/data-dirs.mjs';
-import { buildPacks, DEFAULT_PACK_OPTIONS, stableStringify } from './lib/entry-packs.mjs';
+import { buildPacks, DEFAULT_PACK_OPTIONS, stableStringify, planRetention } from './lib/entry-packs.mjs';
 
 const { dataDir, h1Dir } = resolveDataDirs();
 const outDir = process.env.PACKS_OUT_DIR?.trim() || join(dirname(h1Dir), 'data-packs');
@@ -41,19 +44,42 @@ for (const f of readdirSync(entryDir)) {
 }
 const { packs, shards, root } = buildPacks(entries, options);
 
+// 旧包保留：PACKS_PREV_DIR＝上一次部署的目录（含 pk/ 与 packs-history.json）；不设就只保留本次的包
+const prevDir = process.env.PACKS_PREV_DIR?.trim() ? resolve(process.env.PACKS_PREV_DIR) : null;
+if (prevDir && prevDir === resolve(outDir)) {
+    console.error('PACKS_PREV_DIR 不能与输出目录相同（输出前会清空）');
+    process.exit(1);
+}
+let prevHistory = null;
+if (prevDir) {
+    try { prevHistory = JSON.parse(readFileSync(join(prevDir, 'packs-history.json'), 'utf8')); } catch { console.warn('上一次部署没有 packs-history.json，不带旧包'); }
+}
+const retention = planRetention(packs.map((p) => p.name), root, prevHistory, {
+    keep: Number(process.env.PACKS_KEEP_GENERATIONS || 20),
+    fixedFiles: Object.keys(shards).length + 5,
+});
+
 rmSync(outDir, { recursive: true, force: true });
 mkdirSync(join(outDir, 'pk'), { recursive: true });
 mkdirSync(join(outDir, 'm'), { recursive: true });
 for (const p of packs) writeFileSync(join(outDir, 'pk', `${p.name}.json`), p.body);
 for (const [k, s] of Object.entries(shards)) writeFileSync(join(outDir, 'm', `${k}.json`), stableStringify(s));
+// 同一次发布的 h1 root 文件名（指针 h1Dir/manifest-root.json 的 root 字段）：条目页的 data-ssr-version 用它，item-cache-verify 才对得上
+let carried = 0;
+for (const name of retention.carry) {
+    try { copyFileSync(join(prevDir, 'pk', `${name}.json`), join(outDir, 'pk', `${name}.json`)); carried++; } catch { console.warn(`旧包 ${name} 在上一次部署里找不到，跳过`); }
+}
+writeFileSync(join(outDir, 'packs-history.json'), stableStringify(retention.history));
+let h1Root = null;
+try { h1Root = JSON.parse(readFileSync(join(h1Dir, 'manifest-root.json'), 'utf8')).root ?? null; } catch { /* 没有 h1 产物就不写 */ }
 let dataCommit = null;
 try { dataCommit = JSON.parse(readFileSync(join(dataDir, 'version.json'), 'utf8')); } catch { /* 没有就不写 */ }
 writeFileSync(
     join(outDir, 'packs-root.json'),
-    stableStringify({ version: 1, root, shardKeyLength: DEFAULT_PACK_OPTIONS.shardKeyLength, packCount: packs.length, entryCount: entries.length, dataCommit }),
+    stableStringify({ version: 1, root, shardKeyLength: DEFAULT_PACK_OPTIONS.shardKeyLength, packCount: packs.length, entryCount: entries.length, h1Root, dataCommit }),
 );
 writeFileSync(
     join(outDir, '_headers'),
     ['/pk/*', '  Cache-Control: public, max-age=31536000, immutable', '/m/*', '  Cache-Control: public, max-age=60', '/packs-root.json', '  Cache-Control: public, max-age=30', ''].join('\n'),
 );
-console.log(`条目 ${entries.length} → 包 ${packs.length}、分片 ${Object.keys(shards).length}，root=${root}，${((Date.now() - t0) / 1000).toFixed(1)}s，输出 ${outDir}`);
+console.log(`条目 ${entries.length} → 包 ${packs.length}、分片 ${Object.keys(shards).length}，root=${root}，${((Date.now() - t0) / 1000).toFixed(1)}s，带旧包 ${carried}，输出 ${outDir}`);

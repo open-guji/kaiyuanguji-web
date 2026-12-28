@@ -13,7 +13,7 @@ EdgeOne 按请求次数计，COS 按对象数计写请求，R2 每个对象一�
 1. **不可拆单元**：Work 加它的全部 Book；Entity、Collection、找不到 Work 的 Book 各自一个单元。
 2. **关系感知排序**：锚点（第一作者 → 丛编 → 总集 → 自己）→ 分组（所属总集或自己）→ 总集在前单篇在后 → Book 紧跟 Work。
 3. **内容定义分块**：每个单元之后，`hash(单元 id) % T == 0` 且包已有 ≥ min 条就切；满 max 条或 maxBytes 强制切。切点只由单元自己决定，增删一条只改它所在的包。
-4. 包是 `{ id: 条目 }`，键排序的稳定 JSON，文件名 `<序号>.<内容哈希 8 位>.json`。
+4. 包是 `{ id: 条目 }`，键排序的稳定 JSON，文件名 `<首条 id>.<内容哈希 8 位>.json`（不含序号：别处增删条目时没动过的包文件名不变）。
 
 模拟数字（book-index 6eb2c563，全量真实数据）：
 
@@ -47,13 +47,24 @@ node --test scripts/lib/entry-packs.test.mjs
 试验过 Cloudflare Workers 静态资源（`wrangler deploy`，`assets.directory`，不写脚本）：7,954 个文件 1.83GB 首次 88 秒、改 500 个文件增量 17 秒；
 静态请求免费不限量；`_headers` 生效。每站免费 2 万个文件。线程令牌无 Pages 权限，真用 Pages 需要加权限。
 
-## 旧包保留（待做）
+## 旧包保留
 
-静态资源每次部署替换整站，旧哈希包会 404（读到旧 root 的读者）。读取分支会回退 h1，不致命，但应在部署时带上最近 N 次发布引用过的包（每次改动约几百个包，20 次远低于 2 万上限）。
+静态资源每次部署替换整站，旧哈希包会 404（读到旧指针的读者）。读取分支会回退 h1，不致命，但部署时应带上最近 N 次发布引用过的包。
+包名是 `<首条 id>.<内容哈希>`，不含序号，别处增删条目时没动过的包文件名不变，所以每次发布实际变的包只有几百个。
+
+做法（`planRetention`，已实现并有单测）：输出目录带 `packs-history.json`（最近若干次发布各自引用的包名）。
+下一次出包设 `PACKS_PREV_DIR=<上一次部署的目录>`，会把最近 `PACKS_KEEP_GENERATIONS`（默认 20）次发布引用过而本次不再用的包复制过来；
+文件总数超过 1.8 万（留 2 千余量）就从最老的一代开始丢。流水线上要保证「上一次部署的目录」可得（例如上一次的产物，或从静态资源再拉一份）。
+
+## 读取
+
+- 服务端：`item-data.ts`，环境变量 `KYG_ENTRY_PACKS_BASE`，版本字符串 `packs:<h1 root 文件名>`，`item-cache-verify.mjs` 认 `h1:` 与 `packs:` 两种。
+- 浏览器：`src/lib/entry-packs-client.ts` 接在 `cos-storage.ts` 的 `fetchRawDetail` 前面；构建变量 `NEXT_PUBLIC_ENTRY_PACKS_BASE` 没设就恒不用；
+  设了则按浏览器探测（同 data-mirror：往返 ≤1.5 秒算能连上，结果存 localStorage `kyg_entry_packs_state`，并上报 /_p/m-*.json 信标），
+  读者可用 localStorage `kyg_entry_packs=on|off` 强制。取包失败记不可用、回到原路径。
 
 ## 待做
 
-- 发布流水线接入（出包 → 部署 → 切指针），旧包保留。
-- `item-cache-verify` 认 `packs:` 版本；浏览器端读包；海外和大陆的分流（Cloudflare 在大陆不稳，12-18 样本约 29% 顺畅）。
-- 用线上 `h1/entry`（带 `_books`、`_related` 等派生字段）做一次同样的全量压缩测试。
+- 发布流水线接入（出包 → 部署静态资源 → 切指针）：本 PR 不接，默认关闭。
+- 海外和大陆的分流：Cloudflare 在大陆不稳（12-18 样本约 29% 顺畅），先只给海外开；大陆的探测结果用信标看。
 - book-text 同样可用，另测。

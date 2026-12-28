@@ -99,7 +99,7 @@ export interface ItemFetcherOptions {
 }
 
 interface H1Pointer { root?: string }
-interface PacksRoot { root: string; shardKeyLength: number }
+interface PacksRoot { root: string; shardKeyLength: number; h1Root?: string | null }
 interface H1RootDoc {
     shardKeyLength: number;
     shards: Record<string, string>;
@@ -332,7 +332,7 @@ export function createItemFetcher(opts: ItemFetcherOptions) {
             pack = p;
         }
         const entry = (await pack)[id];
-        return entry ? { entry, version: `packs:${root.root}` } : null;
+        return entry ? { entry, version: `packs:${root.h1Root ?? root.root}` } : null;
     }
 
     async function fromH1(id: string): Promise<{ entry: ItemEntry; version: string }> {

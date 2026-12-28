@@ -926,9 +926,9 @@ describe('createItemFetcher：数据地址按书版本化（items/<书>/** 的 ?
 describe('createItemFetcher 条目包（packsBase）', () => {
     const PACKS = 'https://packs.example.com';
     const packRoutes = (): Routes => ({
-        [`${PACKS}/packs-root.json`]: { version: 1, root: 'rootabc', shardKeyLength: 2 },
-        [`${PACKS}/m/9c.json`]: { [ID]: '00007.aaaa1111' },
-        [`${PACKS}/pk/00007.aaaa1111.json`]: { [ID]: { ...ENTRY, title: '史記（包）' } },
+        [`${PACKS}/packs-root.json`]: { version: 1, root: 'rootabc', shardKeyLength: 2, h1Root: 'r1.json' },
+        [`${PACKS}/m/9c.json`]: { [ID]: 'd59f20aowb9c.aaaa1111' },
+        [`${PACKS}/pk/d59f20aowb9c.aaaa1111.json`]: { [ID]: { ...ENTRY, title: '史記（包）' } },
     });
     const makeP = (routes: Routes) => {
         const { fn, calls } = mockFetch(routes);
@@ -940,15 +940,15 @@ describe('createItemFetcher 条目包（packsBase）', () => {
         const { f, calls } = makeP({ ...packRoutes(), ...h1Routes() });
         const r = await f.getItem(ID);
         expect(r?.entry.title).toBe('史記（包）');
-        expect(r?.version).toBe('packs:rootabc');
+        expect(r?.version).toBe('packs:r1.json'); // 与同一次发布的 h1 root 同名，item-cache-verify 才对得上
         expect(calls.filter((u) => u.startsWith(PACKS))).toHaveLength(3);
         expect(calls.some((u) => u.startsWith(BASE))).toBe(false);
     });
 
     it('同一个包里的另一条：只多读缓存，不再请求', async () => {
         const routes = packRoutes();
-        routes[`${PACKS}/pk/00007.aaaa1111.json`] = { [ID]: ENTRY, d59f20aowc9c: { ...ENTRY, id: 'd59f20aowc9c' } };
-        routes[`${PACKS}/m/9c.json`] = { [ID]: '00007.aaaa1111', d59f20aowc9c: '00007.aaaa1111' };
+        routes[`${PACKS}/pk/d59f20aowb9c.aaaa1111.json`] = { [ID]: ENTRY, d59f20aowc9c: { ...ENTRY, id: 'd59f20aowc9c' } };
+        routes[`${PACKS}/m/9c.json`] = { [ID]: 'd59f20aowb9c.aaaa1111', d59f20aowc9c: 'd59f20aowb9c.aaaa1111' };
         const { f, calls } = makeP({ ...routes, ...h1Routes() });
         await f.getItem(ID);
         const n = calls.length;
@@ -958,7 +958,7 @@ describe('createItemFetcher 条目包（packsBase）', () => {
     });
 
     it('包取不到（404、网络错、分片里没有这个 id）一律回到 h1', async () => {
-        for (const bad of [{ [`${PACKS}/pk/00007.aaaa1111.json`]: 404 }, { [`${PACKS}/m/9c.json`]: 'THROW' }, { [`${PACKS}/m/9c.json`]: {} }]) {
+        for (const bad of [{ [`${PACKS}/pk/d59f20aowb9c.aaaa1111.json`]: 404 }, { [`${PACKS}/m/9c.json`]: 'THROW' }, { [`${PACKS}/m/9c.json`]: {} }]) {
             const { f } = makeP({ ...packRoutes(), ...bad, ...h1Routes() });
             const r = await f.getItem(ID);
             expect(r?.entry.title).toBe('史記');

@@ -128,7 +128,7 @@ export function stableStringify(v) {
 /**
  * 出包。
  * @returns {{ packs: Array<{ name: string, ids: string[], body: string }>, shards: Record<string, Record<string,string>>, root: string }}
- *  packs[].name = `<序号 5 位>.<内容哈希 8 位>`（无扩展名）；shards[后缀] = { id: 包名 }；root = 全部分片内容的哈希
+ *  packs[].name = `<首条 id>.<内容哈希 8 位>`（无扩展名）；shards[后缀] = { id: 包名 }；root = 全部分片内容的哈希
  */
 export function buildPacks(entries, options = {}) {
     const o = { ...DEFAULT_PACK_OPTIONS, ...options };
@@ -136,11 +136,12 @@ export function buildPacks(entries, options = {}) {
     const planned = planPacks(entries, o);
     const packs = [];
     const shards = {};
-    planned.forEach((ids, n) => {
+    planned.forEach((ids) => {
         const obj = {};
         for (const id of ids) obj[id] = byId.get(id);
         const body = stableStringify(obj);
-        const name = `${String(n).padStart(5, '0')}.${createHash('sha256').update(body).digest('hex').slice(0, 8)}`;
+        // 包名＝首条 id＋内容哈希：不含序号，别处增删条目导致包数变化时，没动过的包文件名不变
+        const name = `${ids[0]}.${createHash('sha256').update(body).digest('hex').slice(0, 8)}`;
         packs.push({ name, ids, body });
         for (const id of ids) (shards[id.slice(-o.shardKeyLength)] ??= {})[id] = name;
     });
@@ -151,4 +152,32 @@ export function buildPacks(entries, options = {}) {
         rootHash.update(`${k}\n${stableStringify(sorted)}\n`);
     }
     return { packs, shards, root: rootHash.digest('hex').slice(0, 16) };
+}
+
+/**
+ * 旧包保留：静态资源每次部署替换整站，读到旧指针的读者会请求已不在的旧包。
+ * 做法：输出目录里带一份 packs-history.json（最近若干次发布各自引用的包名）；下一次出包时读上一次部署的这份历史，
+ * 把最近 keep−1 次发布引用过而本次不再用的包原样带过来。文件总数超 maxFiles 就从最老的一次开始丢。
+ *
+ * @param {string[]} currentNames  本次发布的全部包名（无扩展名）
+ * @param {string}   currentRoot   本次发布的 root（packs-root.json 的 root）
+ * @param {{gens?: Array<{root: string, packs: string[]}>} | null} prevHistory 上次部署的历史（没有就 null）
+ * @param {{keep?: number, maxFiles?: number, fixedFiles?: number}} [o] keep＝保留几次发布（含本次），fixedFiles＝包以外的固定文件数（分片等）
+ * @returns {{ history: {gens: Array<{root: string, packs: string[]}>}, carry: string[] }} carry＝需要从上次部署目录带过来的包名
+ */
+export function planRetention(currentNames, currentRoot, prevHistory, o = {}) {
+    const keep = o.keep ?? 20;
+    const maxFiles = o.maxFiles ?? 18_000;
+    const fixed = o.fixedFiles ?? 1_300;
+    const cur = new Set(currentNames);
+    const prev = (prevHistory?.gens ?? []).filter((g) => g && g.root !== currentRoot);
+    const gens = [{ root: currentRoot, packs: [...currentNames].sort() }];
+    let carry = new Set();
+    for (const g of prev.slice(0, Math.max(0, keep - 1))) {
+        const extra = g.packs.filter((n) => !cur.has(n) && !carry.has(n));
+        if (cur.size + carry.size + extra.length + fixed > maxFiles) break;
+        for (const n of extra) carry.add(n);
+        gens.push({ root: g.root, packs: [...g.packs].sort() });
+    }
+    return { history: { gens }, carry: [...carry].sort() };
 }
