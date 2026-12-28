@@ -19,7 +19,7 @@ import {
     isPlaceholder, isSegDefect, reasonGroupKey, reasonGroupLabel, actionGroupKey, actionGroupLabel, loadPendingDoc, contextAround, getAid, loadProofing, pageColOf, positionIndex, preselect, readDone, resolvePage, alignFacsToCord,
     refOpLabel, resolveCrop, cutConflict, type PendingSent, type SentMark, shownCandidates, candSourceWord, hardPairChoices, candsShownOf, ctxWorthShowing, isDianHint, isStaleDone, readDoneAt, writeDoneAt, submitReview, itemFields, whyLabels, writeDone,
     type Box, type CellContext, type CordIndex, type DoneMap, type PendingCell, type ReadSlot, type ReviewChoice, type ShownCand,
-    loadProofIndexLive, canonicalProofVol, volTitle, proofState, versionKeys, chapterTitles, buildToc, isAllVol, mergedKey, rawA, type ProofingLoad, type TocEntry,
+    loadProofIndexLive, canonicalProofVol, volTitle, proofState, versionKeys, chapterTitles, buildToc, chapterStems, isAllVol, mergedKey, rawA, type ProofingLoad, type TocEntry,
     ALT_SHOW, releasedGroup, type AltCand, pickFields, type Pick,
     QUICK_GROUPS, GROUP_CHARS, quickPick, readDefer, writeDefer, type AiAnalysis,
     sameCharGroups, pairGroups, viewGroups, cellNoteHint, groupPick, submitReviewBatch, REVIEW_BATCH_MAX, type ReviewDraft, type SameCharGroup, type PairGroup,
@@ -1269,13 +1269,26 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
     const chapterTitle = merged ? '全部册合审' : first?.chapterTitle;
     const versionKey = merged ? undefined : first?.versionKey;
 
+    // 书文章目录里已发的册（各版本章目录的并集）：判「上没上站」以它为准，不看待审总表有没有列这一册；读不到给 null
+    const shippedVols = useCallback(async (): Promise<ReadonlySet<string> | null> => {
+        try {
+            const api = createTextApi(transport);
+            const keys = versionKeys(await api.getManifest(book));
+            const all = new Set<string>();
+            for (const key of keys) {
+                try { for (const f of chapterStems(await api.getIndex(book, key)) ?? []) all.add(f); } catch { /* 这个版本读不到就跳过 */ }
+            }
+            return all.size ? all : null;
+        } catch { return null; }
+    }, [book, transport]);
+
     // 目录：总表（各册剩余）＋章目录里的册名。取不到就不显示目录
     useEffect(() => {
         if (!BOOK_RE.test(book)) return;
         let cancelled = false;
         const api = createTextApi(transport);
         (async () => {
-            const index = await loadProofIndexLive(book);
+            const index = await loadProofIndexLive(book, shippedVols);
             let titles: Map<string, string> | undefined;
             try {
                 const key = versionKeys(await api.getManifest(book))[0];
@@ -1284,7 +1297,7 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
             if (!cancelled) setToc(buildToc(index, book, titles));
         })().catch(() => { /* 没有目录就没有 */ });
         return () => { cancelled = true; };
-    }, [book, transport]);
+    }, [book, transport, shippedVols]);
 
     useEffect(() => {
         if (!BOOK_RE.test(book) || !BOOK_RE.test(vol)) return setState('none');
@@ -1314,7 +1327,7 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
             return res.status === 'ok' ? res.pending.cells.filter(c => !!c.item && !known.has(c.item)).length : 0;
         };
         (async () => {
-            const index = await loadProofIndexLive(book);
+            const index = await loadProofIndexLive(book, shippedVols);
             // 地址里的册号位数与总表不同（/1、/01 而总表是 001）：换成总表的写法再载，投票、待审单都按同一个册号（用户 11-27 册号位数统一）
             const canon = merged ? vol : canonicalProofVol(index, book, vol);
             if (canon !== vol) {
@@ -1385,7 +1398,7 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
             if (!cancelled && !ready && !ended) setState(failed ? 'error' : 'none');
         })().catch(() => { if (!cancelled) setState('error'); });
         return () => { cancelled = true; };
-    }, [book, vol, merged, transport, reloadTick]);
+    }, [book, vol, merged, transport, reloadTick, shippedVols]);
 
     // 书影（IIIF manifest）：整页和裁图都要用；按册懒取，只取「选中格和当前页卡片」所在的册。失败不影响看字和提交
     const facsAsked = useRef<Set<string>>(new Set());

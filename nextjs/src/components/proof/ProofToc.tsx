@@ -33,7 +33,7 @@ function List({ vol, rows, showAll, onPick, onPickVol, live, hrefOf }: { vol: st
     const item = (key: string, to: string, label: string, right: React.ReactNode, cur: boolean, jumpVol?: string, unreleased?: boolean) => {
         const cls = 'flex w-full items-center justify-between gap-2 rounded px-2 py-1.5 text-left text-[14px] no-underline';
         const style = { color: 'var(--color-ink)', backgroundColor: cur ? 'var(--color-tint-2)' : undefined, fontWeight: cur ? 600 : 400 };
-        const inner = <><span className="truncate">{label}{unreleased && <span data-testid="toc-unreleased" className="ml-1.5 rounded px-1 text-[11px]" style={{ color: 'var(--color-ink-3)', backgroundColor: 'var(--color-tint-2)' }} title="这一册的书文还没上站，待审格先挂着；合审默认不含">未上站</span>}</span><span className="shrink-0 text-[13px] tabular-nums" style={{ color: 'var(--color-ink-3)' }}>{right}</span></>;
+        const inner = <><span className="flex min-w-0 items-center gap-1.5"><span className="truncate">{label}</span>{unreleased && <span data-testid="toc-unreleased" className="shrink-0 rounded px-1 text-[11px]" style={{ color: 'var(--color-ink-3)', backgroundColor: 'var(--color-tint-2)' }} title="这一册的书文还没上站，待审格先挂着；合审默认不含">未上站</span>}</span><span className="shrink-0 text-[13px] tabular-nums" style={{ color: 'var(--color-ink-3)' }}>{right}</span></>;
         // 合审里点某册：该册已载入且还有待审格＝滚到该册（不离开合审）；没载入（排在后面）或已审完＝照常跳到该册校对页
         return (
             <li key={key}>
