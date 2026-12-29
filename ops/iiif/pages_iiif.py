@@ -155,6 +155,7 @@ def main(argv=None):
     ap.add_argument('--force', action='store_true')
     ap.add_argument('--cos-width', type=int, help='bim:cos 整页图宽，须与 pages_bw_tier／src_bw_tier 上传时一致（缺省取书配置 src_w，再缺省 1600）')
     ap.add_argument('--report')
+    ap.add_argument('--rev', type=int, default=None, help='钉页表版本（缺省＝最新已发布版）。线上书文还在旧页表（换图页未落书文）的册，用与 cord 同一版出 manifest，免得框与图错位')
     a = ap.parse_args(argv)
 
     books = load_books()
@@ -181,7 +182,7 @@ def main(argv=None):
     report = {'book': a.book, 'volumes': {}}
     for v in vols:
         t0 = time.perf_counter()
-        table = S.load_page_table(v)
+        table = S.load_page_table(v, rev=a.rev)
         if table is None:
             raise SystemExit(f'❌ {a.book}/{v} 还没有 cv 页表（guji source register／ia 先登记）')
         if table.get('book_id') != a.book:

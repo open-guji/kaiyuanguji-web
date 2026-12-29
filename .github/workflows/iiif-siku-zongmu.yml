@@ -259,6 +259,8 @@ jobs:
           [ "$FORCE" = "true" ] && ARGS+=(--force)
           [ "$COS_TIER" = "true" ] && ARGS+=(--cos-tier)
           if [ "$BOOK" != "96mid1ogzk" ]; then
+            if ! [[ "$REV" =~ ^[0-9]*$ ]]; then echo "❌ rev 格式不对：$REV"; exit 1; fi
+            [ -n "$REV" ] && ARGS+=(--rev "$REV")
             python3 ops/iiif/pages_iiif.py --book "$BOOK" "${ARGS[@]}"
             exit 0
           fi
