@@ -130,6 +130,32 @@ describe('POST 校验', () => {
         expect((await fn.onRequestPost(post({ ...base, choice: 'ai_confirm_none', fmt: { kind: 'circle' } }))).status).toBe(400);
     });
 
+    it('切分调整 seg（12-29）：独立于 choice，形状合法才收、随票存下；非字不收；没带不存', async () => {
+        const rect = (x: number, y: number, w: number, h: number) => ({ top: [[x, y], [x + w, y]], bottom: [[x, y + h], [x + w, y + h]] });
+        const seg = { v: 1, mode: 'fine', space: 'page_px@top-left', wh: [1000, 1500], cells_sha: 'abc@alt', from: 'cut', orig: rect(100, 200, 80, 60),
+            top: [[100, 195], [140, 205], [180, 195]], bottom: [[100, 262], [180, 262]] };
+        const ok = await fn.onRequestPost(post({ ...base, choice: 'char', char: '二', seg }));
+        expect(ok.status).toBe(200);
+        expect(JSON.parse(store.get(crKeys()[0])!).seg).toEqual(seg);
+        inbox.reset();
+        expect((await fn.onRequestPost(post({ ...base, choice: 'cut', seg: { ...seg, extra: 1 } }))).status).toBe(200);
+        expect(JSON.parse(store.get(crKeys()[0])!).seg.extra).toBeUndefined();   // 只留白名单键
+        inbox.reset();
+        await fn.onRequestPost(post({ ...base, choice: 'char', char: '二' }));
+        expect(JSON.parse(store.get(crKeys()[0])!).seg).toBeUndefined();
+        for (const bad of [
+            { ...seg, v: 2 }, { ...seg, space: 'raw' }, { ...seg, mode: 'x' }, { ...seg, from: 'x' }, { ...seg, wh: [0, 10] },
+            { ...seg, top: [[100, 300], [180, 300]] },                       // 上边在下边以下
+            { ...seg, top: [[100, 195], [90, 205], [180, 195]] },            // x 不递增
+            { ...seg, bottom: [[120, 262], [180, 262]] },                    // 左边不竖直
+            { ...seg, top: [[100, -5], [180, -5]] },                         // 出页
+            { ...seg, orig: null }, 'seg',
+        ]) {
+            expect((await fn.onRequestPost(post({ ...base, choice: 'char', char: '二', seg: bad }))).status).toBe(400);
+        }
+        expect((await fn.onRequestPost(post({ ...base, choice: 'ai_confirm_none', seg }))).status).toBe(400);
+    });
+
     it('none 已停用：服务端拒收并提示刷新，不落票；「非字」发的 ai_confirm_none 照收，且不存字', async () => {
         const res = await fn.onRequestPost(post({ ...base, choice: 'none' }));
         expect(res.status).toBe(400);
@@ -558,6 +584,13 @@ describe('批量提交 votes（同字归并整组确认，12-22）', () => {
         const ids = inbox.ballots.map(b => `${b.vote.item}~${b.vote.ts}`);
         expect(ids).toHaveLength(6);
         expect(new Set(ids).size).toBe(3);
+    });
+
+    it('批量不收切分调整 seg（逐格卡才有编辑）', async () => {
+        const res = await fn.onRequestPost(postBatch({ aid: AID, votes: [vote(1), vote(2, { seg: { v: 1 } })] }));
+        const j = await json(res);
+        expect(j.results.map((r: { ok: boolean }) => r.ok)).toEqual([true, false]);
+        expect(j.results[1].error).toMatch(/seg/);
     });
 
     it('某票校验不过只影响它自己；顶层 aid 代每票的 aid；via 只认 group', async () => {

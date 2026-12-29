@@ -14,16 +14,18 @@ import { getJson } from '@/lib/text-file';
 import { loadFacsimile } from '@/lib/facsimile';
 import { displayImageUrl } from '@/lib/commons-warp';
 import CellCrop, { readingTierOf } from '@/components/proof/CellCrop';
+import { SegControls, type SegVote } from '@/components/proof/segedit';
+import type { Neighbor as SegNeighbor } from '@/components/proof/segedit/SegEditorDialog';
 import { canShow, cpLabel, puaShown, shownZi } from '@/lib/zi-display';
 import {
     isPlaceholder, isSegDefect, reasonGroupKey, reasonGroupLabel, actionGroupKey, actionGroupLabel, loadPendingDoc, contextAround, getAid, loadProofing, pageColOf, positionIndex, preselect, readDone, resolvePage, alignFacsToCord,
-    refOpLabel, resolveCrop, cutConflict, type PendingSent, type SentMark, shownCandidates, candSourceWord, hardPairChoices, candsShownOf, ctxWorthShowing, isDianHint, isStaleDone, readDoneAt, writeDoneAt, submitReview, itemFields, whyLabels, writeDone,
+    refOpLabel, resolveCrop, pageNeighbors, cutConflict, type PendingSent, type SentMark, shownCandidates, candSourceWord, hardPairChoices, candsShownOf, ctxWorthShowing, isDianHint, isStaleDone, readDoneAt, writeDoneAt, submitReview, itemFields, whyLabels, writeDone,
     type Box, type CellContext, type CordIndex, type DoneMap, type PendingCell, type ReadSlot, type ReviewChoice, type ShownCand,
     loadProofIndexLive, canonicalProofVol, volTitle, proofState, versionKeys, chapterTitles, buildToc, chapterStems, isAllVol, mergedKey, rawA, type ProofingLoad, type TocEntry,
     ALT_SHOW, releasedGroup, type AltCand, pickFields, type Pick,
     QUICK_GROUPS, GROUP_CHARS, quickPick, readDefer, writeDefer, type AiAnalysis,
     sameCharGroups, pairGroups, viewGroups, cellNoteHint, groupPick, submitReviewBatch, REVIEW_BATCH_MAX, type ReviewDraft, type SameCharGroup, type PairGroup,
-  type FrameGeom, type CellFmt,
+  type FrameGeom, type CellFmt, type CellCrop as CellCropInfo,
 } from '@/lib/proofing';
 
 /** 书影一页：阅读档、原图档地址与像素宽高 */
@@ -127,14 +129,16 @@ const BTN_CLASS = 'hover:brightness-95 active:brightness-90 disabled:hover:brigh
 interface CellRowProps {
     cell: PendingCell;
     imageUrl: string | null;
-    crop: { box: [number, number, number, number]; canvasWidth: number; estimated?: boolean; stale?: boolean; frame?: FrameGeom } | null;
+    crop: CellCropInfo | null;
+    /** 同页邻格的框（精细调整切分的对话框里做参照） */
+    neighbors?: () => SegNeighbor[];
     /** 没有框，但这一页在书影里（整页可看） */
     pageOnly?: boolean;
     done?: string;
     /** 后台提交最终失败的错误（该格已恢复为待审） */
     failedErr?: string;
     /** advance：提交后自动跳下一张（正常字符选字、或非正常字符点「确认」才跳） */
-    onSubmit: (cell: PendingCell, choice: ReviewChoice, char?: string, pick?: Pick, note?: string, advance?: boolean, alt?: string, worn?: boolean, fmt?: CellFmt, variant?: boolean) => Promise<string | null>;
+    onSubmit: (cell: PendingCell, choice: ReviewChoice, char?: string, pick?: Pick, note?: string, advance?: boolean, alt?: string, worn?: boolean, fmt?: CellFmt, variant?: boolean, seg?: SegVote) => Promise<string | null>;
     context: CellContext | null;
     pendingSet: Set<string>;
     selected: boolean;
@@ -388,7 +392,7 @@ function buildFmt(kind: FmtKind, machine: FmtKind, role: '' | 'stroke_count' | '
 
 const I_ICON: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 13, height: 13, borderRadius: '50%', border: '1px solid #b8a898', fontSize: 9, fontStyle: 'italic', color: '#8a7a68', cursor: 'help' };
 
-function CellRow({ cell, imageUrl, crop, pageOnly, done, failedErr, onSubmit, context, pendingSet, selected, onSelect, extra }: CellRowProps) {
+function CellRow({ cell, imageUrl, crop, neighbors, pageOnly, done, failedErr, onSubmit, context, pendingSet, selected, onSelect, extra }: CellRowProps) {
     const [custom, setCustom] = useState('');
     const [note, setNote] = useState('');
     const [busy, setBusy] = useState(false);
@@ -407,6 +411,8 @@ function CellRow({ cell, imageUrl, crop, pageOnly, done, failedErr, onSubmit, co
     const [fmtSpan, setFmtSpan] = useState(1);
     const [fmtNote, setFmtNote] = useState('');
     const [sentNote, setSentNote] = useState<string | null>(null);
+    // 调整切分（Sheldon 12-29，docs/审阅卡切分调整-设计.md）：和选字各自独立，改过就随这张票交 seg；非字（ai_confirm_none）不带
+    const [seg, setSeg] = useState<SegVote | undefined>(undefined);
     const lastPick = useRef<Pick | undefined>(undefined);
     const pre = useMemo(() => preselect(cell), [cell]);
     // 已提交的回应＝一个字（可无）＋单选组里的一项＋备注；每次提交把它们合起来重交一票（同格同人覆盖旧票）
@@ -423,7 +429,7 @@ function CellRow({ cell, imageUrl, crop, pageOnly, done, failedErr, onSubmit, co
         const a = choice === 'figure' || choice === 'unrec' ? [...n].slice(0, 60).join('') : '';   // 图形说明／认不出字的部件描述就写在下面的备注框里
         const fmt = choice === 'ai_confirm_none' ? undefined : buildFmt(fmtKind, machineFmt, fmtRole, fmtSpan, fmtNote);
         if (fmt === 'need_note') { setBusy(false); setErr('格式选了「其他」，请写一句是什么框'); return; }
-        const e = await onSubmit(cell, choice, noChar ? undefined : char, noChar ? undefined : pick, n || undefined, advance, a || undefined, wornOk && worn ? true : undefined, fmt, wornOk && variant ? true : undefined);
+        const e = await onSubmit(cell, choice, noChar ? undefined : char, noChar ? undefined : pick, n || undefined, advance, a || undefined, wornOk && worn ? true : undefined, fmt, wornOk && variant ? true : undefined, choice === 'ai_confirm_none' ? undefined : seg);
         setBusy(false);
         if (e) setErr(e);
         else setSentNote(n);
@@ -481,9 +487,9 @@ function CellRow({ cell, imageUrl, crop, pageOnly, done, failedErr, onSubmit, co
             {cell.prior && <div data-testid="recheck-prior" style={{ fontSize: 13, color: '#44403c', marginTop: -4 }}><b>已有判断</b>：{cell.prior.ts ? `${cell.prior.ts.slice(0, 10)} ` : ''}判为「{zis(cell.prior.c)}」。这次提交的选择会替代它</div>}
             <div style={{ display: 'flex', gap: 14, alignItems: 'flex-start', flexWrap: 'wrap' }}>
                 <div style={{ flexShrink: 0 }}>
-                    {segDefect && imageUrl && crop ? <CellCrop src={imageUrl} crop={crop} />
+                    {segDefect && imageUrl && crop ? <SegControls src={imageUrl} crop={{ ...crop, estimated: false }} neighbors={neighbors} disabled={busy} onChange={setSeg} />
                         : imageUrl && crop ? <div>
-                            <CellCrop src={imageUrl} crop={crop} estimated={crop.estimated} />
+                            <SegControls src={imageUrl} crop={crop} neighbors={neighbors} disabled={busy} onChange={setSeg} />
                             {crop.stale && <div data-testid="crop-stale" style={{ fontSize: 11, color: '#a60', maxWidth: 160 }}>框可能已过期（切分已更新），请以原图为准。</div>}
                             {crop.estimated && <div data-testid="crop-estimated" style={{ fontSize: 11, color: '#a60', maxWidth: 160 }}>这一格没有自己的坐标，橙色虚线是按同列相邻字推算的位置，仅供参考</div>}
                         </div>
@@ -1424,14 +1430,14 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
         if (nextDefer) writeDefer(book, v, nextDefer.filter(k => mine(k) && itemOf.has(k)).map(k => itemOf.get(k)!));
     }, [merged, book]);
 
-    type SubmitFields = { choice: ReviewChoice; char?: string; alt?: string; note?: string; pick?: Pick; worn?: boolean; variant?: boolean; fmt?: CellFmt; t?: number; via?: 'group' | 'pair' | 'pair_undo'; grp?: string; grp_n?: number; grp_shown?: string };
+    type SubmitFields = { choice: ReviewChoice; char?: string; alt?: string; note?: string; pick?: Pick; worn?: boolean; variant?: boolean; fmt?: CellFmt; seg?: SegVote; t?: number; via?: 'group' | 'pair' | 'pair_undo'; grp?: string; grp_n?: number; grp_shown?: string };
     /** 一格的提交内容；这格交不了（缺条目、字格编号与框冲突）返回错误文案 */
     const buildDraft = useCallback((cell: PendingCell, fields: SubmitFields): { draft: ReviewDraft } | { error: string } => {
         if (!cell.item) return { error: '这一格缺少条目编号，请刷新页面后再提交' };
         const info = loaded[volOf(cell)];
         const cut = info ? cutConflict(cell, info.order, info.pos) : { conflict: false };
         if (cut.conflict) return { error: '这一格的字格编号与框不是同一次切分的，已标为冲突、没有提交，请告知整理组' };
-        const { choice, char, alt, note, pick, worn, variant, fmt, t, via, grp, grp_n, grp_shown } = fields;
+        const { choice, char, alt, note, pick, worn, variant, fmt, seg, t, via, grp, grp_n, grp_shown } = fields;
         // 点的 cands 候选当时是否外显（非折叠）：与卡片同口径（己已巳卡给全部组内字，其余取 shownCandidates 的 top）
         const hardChars = hardPairChoices(cell);
         const hardN = hardChars?.length;
@@ -1440,7 +1446,7 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
         const candsShown = candsShownOf(hardChars ?? shownCandidates(cell).top.map(x => x.c));
         return { draft: { book, vol: volOf(cell), a: rawA(cell.a), ...itemFields(cell), ...(cut.uBox ? { u_box: cut.uBox } : {}), choice, ...(char ? { char } : {}), ...(choice === 'figure' && alt ? { alt } : {}), ...(choice === 'unrec' && alt ? { unk: alt } : {}), ...(cell.c ? { shown: cell.c } : {}),
             ...(t ? { t } : {}), ...(candsShown ? { cands_shown: candsShown } : {}), ...(via ? { via } : {}), ...(grp ? { grp } : {}), ...(grp_n ? { grp_n } : {}), ...(grp_shown ? { grp_shown } : {}),
-            ...(note ? { note } : {}), ...(worn ? { no_glyph_lib: true } : {}), ...(variant ? { approx: true } : {}), ...(fmt ? { fmt } : {}), ...(char ? pickFields(pick, cell.cands?.by, pickShown) : {}) } };
+            ...(note ? { note } : {}), ...(worn ? { no_glyph_lib: true } : {}), ...(variant ? { approx: true } : {}), ...(fmt ? { fmt } : {}), ...(seg ? { seg } : {}), ...(char ? pickFields(pick, cell.cands?.by, pickShown) : {}) } };
     }, [book, volOf, loaded]);
     const submitCell = useCallback((cell: PendingCell, fields: SubmitFields) => {
         const b = buildDraft(cell, fields);
@@ -1547,8 +1553,8 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
         return () => window.removeEventListener('beforeunload', h);
     }, [inflight]);
 
-    const onSubmit = useCallback(async (cell: PendingCell, choice: ReviewChoice, char?: string, pick?: Pick, note?: string, advance?: boolean, alt?: string, worn?: boolean, fmt?: CellFmt, variant?: boolean) => {
-        const e = submitOptimistic(cell, { choice, char, alt, note, pick, worn, variant, fmt });
+    const onSubmit = useCallback(async (cell: PendingCell, choice: ReviewChoice, char?: string, pick?: Pick, note?: string, advance?: boolean, alt?: string, worn?: boolean, fmt?: CellFmt, variant?: boolean, seg?: SegVote) => {
+        const e = submitOptimistic(cell, { choice, char, alt, note, pick, worn, variant, fmt, seg });
         if (e) return e;
         // 「只看还没回应的」勾着时，刚交上的这一张马上收起（用户 10-26）；在跳走之前先收，下一张照算
         if (advance) { setHiddenDone(prev => (prev.has(cell.a) ? prev : new Set(prev).add(cell.a))); setAdvanceFrom(cell.a); }   // 选了字或点「确认」自动跳到下一张没回应的（调研 A D1）
@@ -1978,7 +1984,7 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
                                     return <React.Fragment key={cell.a}>{head}<StackRow members={members} onSubmit={onSubmit} selected={sg.some(m => m.a === selected)} onSelect={setSel}
                                         onSplit={() => setSplitStacks(prev => new Set(prev).add(parseStackKey(cell.a)!.base))} /></React.Fragment>;
                                 }
-                                return <React.Fragment key={cell.a}>{head}<CellRow cell={cell} crop={crop} pageOnly={!crop && !!resolvePage(cell, vcord)} imageUrl={crop ? images.get(imgKey(v, crop.seq))?.hires ?? null : null} done={done[cell.a]} failedErr={failed[cell.a]} extra={renderExtra?.(cell)} onSubmit={onSubmit}
+                                return <React.Fragment key={cell.a}>{head}<CellRow cell={cell} crop={crop} neighbors={() => pageNeighbors(cell, vcord)} pageOnly={!crop && !!resolvePage(cell, vcord)} imageUrl={crop ? images.get(imgKey(v, crop.seq))?.hires ?? null : null} done={done[cell.a]} failedErr={failed[cell.a]} extra={renderExtra?.(cell)} onSubmit={onSubmit}
                                     context={info ? contextAround(info.order, info.pos, rawA(cell.a)) : null} pendingSet={info?.rawSet ?? EMPTY_SET} selected={cell.a === selected} onSelect={setSel} /></React.Fragment>;
                             })}
                         </ul>

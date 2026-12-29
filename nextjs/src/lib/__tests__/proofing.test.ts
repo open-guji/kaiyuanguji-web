@@ -2,7 +2,7 @@
  * @jest-environment node
  */
 import {
-    itemFields, parsePending, parseCord, alignFacsToCord, resolveCrop, estimateBox, resolvePage, cropRect, versionKeys, pickProofingChapter, loadProofing, submitReview, candsShownOf,
+    itemFields, parsePending, parseCord, parseCutLines, pageNeighbors, alignFacsToCord, resolveCrop, estimateBox, resolvePage, cropRect, versionKeys, pickProofingChapter, loadProofing, submitReview, candsShownOf,
     proposedChar, refCharOf, ocrUnbacked, groupable, sameCharGroups, groupPick, submitReviewBatch, evidenceDisputed, GROUP_EXCLUDED_CHARS, MIXED_USE_CHARS,
     parseExtras, noteHint, pairGroups, viewGroups, parseCands, pickFields, candSourceWord, hardPairChoices, parsePending, whyLabel, whyLabels, boxInCrop, shownCandidates, preselect, ctxWorthShowing, proofInvite,
     readingOrder, cutConflict, holdConflicts, chapterFileVariants, contextAround, attachPunct, positionIndex, pageColOf, classLabel, refOpLabel,
@@ -99,7 +99,7 @@ describe('cord / 裁剪', () => {
     it('按 a 查框与页序；pending 的 box 优先', () => {
         const c = parseCord(cord);
         const [x, y] = parsePending(pending).cells;
-        expect(resolveCrop(x, c)).toEqual({ box: [100, 200, 50, 60], seq: '0003', canvasWidth: 1000, canvasHeight: 1500 });
+        expect(resolveCrop(x, c)).toEqual({ box: [100, 200, 50, 60], seq: '0003', canvasWidth: 1000, canvasHeight: 1500, boxFrom: 'cord' });
         expect(resolveCrop(y, c)?.box).toEqual([10, 20, 30, 40]);
         expect(resolveCrop(x, null)).toBeNull();
         expect(resolveCrop({ a: '9:1:1' }, c)).toBeNull();
@@ -462,7 +462,7 @@ describe('真实 guji-cord 形状（96mid1ogzk vol02 第 3 页节选）', () => 
         const c = parseCord(real);
         expect(c.boxes.get('3:1:2')).toEqual([1858, 451, 163, 131]);
         expect(c.pages.get(3)).toEqual({ seq: '0003', width: 2345, height: 3122 });
-        expect(resolveCrop({ a: '3:1:1' }, c)).toEqual({ box: [1862, 332, 163, 128], seq: '0003', canvasWidth: 2345, canvasHeight: 3122 });
+        expect(resolveCrop({ a: '3:1:1' }, c)).toEqual({ box: [1862, 332, 163, 128], seq: '0003', canvasWidth: 2345, canvasHeight: 3122, boxFrom: 'cord' });
     });
     it('marks 里的非字格不当作字格', () => {
         expect(parseCord(real).boxes.size).toBe(2);
@@ -1257,5 +1257,36 @@ describe('holdConflicts：提交一定被挡的卡收起', () => {
         expect(holdConflicts(d, order)).toBe(d);
         const e = data([{ a: '1:1:2', u: 5 }]);
         expect(holdConflicts(e, [])).toBe(e);
+    });
+});
+
+describe('cord v0.5 切缝（cells[].cut）', () => {
+    const cord = { pages: [{ page: 3, canvas: { seq: '0003', width: 1000, height: 1500 }, cells_sha: 'S1',
+        cells: [
+            { a: '3:1:1', box: [100, 200, 50, 60], cut: { t: [[95, 190], [125, 198], [155, 190]], b: [[95, 265], [155, 265]] } },
+            { a: '3:1:2', box: [100, 270, 50, 60], cut: { t: [[95, 300], [90, 300]], b: [[95, 340], [155, 340]] } },
+            { a: '3:1:3', box: [100, 340, 50, 60] },
+        ] }] };
+    it('解析合法的 cut，坏的不收', () => {
+        const c = parseCord(cord);
+        expect(c.cuts?.get('3:1:1')?.t).toHaveLength(3);
+        expect(c.cuts?.has('3:1:2')).toBe(false);
+        expect(parseCutLines({ t: [[0, 0]], b: [[0, 1], [2, 1]] })).toBeNull();
+    });
+    it('框取自 cord 时卡上带切缝、来源与页指纹；条目自带框时不带切缝', () => {
+        const c = parseCord(cord);
+        const cr = resolveCrop({ a: '3:1:1' } as never, c)!;
+        expect(cr.boxFrom).toBe('cord');
+        expect(cr.cut?.b).toEqual([[95, 265], [155, 265]]);
+        expect(cr.pageSha).toBe('S1');
+        const own = resolveCrop({ a: '3:1:1', box: [1, 2, 3, 4] } as never, c)!;
+        expect(own.boxFrom).toBe('item');
+        expect(own.cut).toBeUndefined();
+    });
+    it('同页邻格：不含本格、带切缝', () => {
+        const n = pageNeighbors({ a: '3:1:2' }, parseCord(cord));
+        expect(n.map(x => x.a).sort()).toEqual(['3:1:1', '3:1:3']);
+        expect(n.find(x => x.a === '3:1:1')?.cut).toBeDefined();
+        expect(pageNeighbors({ a: '3:1:2' }, null)).toEqual([]);
     });
 });

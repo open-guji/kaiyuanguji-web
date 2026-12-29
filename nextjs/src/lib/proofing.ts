@@ -9,6 +9,7 @@
  *   - 原页图：IIIF 放大档（原宽无损 WebP），地址见 lib/facsimile.ts；页序取 cord `pages[].canvas.seq`。
  * 本模块只读、不抛：缺失、坏 JSON、字段未知都返回空/null，页面照常。
  */
+import type { SegVote } from '@/components/proof/segedit/shape';
 import { parseReason, reasonSpec, type PendingReason } from './pendingReasons';
 import { adaptCharCord } from 'book-index-ui';
 import { parseProof, type ProofCandidate } from '@/lib/proof';
@@ -845,6 +846,26 @@ export function parseFrame(raw: unknown): FrameGeom | null {
     return null;
 }
 
+/** 一格切分的上、下边（cord v0.5 `cells[].cut`）：两条折线，从左到右，canvas 坐标、左上原点；左右边是连端点的直线 */
+export interface CutLines { t: [number, number][]; b: [number, number][] }
+
+/** cord 的 `cut` → CutLines；坏数据（点数不对、x 不递增）返回 null */
+export function parseCutLines(raw: unknown): CutLines | null {
+    const o = asObject(raw);
+    const line = (l: unknown): [number, number][] | null => {
+        if (!Array.isArray(l) || l.length < 2 || l.length > 64) return null;
+        const out: [number, number][] = [];
+        for (const p of l) {
+            if (!Array.isArray(p) || p.length !== 2 || !p.every(v => typeof v === 'number' && Number.isFinite(v))) return null;
+            if (out.length && !(p[0] > out[out.length - 1][0])) return null;
+            out.push([p[0], p[1]]);
+        }
+        return out;
+    };
+    const t = line(o?.t), b = line(o?.b);
+    return t && b ? { t, b } : null;
+}
+
 export interface CordIndex {
     boxes: Map<string, Box>;
     /** 字格永久编号 u → 框（册内唯一；cord 的格带 `u` 才有）。格号会随主切分／alt-view 错开 1–2 格，有 u 先按 u 取框（12-23，脉经 1 册 11、14 页） */
@@ -853,6 +874,8 @@ export interface CordIndex {
     pageSha?: Map<number, string>;
     /** 格位 → 框几何（只有 cv 认出在框里的格才有） */
     frames?: Map<string, FrameGeom>;
+    /** 格位 → 切分的上下切缝（cord v0.5 `cells[].cut`，只有上或下边是折线的格才有；canvas 坐标、左上原点） */
+    cuts?: Map<string, CutLines>;
     /** 页序 → IIIF 页序与 canvas 宽高（坐标系的宽高，用来换算原图缩放、在整页上画框） */
     pages: Map<number, { seq: string; width: number; height: number }>;
     /** IIIF 册目录（canvas id `…/iiif/<书>/canvas/<册>/<页序>` 里的册，如 '01'）；URL 上的 vol01 不是它，取不到就是 null */
@@ -861,7 +884,7 @@ export interface CordIndex {
 
 /** cord.json（guji-cord）→ 格位到框、页到 IIIF 页序。坏数据不抛 */
 export function parseCord(raw: unknown): CordIndex {
-    const out: CordIndex = { boxes: new Map(), byU: new Map(), pageSha: new Map(), frames: new Map(), pages: new Map(), iiifVol: null };
+    const out: CordIndex = { boxes: new Map(), byU: new Map(), pageSha: new Map(), frames: new Map(), cuts: new Map(), pages: new Map(), iiifVol: null };
     const pages = asObject(raw)?.pages;
     for (const p of Array.isArray(pages) ? pages : []) {
         const po = asObject(p);
@@ -887,6 +910,8 @@ export function parseCord(raw: unknown): CordIndex {
             const raw = co ? (typeof co.fr === 'number' ? table[co.fr] : co.fr) : null;
             const fr = co && typeof co.a === 'string' ? parseFrame(raw) : null;
             if (co && fr) out.frames!.set(co.a as string, fr);
+            const cut = co && typeof co.a === 'string' && co.cut ? parseCutLines(co.cut) : null;
+            if (co && cut) out.cuts!.set(co.a as string, cut);
         }
     }
     return out;
@@ -933,6 +958,12 @@ export interface CellCrop {
     frame?: FrameGeom;
     /** 框可能已过期（条目带的框与 cord 页的切分指纹不等；或该页有两套切分、框是按格号取的）：卡上提示，不挡操作 */
     stale?: boolean;
+    /** 框从哪来：item＝条目旧型 box；cutbox＝条目带的框；cord＝发布的 cord（按 u 或格号）；est＝推算 */
+    boxFrom?: 'item' | 'cutbox' | 'cord' | 'est';
+    /** 这一格切分的上下切缝（cord v0.5 `cut`；只在框取自 cord 且不过期时带） */
+    cut?: CutLines;
+    /** cord 这页现行的切分指纹（`cells_sha`）；调整切分的票带上，下游判是否已重切 */
+    pageSha?: string;
 }
 
 /** 这一页在 cord 里的 IIIF 页序与 canvas 尺寸；没有框也能整页看图 */
@@ -995,7 +1026,10 @@ export function resolveCrop(cell: PendingCell, cord: CordIndex | null): CellCrop
         const stale = cell.box ? false
             : cut ? !!cell.cutbox?.cells_sha && !!sha && cell.cutbox.cells_sha !== sha
                 : !byU && !!sha && sha.includes('@alt');
-        return { box, seq: page.seq, canvasWidth: page.width, canvasHeight: page.height, ...(frame ? { frame } : {}), ...(stale ? { stale: true } : {}) };
+        const boxFrom = cell.box ? 'item' as const : cut ? 'cutbox' as const : 'cord' as const;
+        const cutLines = boxFrom === 'cord' && !stale ? cord.cuts?.get(byU?.a ?? ra) : undefined;
+        return { box, seq: page.seq, canvasWidth: page.width, canvasHeight: page.height, ...(frame ? { frame } : {}), ...(stale ? { stale: true } : {}),
+            boxFrom, ...(cutLines ? { cut: cutLines } : {}), ...(sha ? { pageSha: sha } : {}) };
     }
     // 格号不带 a/b 后缀、cord 只有 a／b 两个半格框（并排小字、备选列）：取两框外接，不要退回整列估位
     const pa = cord.boxes.get(`${ra}a`), pb = cord.boxes.get(`${ra}b`);
@@ -1003,10 +1037,24 @@ export function resolveCrop(cell: PendingCell, cord: CordIndex | null): CellCrop
         const bs = [pa, pb].filter((b): b is Box => !!b);
         const x0 = Math.min(...bs.map(b => b[0])), y0 = Math.min(...bs.map(b => b[1]));
         const x1 = Math.max(...bs.map(b => b[0] + b[2])), y1 = Math.max(...bs.map(b => b[1] + b[3]));
-        return { box: [x0, y0, x1 - x0, y1 - y0], seq: page.seq, canvasWidth: page.width, canvasHeight: page.height };
+        return { box: [x0, y0, x1 - x0, y1 - y0], seq: page.seq, canvasWidth: page.width, canvasHeight: page.height, boxFrom: 'cord', ...(sha ? { pageSha: sha } : {}) };
     }
     const est = estimateBox(ra, cord);
-    return est ? { box: est, seq: page.seq, canvasWidth: page.width, canvasHeight: page.height, estimated: true } : null;
+    return est ? { box: est, seq: page.seq, canvasWidth: page.width, canvasHeight: page.height, estimated: true, boxFrom: 'est', ...(sha ? { pageSha: sha } : {}) } : null;
+}
+
+/** 同页其他格的框与切缝（精细调整对话框里淡灰显示做参照）；不含本格 */
+export function pageNeighbors(cell: { a: string }, cord: CordIndex | null): { a: string; box: Box; cut?: CutLines }[] {
+    if (!cord) return [];
+    const ra = rawA(cell.a);
+    const pg = ra.split(':')[0];
+    const out: { a: string; box: Box; cut?: CutLines }[] = [];
+    for (const [a, box] of cord.boxes) {
+        if (a === ra || a.split(':')[0] !== pg) continue;
+        const cut = cord.cuts?.get(a);
+        out.push({ a, box, ...(cut ? { cut } : {}) });
+    }
+    return out;
 }
 
 /** 裁剪源矩形（原图像素）。natW 是实际加载到的原页图宽；四周留 pad 比例的边，夹在图内 */
@@ -1378,6 +1426,8 @@ export interface ReviewDraft {
     approx?: boolean;
     /** 格式（判字的第二部分，独立于 choice）：字外面的线框。none＝人认为没有框（撤 cv 误检）；没标不带 */
     fmt?: CellFmt;
+    /** 调整切分（seg/1，独立于 choice；docs/审阅卡切分调整-设计.md）：读者改过的这一格范围；没改不带 */
+    seg?: SegVote;
     /** 提交时页面显示的机器读字 */
     shown?: string;
     /** 字从哪儿点来（见 Pick）；带了字（char）才带 */
