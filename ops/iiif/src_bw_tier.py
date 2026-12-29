@@ -4,7 +4,7 @@
 
 用于合扫页的书：史記（988g3f0wsu，文淵閣本 DjVu，src `s1:0243_0007.tif`＝DjVu 第 7 页）、
 脉经（99k3i35yww，Commons PDF 内嵌 JP2 对开整页，src `s1:vol01_0004.jp2`＝PDF 第 4 页）。四庫總目仍用 wyg_src_tier.py --bw。
-单位阵页（源图＝页图）这里不管，走 pages_bw_tier.py。
+单位阵页（源图＝页图，如册末整页）按页表页图补出 srcbw/p<seq>（manifest 的 bim:cos 就是这个路径）。
 
 源件：页表 sources 里 key 对应的 commons_url（核 sha256）；DjVu 用 ddjvu 解 1-bit 前景，PDF 用 pdfimages 抽 JP2 再灰度＋Otsu 二值。
 一册传完就删源件，磁盘只留一册。需要 djvulibre-bin、poppler-utils。
@@ -124,6 +124,20 @@ def main(argv=None):
             n += 1
         for p in local.values():
             os.remove(p)
+        # 单位阵页（源图＝页图，如册末整页）：manifest 的 bim:cos 写成 srcbw/p<seq>，这里按页表页图补出，否则读者取到 404
+        ident = [p for p in table['pages'] if p['seq'] in meta['pages'] and pagemeta._identity(meta['pages'][p['seq']]['H'])]
+        if ident:
+            plan = [{'seq': p['seq'], 'sha256': p['sha256']} for p in ident]
+            S.fetch_pages(plan, a.cache)
+            for p in ident:
+                dest = os.path.join(a.out, pagemeta.cos_tier_key(a.book, v, pagemeta.page_slug(p['seq']), width))
+                os.makedirs(os.path.dirname(dest), exist_ok=True)
+                with Image.open(S.page_path(a.cache, p['sha256'])) as im:
+                    im.load()
+                    if p.get('w') and (im.width, im.height) != (p['w'], p['h']):
+                        raise SystemExit(f'❌ {a.book}/{v} {p["seq"]} 页图尺寸 {im.size} ≠ 页表 {(p["w"], p["h"])}')
+                    B.page_to_bw(im, width).save(dest, 'WEBP', lossless=True, quality=100, method=4)
+                n += 1
         report[v] = {'pages': n, 'seconds': round(time.perf_counter() - t0, 1)}
         print(f'{a.book}/{v}: {report[v]}', flush=True)
         if a.upload:
