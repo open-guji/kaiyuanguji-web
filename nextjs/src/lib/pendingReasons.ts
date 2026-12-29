@@ -143,7 +143,7 @@ export const PENDING_REASONS = {
         "hint": "判法给了一个字，但还差另一路（另一种判法或相邻字组）确认，请看这个字对不对",
         "ui": "confirm"
     },
-    // N01 near_form_guard：guard=conflict/never_match，或参校字与机器字／库候选前三构成手工形近表（cv NEVER_MATCH_FAMILIES）里的一对；仅疑问码 near_form（家族字碰巧在候选里）不算（A24 N01 深挖 11-06）；疑问码 iron_near_pair（cv v0.12.16 铁形近对降级，evidence.iron_near_pair={partner,gap,ref}）直接算
+    // N01 near_form_guard：guard=conflict/never_match，或参校字与机器字／库候选前三构成手工形近表（cv NEVER_MATCH_FAMILIES）里的一对；仅疑问码 near_form（家族字碰巧在候选里）不算（A24 N01 深挖 11-06）；疑问码 iron_near_pair（cv v0.12.16 铁形近对降级，evidence.iron_near_pair={partner,gap,ref}）、ctx_oppose（cv 4b 语料上下文模型以 ≥0.99 的把握选同组另一字、两字字形分差 ≤0.01，evidence.ctx_oppose={char,p,gap,ctx,seen}）、near_agree_conflict、pair_clf_opposite、pair_clf_oppose、no_exemplar（与 cv char_decide_reasons._near_form 对齐）直接算
     "near_form_guard": {
         "code": "N01",
         "category": "near_form",
@@ -305,6 +305,15 @@ export const PENDING_REASONS = {
         "hint": "文本对位没给这格标签、整理本字只来自坐标对位，机器字和它不同；坐标对位的参校字只是位置猜测，不可当证据，按「无参校·单证据」看图（全唐文 12-11 抽 23 格参校字 0 次对；机器字对约三成，其余机器错、切分问题或文意组），不是真异文",
         "ui": "pick"
     },
+    // X08 excl_page_changed：doubt excl_page_changed（cv v0.12.46：排除行带 page_sha256、与现行页图不符的人裁行；规则行摘要不符只是不再排除，不进待审）
+    "excl_page_changed": {
+        "code": "X08",
+        "category": "review",
+        "route": "human",
+        "label": "页图换过",
+        "hint": "这一格以前被人排除过，但所在页的原图换过了，请看一眼现在的图",
+        "ui": "pick"
+    },
     // X01 ruling_conflict：doubt=src_code_conflict（cv#938）；人裁的机器不能降，单列出卡；另收旧人裁绑丢、旧裁字与本格字对不上（锚点漂移，human_unbound，原落 L04；A23 11-07）
     "ruling_conflict": {
         "code": "X01",
@@ -339,15 +348,6 @@ export const PENDING_REASONS = {
         "route": "human",
         "label": "机器改了字",
         "hint": "这一轮机器改了人工审定过的字，请确认",
-        "ui": "pick"
-    },
-    // X04 recheck：recheck=true（其余复审原因，含旧裁与新票不一致）
-    "recheck": {
-        "code": "X04",
-        "category": "review",
-        "route": "human",
-        "label": "复审",
-        "hint": "上一单留下的格，请照书影核定",
         "ui": "pick"
     },
     // X06 evict_recheck：doubt 码 evict_review（cv seed_admit 撤库重审闸，库内刻例审阅卡上人点了撤库），且不在切分线核无误清单里，也没有别的切坏证据（并格、碎片、jiazhu_uneven）。原归 seg_defect 细分 evict_review：撤库的理由多半是库例标错字或切坏，不是这一格的框坏；去向是库线复核（全唐文 w24 061–072：seg_defect 34 格里 13 格是它，11 格机器＝参校、分 ≥0.97）
@@ -424,7 +424,8 @@ export const REASON_CATEGORIES: Record<string, string> = {
 export const PENDING_REASON_RENAMED: Record<string, PendingReason> = {
     "ref_replaced": "ref_ocr_diff",
     "ref_mismatch": "ref_final_diff",
-    "group_form_open": "variant_form_open"
+    "group_form_open": "variant_form_open",
+    "recheck": "unknown"
 };
 export const REASON_ROUTES: Record<string, string> = {
     "human": "一定人审",
