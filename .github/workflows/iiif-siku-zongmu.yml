@@ -80,6 +80,10 @@ on:
         description: '国内单版整页（A20 方案 书影单版WebP）：不切片，只把整页图转 1600 宽 1-bit 无损 WebP 传到 iiif/<书>/<册>/srcbw/…。四庫總目从 DjVu（wyg_src_tier.py --bw，rev 必填）；别的书从页表页图（pages_bw_tier.py）。用 vols／upload／force，其余输入无效'
         type: boolean
         default: false
+      match_cord:
+        description: '自做书（pages 源）：按书文（线上 cord）每页的图 sha 选页表版——书文里有的页已换新图、有的还是旧图的册，与底版（rev 或最新版）不同的页换用与书文同图的最新一版。出完仍要 renumber'
+        type: boolean
+        default: false
       list_old_tiers:
         description: '只读 dry-run：不切片，列出各书 COS 旧档（300／1200／原宽／src 2400）的对象数与 GB，建议删的键清单作工件（ops/cos_old_tiers.py）。book 填一个书 id，或填 all＝八本（四庫總目、全唐文、北行日錄、史記、脈經、前漢書、朱楓林集、蘇溪漁隱）。不删任何东西'
         type: boolean
@@ -241,6 +245,7 @@ jobs:
           FORCE: ${{ inputs.force }}
           SOURCE: ${{ inputs.source }}
           BOOK: ${{ inputs.book }}
+          MATCH_CORD: ${{ inputs.match_cord }}
           REV: ${{ inputs.rev }}
           IMAGE_SEG: ${{ inputs.image_seg }}
           NO_IA: ${{ inputs.no_ia }}
@@ -261,6 +266,7 @@ jobs:
           if [ "$BOOK" != "96mid1ogzk" ]; then
             if ! [[ "$REV" =~ ^[0-9]*$ ]]; then echo "❌ rev 格式不对：$REV"; exit 1; fi
             [ -n "$REV" ] && ARGS+=(--rev "$REV")
+            [ "$MATCH_CORD" = "true" ] && ARGS+=(--match-cord)
             python3 ops/iiif/pages_iiif.py --book "$BOOK" "${ARGS[@]}"
             exit 0
           fi

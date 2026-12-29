@@ -88,6 +88,29 @@ class PagesIiif(unittest.TestCase):
         coll = m.build_collection(meta, {'01'})
         self.assertEqual(coll['items'][0]['id'], man['id'])
 
+    def test_match_cord_revs(self):
+        """书文某页图与底版不同：取与书文同图的最高一版；谁都对不上的页记 none；暂存版不算。"""
+        import json as _j
+        tabs = {1: {'rev': 1, 'pages': [{'page': 1, 'sha256': 'a'}, {'page': 2, 'sha256': 'b'}, {'page': 3, 'sha256': 'c'}]},
+                2: {'rev': 2, 'pages': [{'page': 1, 'sha256': 'a'}, {'page': 2, 'sha256': 'b2'}, {'page': 3, 'sha256': 'c2'}]},
+                3: {'rev': 3, 'status': 'staged', 'pages': [{'page': 1, 'sha256': 'a'}, {'page': 2, 'sha256': 'b'}, {'page': 3, 'sha256': 'c3'}]}}
+        cord = {'pages': [{'page': 1, 'image': {'sha256': 'a'}}, {'page': 2, 'image': {'sha256': 'b'}}, {'page': 3, 'image': {'sha256': 'zz'}}]}
+
+        class FakeS:
+            PUBLIC_BASE = 'x'
+
+            @staticmethod
+            def http_get(url):
+                if url.split('?')[0].endswith('index.json'):
+                    return (_j.dumps({'chapters': [{'n': 1, 'cord_file': '01.cord.json'}]}).encode(),)
+                return (_j.dumps(cord).encode(),)
+
+            @staticmethod
+            def load_page_table(vol, rev=None):
+                return tabs.get(rev)
+        r = m.match_cord_revs('b', '01', tabs[2], FakeS)   # 底版 r2：第 2 页书文是 b（r1 的图）
+        self.assertEqual(r, {'pick': {2: 1}, 'none': [3]})
+
     def test_three_digit_vol_and_seq_by_page(self):
         # 全唐文：册号 3 位、页表 seq 从 0002 起且有跳号 → 书影目录用 '005'，canvas 页序按 page 编，与 cord 对上
         s.BOOK_ID = '995ejelvk0'

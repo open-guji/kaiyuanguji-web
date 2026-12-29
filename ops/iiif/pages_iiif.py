@@ -139,6 +139,36 @@ def build_collection(meta, vols_present):
     }
 
 
+def match_cord_revs(book, vol, base, S):
+    """书文（线上 cord）每页的图 sha 对各版页表：与底版不同的页，取与书文同图的最高一版。
+    返回 {'pick': {页: rev}, 'none': [页]}（none＝没有任何版与书文同图）。"""
+    idx = json.loads(S.http_get(f'{S.PUBLIC_BASE}/current/items/{book}/default/index.json?t={os.getpid()}')[0])
+    ch = next(c for c in idx['chapters'] if int(c['n']) == int(vol))
+    cord = json.loads(S.http_get(f'{S.PUBLIC_BASE}/current/items/{book}/default/{ch["cord_file"]}?t={os.getpid()}')[0])
+    want = {p['page']: p['image']['sha256'] for p in cord['pages']}
+    tabs = {}
+    n = 1
+    while True:
+        t = S.load_page_table(vol, rev=n)
+        if t is None:
+            break
+        n += 1
+        if t.get('status') == 'staged':
+            continue   # 暂存版不算
+        tabs[t['rev']] = {p['page']: p['sha256'] for p in t['pages'] if isinstance(p.get('page'), int)}
+    base_sha = {p['page']: p['sha256'] for p in base['pages'] if isinstance(p.get('page'), int)}
+    pick, none = {}, []
+    for pg, sha in sorted(want.items()):
+        if base_sha.get(pg) == sha:
+            continue
+        ok = [r for r, t in tabs.items() if t.get(pg) == sha]
+        if ok:
+            pick[pg] = max(ok)
+        else:
+            none.append(pg)
+    return {'pick': pick, 'none': none}
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--book', required=True, help='book-index 书 id（pages-books.json 里要有）')
@@ -155,6 +185,7 @@ def main(argv=None):
     ap.add_argument('--force', action='store_true')
     ap.add_argument('--cos-width', type=int, help='bim:cos 整页图宽，须与 pages_bw_tier／src_bw_tier 上传时一致（缺省取书配置 src_w，再缺省 1600）')
     ap.add_argument('--report')
+    ap.add_argument('--match-cord', action='store_true', help='按书文（线上 cord）每页的图 sha 选页表版：与底版不同的页换用与书文同图的最新一版（书文有的页换了图、有的没换的册）')
     ap.add_argument('--rev', type=int, default=None, help='钉页表版本（缺省＝最新已发布版）。线上书文还在旧页表（换图页未落书文）的册，用与 cord 同一版出 manifest，免得框与图错位')
     a = ap.parse_args(argv)
 
@@ -191,41 +222,64 @@ def main(argv=None):
         if any(len(p['seq']) != 4 for p in table['pages']):
             print(f'  ⚠ {a.book}/{v} 页表带半叶后缀，本脚本出的 manifest 会是半叶编号，与 cord 页序对不上；'
                   '上传后请用「renumber」开关（ops/iiif/renumber_manifest.py）改成页序编号，见 docs/iiif-canvas-seq-unify.md', file=sys.stderr)
-        r = S.slice_volume(v, {'ia': None}, {}, out, cache, None, a.jobs, table=seq_by_page(table))
-        if not a.no_pagemeta:
-            # canvas 的 seq 是页号（seq_by_page），旁车按页表原 seq 存：先建对照
-            orig = {f'{p["page"]:04d}': p['seq'] for p in table['pages'] if isinstance(p.get('page'), int)}
-            r['stats']['pagemeta'] = S.attach_pagemeta(table, v, r['canvases'], by_seq=orig, with_src_tier=a.src_tier)
-        if a.cos_tier:
-            # 单页扫描书：源图＝页图，整页图路径段按页表 seq（pages_bw_tier.py 同一规矩）；不依赖旁车
-            tp = {p['seq']: p for p in table['pages']}
-            back = {f'{p["page"]:04d}': p['seq'] for p in table['pages'] if isinstance(p.get('page'), int)}
-            sc = S.pagemeta.load_pagemeta(table, S.PAGES_BASE, v, S.http_get)   # 合扫页的书（史記、脉经）按旁车的源图出；单位阵页按页图
-            ledger = S.pagemeta.load_cos_ledger(table, S.PAGES_BASE, v, S.http_get)   # manager 的账优先；没账（或没这页）照旧按旁车算
-            for c in r['canvases']:
-                tseq = back.get(c['seq'], c['seq'])
-                led = S.pagemeta.bim_cos_from_ledger(ledger, tseq, S.public_url)
-                if led:
-                    c['bim_cos'] = led
-                    continue
-                e = (sc or {}).get('pages', {}).get(tseq)
-                if e is not None and not S.pagemeta._identity(e['H']):
-                    c['bim_cos'] = S.pagemeta.bim_cos(e, S.public_url, a.book, v, cos_w)
-                else:
-                    c['bim_cos'] = S.pagemeta.bim_cos_page(tseq, tp[tseq]['w'], tp[tseq]['h'], S.public_url, a.book, v, cos_w)
-        n_commons = 0
-        if not a.no_commons:
-            import commons_warp as CW
-            import commons_manifest as CM
-            sc_all = S.pagemeta.load_pagemeta(table, S.PAGES_BASE, v, S.http_get)
-            fake = [{'id': f'x/{c["seq"]}', 'width': c['width'], 'height': c['height']} for c in r['canvases']]
-            attribution = vol_source(meta, v) + '，Wikimedia Commons' if 'Commons' not in vol_source(meta, v) else vol_source(meta, v)
-            for c, (_, p) in zip(r['canvases'], CM.canvas_page_map(table, fake)):
-                if p is not None and (int(p['w']), int(p['h'])) == (int(c['width']), int(c['height'])):
-                    cm = CW.canvas_commons_generic(table, p, ((sc_all or {}).get('pages') or {}).get(p['seq']), attribution)
-                    if cm:
-                        c['bim_commons'] = cm
-                        n_commons += 1
+        def build(table):
+            r = S.slice_volume(v, {'ia': None}, {}, out, cache, None, a.jobs, table=seq_by_page(table))
+            if not a.no_pagemeta:
+                # canvas 的 seq 是页号（seq_by_page），旁车按页表原 seq 存：先建对照
+                orig = {f'{p["page"]:04d}': p['seq'] for p in table['pages'] if isinstance(p.get('page'), int)}
+                r['stats']['pagemeta'] = S.attach_pagemeta(table, v, r['canvases'], by_seq=orig, with_src_tier=a.src_tier)
+            if a.cos_tier:
+                # 单页扫描书：源图＝页图，整页图路径段按页表 seq（pages_bw_tier.py 同一规矩）；不依赖旁车
+                tp = {p['seq']: p for p in table['pages']}
+                back = {f'{p["page"]:04d}': p['seq'] for p in table['pages'] if isinstance(p.get('page'), int)}
+                sc = S.pagemeta.load_pagemeta(table, S.PAGES_BASE, v, S.http_get)   # 合扫页的书（史記、脉经）按旁车的源图出；单位阵页按页图
+                ledger = S.pagemeta.load_cos_ledger(table, S.PAGES_BASE, v, S.http_get)   # manager 的账优先；没账（或没这页）照旧按旁车算
+                for c in r['canvases']:
+                    tseq = back.get(c['seq'], c['seq'])
+                    led = S.pagemeta.bim_cos_from_ledger(ledger, tseq, S.public_url)
+                    if led:
+                        c['bim_cos'] = led
+                        continue
+                    e = (sc or {}).get('pages', {}).get(tseq)
+                    if e is not None and not S.pagemeta._identity(e['H']):
+                        c['bim_cos'] = S.pagemeta.bim_cos(e, S.public_url, a.book, v, cos_w)
+                    else:
+                        c['bim_cos'] = S.pagemeta.bim_cos_page(tseq, tp[tseq]['w'], tp[tseq]['h'], S.public_url, a.book, v, cos_w)
+            n_commons = 0
+            if not a.no_commons:
+                import commons_warp as CW
+                import commons_manifest as CM
+                sc_all = S.pagemeta.load_pagemeta(table, S.PAGES_BASE, v, S.http_get)
+                fake = [{'id': f'x/{c["seq"]}', 'width': c['width'], 'height': c['height']} for c in r['canvases']]
+                attribution = vol_source(meta, v) + '，Wikimedia Commons' if 'Commons' not in vol_source(meta, v) else vol_source(meta, v)
+                for c, (_, p) in zip(r['canvases'], CM.canvas_page_map(table, fake)):
+                    if p is not None and (int(p['w']), int(p['h'])) == (int(c['width']), int(c['height'])):
+                        cm = CW.canvas_commons_generic(table, p, ((sc_all or {}).get('pages') or {}).get(p['seq']), attribution)
+                        if cm:
+                            c['bim_commons'] = cm
+                            n_commons += 1
+            return r, n_commons
+
+        r, n_commons = build(table)
+        if a.match_cord:
+            # 书文（cord）里有的页是换图后的新页表版、有的还是旧版：按每页图 sha 在各版页表里找与书文同图的最新一版，
+            # 与底版不同的页用那一版的页表单独出 canvas（旁车、COS 账、Commons 都按那一版）换进去
+            over = match_cord_revs(a.book, v, table, S)
+            by_rev = {}
+            for pg, rv in over['pick'].items():
+                by_rev.setdefault(rv, []).append(pg)
+            pos = {p['page']: i for i, p in enumerate(table['pages']) if isinstance(p.get('page'), int)}
+            for rv, pgs in sorted(by_rev.items()):
+                t2 = S.load_page_table(v, rev=rv)
+                if [p['page'] for p in t2['pages']] != [p['page'] for p in table['pages']]:
+                    raise SystemExit(f'❌ {a.book}/{v} 页表 r{rv:03d} 与 r{table["rev"]:03d} 的页序不同，不能按页换版')
+                r2, _ = build(t2)
+                for pg in pgs:
+                    r['canvases'][pos[pg]] = r2['canvases'][pos[pg]]
+                print(f'  ↪ 按书文换用页表 r{rv:03d} 的页：{sorted(pgs)}', flush=True)
+            if over['none']:
+                print(f'  ⚠ 这些页的书文图不在任何已发布页表里，保持底版 r{table["rev"]:03d}：{over["none"]}', file=sys.stderr)
+            r['stats']['match_cord'] = {'换版页': {str(k): sorted(v_) for k, v_ in by_rev.items()}, '无匹配页': over['none']}
         r['stats'].update(page_table=f'r{table["rev"]:03d}', wall_s=round(time.perf_counter() - t0, 1), commons=n_commons)
         with open(os.path.join(out, S.manifest_key(v)), 'w', encoding='utf-8') as f:
             man = build_manifest(meta, v, r['canvases'], table)
