@@ -978,14 +978,6 @@ export function estimateBox(a: string, cord: CordIndex): Box | null {
 }
 
 /** 这一格能不能裁图：条目自带 box 优先；其次 cord 里按 u 找（有 u 且 cord 的格带 u）；再按格号；页序只能来自 cord，缺了就不裁 */
-/** 两框交叠占较小那个框的比例（0–1）。一个框整个落在另一个里面（半格框在整格框里）＝1 */
-function overlapOfSmaller(a: Box, b: Box): number {
-    const w = Math.min(a[0] + a[2], b[0] + b[2]) - Math.max(a[0], b[0]);
-    const h = Math.min(a[1] + a[3], b[1] + b[3]) - Math.max(a[1], b[1]);
-    const small = Math.min(a[2] * a[3], b[2] * b[3]);
-    return w > 0 && h > 0 && small > 0 ? (w * h) / small : 0;
-}
-
 export function resolveCrop(cell: PendingCell, cord: CordIndex | null): CellCrop | null {
     if (!cord) return null;
     const ra = rawA(cell.a);
@@ -994,10 +986,7 @@ export function resolveCrop(cell: PendingCell, cord: CordIndex | null): CellCrop
     const pageNo = Number(ra.split(':')[0]);
     const sha = cord.pageSha?.get(pageNo);
     const byU = typeof cell.u === 'number' && Number.isInteger(cell.u) ? cord.byU?.get(cell.u) : undefined;
-    let cut = cell.box ? null : cutBoxToBox(cell.cutbox, page.width, page.height);
-    // 条目带的框是按旧切分取的、又和现行书文同一号（u）的字块基本不重叠：它指着别处，读者会照着别的字作答 → 改用现行框
-    if (cut && byU && Number(byU.a.split(':')[0]) === pageNo && !!sha && !!cell.cutbox?.cells_sha && cell.cutbox.cells_sha !== sha
-        && overlapOfSmaller(cut, byU.box) < 0.6) cut = null;
+    const cut = cell.box ? null : cutBoxToBox(cell.cutbox, page.width, page.height);
     const box = cell.box ?? cut ?? byU?.box ?? cord.boxes.get(ra);
     if (box) {
         const frame = cut ? undefined : cord.frames?.get(cell.box ? ra : byU?.a ?? ra);
