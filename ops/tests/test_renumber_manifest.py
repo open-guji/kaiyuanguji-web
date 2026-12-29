@@ -36,6 +36,20 @@ class Renumber(unittest.TestCase):
         self.assertEqual(c0['label'], {'zh': ['第 1 頁']})
         self.assertEqual(man['items'][0]['id'].rsplit('/', 1)[1], '0006a')   # 不改入参
 
+    def test_cos_body_specific_resource(self):
+        """cos_tier 出的 manifest：主图是 SpecificResource（source.id 指 srcbw/s1-…-tif），叶号取 bim:leaf。"""
+        def cv(seg, leaf, part):
+            c = canvas(seg, 100, 100)
+            c['items'][0]['items'][0]['body']['items'] = [{
+                'type': 'SpecificResource', 'source': {'id': f'{BASE}/srcbw/s1-0249-0215-tif/full/1600,/0/default.webp'}}]
+            c['bim:leaf'] = {'leaf': leaf, 'part': part}
+            return c
+        man = {'items': [cv('0215a', 215, 'a'), cv('0215c', 215, 'c')]}
+        new, st = m.renumber(man, cord_pages((100, 100), (100, 100)))
+        self.assertEqual(st, 'ok')
+        self.assertEqual([c['id'].rsplit('/', 1)[1] for c in new['items']], ['0001', '0002'])
+        self.assertEqual(new['items'][1]['bim:leaf'], {'leaf': 215, 'part': 'c'})
+
     def test_idempotent_skip(self):
         man = {'items': [canvas('0001', 10, 10), canvas('0002', 10, 10)]}
         new, st = m.renumber(man, cord_pages((10, 10), (10, 10)))
