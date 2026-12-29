@@ -234,6 +234,9 @@ def main(argv=None):
                 back = {f'{p["page"]:04d}': p['seq'] for p in table['pages'] if isinstance(p.get('page'), int)}
                 sc = S.pagemeta.load_pagemeta(table, S.PAGES_BASE, v, S.http_get)   # 合扫页的书（史記、脉经）按旁车的源图出；单位阵页按页图
                 ledger = S.pagemeta.load_cos_ledger(table, S.PAGES_BASE, v, S.http_get)   # manager 的账优先；没账（或没这页）照旧按旁车算
+                if sc is None and ledger is None and any(len(p['seq']) != 4 for p in table['pages']):
+                    # 拆页（半叶后缀）的页表没有旁车也没有 COS 账：整页图的键只能猜成逐页 p<seq>，桶里没有，读者会全 404
+                    raise SystemExit(f'❌ {a.book}/{v} 页表 r{table["rev"]:03d} 没有页面范围旁车和 COS 账（guji source cos-tier 还没给这一版出），cos_tier 会写出 404 的图地址，不发')
                 for c in r['canvases']:
                     tseq = back.get(c['seq'], c['seq'])
                     led = S.pagemeta.bim_cos_from_ledger(ledger, tseq, S.public_url)
