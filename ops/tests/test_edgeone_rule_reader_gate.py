@@ -14,9 +14,12 @@ class Gate(unittest.TestCase):
             self.assertTrue(g.is_gated(UA % f'{v}.0.0.0', None, '/item/d59gebjqoxmi'), v)
         self.assertTrue(g.is_gated(UA % '154.0.0.0', '', '/read/d59fyhlydfy9/1'))
 
-    def test_linux_156_crawler_only(self):
+    def test_linux_crawlers_only(self):
         lx = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) %s Safari/537.36'
         self.assertTrue(g.is_gated(lx % 'Chrome/156.0.0.0', None, '/read/d59fyhlydfy9/1'))
+        self.assertTrue(g.is_gated(lx % 'Chrome/159.0.0.0', None, '/item/x'))
+        self.assertFalse(g.is_gated(lx % 'Chrome/159.0.0.0', 'https://www.google.com/', '/item/x'))
+        self.assertFalse(g.is_gated(lx % 'Chrome/159.0.0.0', None, '/catalog'))
         self.assertFalse(g.is_gated(lx % 'Chrome/156.0.0.0', 'https://www.google.com/', '/item/x'))
         for v in ('Chrome/155.0.0.0', 'Chrome/158.0.0.0', 'HeadlessChrome/151.0.7922.34', 'Chrome/156.0.8000.1'):
             self.assertFalse(g.is_gated(lx % v, None, '/item/x'), v)
