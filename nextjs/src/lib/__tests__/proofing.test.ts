@@ -142,6 +142,15 @@ describe('cord / 裁剪', () => {
         expect(tl.box).toEqual([10, 20, 30, 40]);
         expect(resolveCrop({ a: '11:1:1', cutbox: { space: 'weird', bbox: [1, 2, 3, 4] } } as unknown as PendingCell, c)?.box).toEqual([2198, 699, 171, 163]);
     });
+    it('条目框按旧切分取、又和同一号的现行框基本不重叠：改用现行框；半格框在整格框里不换', () => {
+        const c = parseCord({ pages: [{ page: 11, cells_sha: 'NEW', canvas: { seq: '0011', width: 1000, height: 1500 },
+            cells: [{ a: '11:1:1', u: 5, box: [500, 100, 100, 100] }] }] });
+        const card = (bbox: number[], sha: string) => ({ a: '11:1:1', u: 5, cutbox: { space: 'page_px@top-left', bbox, cells_sha: sha } }) as unknown as PendingCell;
+        expect(resolveCrop(card([420, 110, 120, 90], 'OLD'), c)?.box).toEqual([500, 100, 100, 100]);        // 指到隔壁去了
+        expect(resolveCrop(card([420, 110, 120, 90], 'OLD'), c)?.stale).toBeUndefined();
+        expect(resolveCrop(card([550, 100, 50, 100], 'OLD'), c)?.box).toEqual([550, 100, 50, 100]);         // 右半格
+        expect(resolveCrop(card([420, 110, 120, 90], 'NEW'), c)?.box).toEqual([420, 110, 120, 90]);         // 切分没变：信条目框
+    });
     it('parseExtras 收 cutbox，形状不对不收；旧 cord（没有 cells_sha）不提示', () => {
         expect(parseExtras({ cutbox: { space: 'page_px@top-left', bbox: [1, 2, 3, 4], cells_sha: 'x' } }).cutbox).toEqual({ space: 'page_px@top-left', bbox: [1, 2, 3, 4], cells_sha: 'x' });
         expect(parseExtras({ cutbox: { space: 'page_px@top-left', bbox: [1, 2, 3] } }).cutbox).toBeUndefined();
