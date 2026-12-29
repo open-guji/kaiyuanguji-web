@@ -7,6 +7,8 @@ import { useEffect, useRef, useState } from 'react';
 import { commonsResolver } from '@/lib/commons-warp';
 import { boxInCrop, cropRect, type FrameGeom } from '@/lib/proofing';
 import { eraseThinLines, frameBand, keepBox } from '@/lib/frame-erase';
+import { dimOutside, strokeCut, strokeShape, type CropView } from './segedit/geom';
+import type { SegShape } from './segedit/shape';
 
 const imageCache = new Map<string, Promise<HTMLImageElement | null>>();
 
@@ -71,15 +73,31 @@ export const BIG_CARD = 120;
 export const PAD_SMALL = 0.35;
 export const PAD_BIG = 0.5;
 export const OUTSIDE_DIM = 0.3;
+/** 读者调整过的切分范围画绿色 */
+export const EDIT_COLOR = 'rgba(21,128,61,0.95)';
 
 /** 只负责把整页图的一块画出来，不读回像素。裁图带四周方便认字，红框标出这一格实际识别的范围（用户 2026-10-20） */
-export default function CellCrop({ src, crop, estimated, size = 160, onResult }: { /** 画好了（true）或图没取到（false）时通知一次；整簇确认靠它把没图的格挡在外面 */ onResult?: (ok: boolean) => void; src: string; crop: { box: [number, number, number, number]; canvasWidth: number; frame?: FrameGeom }; estimated?: boolean; size?: number }) {
+export default function CellCrop({ src, crop, estimated, size = 160, onResult, cut, edit, onView }: {
+    /** 画好了（true）或图没取到（false）时通知一次；整簇确认靠它把没图的格挡在外面 */ onResult?: (ok: boolean) => void;
+    src: string; crop: { box: [number, number, number, number]; canvasWidth: number; frame?: FrameGeom }; estimated?: boolean; size?: number;
+    /** 机器切分的上下切缝（cord `cut`，页坐标）：在红框之外画蓝色虚线 */
+    cut?: SegShape | null;
+    /** 读者正在调整的切分形状（页坐标）：给了就画绿色轮廓代替红框，框外淡白按它盖 */
+    edit?: SegShape | null;
+    /** 画好后告诉调用方画布显示的是页上哪一块（叠在上面的拖动层用它换算坐标） */
+    onView?: (v: CropView) => void;
+}) {
     const [bx, by, bw, bh] = crop.box;
     const cw = crop.canvasWidth;
     const ref = useRef<HTMLCanvasElement>(null);
     const [failed, setFailed] = useState(false);
     const report = useRef(onResult);
     report.current = onResult;
+    const viewCb = useRef(onView);
+    viewCb.current = onView;
+    // 形状按内容比较（每次渲染新建的数组不触发重画）
+    const cutKey = cut ? JSON.stringify(cut) : '';
+    const editKey = edit ? JSON.stringify(edit) : '';
     const big = size >= BIG_CARD;                       // 小缩略图（64）保持原样
     const pad = big ? PAD_BIG : PAD_SMALL;
     useEffect(() => {
@@ -98,21 +116,32 @@ export default function CellCrop({ src, crop, estimated, size = 160, onResult }:
             g.drawImage(img, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
             const [ix, iy, iw, ih] = boxInCrop(c, img.naturalWidth, img.naturalHeight, pad).map(n => n * scale);
             if (crop.frame) eraseFrame(g, cv.width, cv.height, crop.frame, (img.naturalWidth / (cw > 0 ? cw : img.naturalWidth)), sx, sy, scale, [ix, iy, iw, ih]);
+            const view: CropView = { k: img.naturalWidth / (cw > 0 ? cw : img.naturalWidth), sx, sy, scale, w: cv.width, h: cv.height };
+            const editShape: SegShape | null = editKey ? JSON.parse(editKey) : null;
+            const cutShape: SegShape | null = cutKey ? JSON.parse(cutKey) : null;
             // 大卡（≥120）把框外盖一层淡白：眼睛落在要判的这一格上，框外的邻字、八角书名框的外沿退到背景里（12-22，康熙「框线看着像切坏」）
             if (big && !estimated) {
-                g.save();
-                g.fillStyle = `rgba(255,255,255,${OUTSIDE_DIM})`;
-                g.beginPath(); g.rect(0, 0, cv.width, cv.height); g.rect(ix, iy, iw, ih); g.fill('evenodd');
-                g.restore();
+                if (editShape) dimOutside(g, view, editShape, OUTSIDE_DIM);
+                else {
+                    g.save();
+                    g.fillStyle = `rgba(255,255,255,${OUTSIDE_DIM})`;
+                    g.beginPath(); g.rect(0, 0, cv.width, cv.height); g.rect(ix, iy, iw, ih); g.fill('evenodd');
+                    g.restore();
+                }
             }
-            g.strokeStyle = estimated ? 'rgba(230,140,0,0.95)' : 'rgba(221,51,51,0.9)';
-            if (estimated) g.setLineDash([5, 4]);   // 推算的位置画虚线，别当成实测框
-            g.lineWidth = 2;
-            g.strokeRect(ix - 1, iy - 1, iw + 2, ih + 2);
+            if (cutShape) strokeCut(g, view, cutShape);   // 机器切分的上下切缝（折线）：蓝色虚线
+            if (editShape) strokeShape(g, view, editShape, EDIT_COLOR, 2);   // 读者调整过的范围：绿色实线代替红框
+            else {
+                g.strokeStyle = estimated ? 'rgba(230,140,0,0.95)' : 'rgba(221,51,51,0.9)';
+                if (estimated) g.setLineDash([5, 4]);   // 推算的位置画虚线，别当成实测框
+                g.lineWidth = 2;
+                g.strokeRect(ix - 1, iy - 1, iw + 2, ih + 2);
+            }
+            viewCb.current?.(view);
             report.current?.(true);
         });
         return () => { cancelled = true; };
-    }, [src, bx, by, bw, bh, cw, estimated, size, crop.frame, big, pad]);
+    }, [src, bx, by, bw, bh, cw, estimated, size, crop.frame, big, pad, cutKey, editKey]);
     if (failed) return <div style={{ color: '#999', fontSize: 12 }}>原图加载失败</div>;
     return <canvas ref={ref} aria-label="原页裁图（红框是这一格）" style={{ maxWidth: size, maxHeight: size, background: '#eee' }} />;
 }

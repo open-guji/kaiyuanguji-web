@@ -34,6 +34,7 @@ import {
   optU, optUPair, U_MAX, getLastWriteDiag, writeBallotStrict,
 } from './feedback.js';
 import { ratePass } from './ops-store.js';
+import { validateSeg } from './seg.js';
 
 export { optU, optUPair, U_MAX };
 
@@ -219,6 +220,9 @@ export function validateReview(body) {
   }
   const fmtv = validateFmt(body.fmt, choice);
   if (fmtv.error) return { error: fmtv.error };
+  // seg（调整切分，Sheldon 12-29，独立于 choice）：读者改过的这一格范围，形状规则见 seg.js；下游 land_web 写进人裁事件 payload.seg
+  const segv = validateSeg(body.seg, choice);
+  if (segv.error) return { error: segv.error };
   // t（客户端点选时刻，毫秒）、cands_shown（卡上外显的候选字）、web_ver（网站构建号）都只作记录：格式不对就丢掉，不拒票（旧页面不带，照常收）
   const tClient = Number.isInteger(body.t) && body.t >= 1e12 && body.t <= 4e12 ? body.t : undefined;
   let candsShown = '';
@@ -265,7 +269,7 @@ export function validateReview(body) {
       pick.pick_shown = body.pick_shown;
     }
   }
-  return { value: { book, vol: normalizeVol(vol), ...(a ? { a } : {}), ...(uv.value ? { u: uv.value } : {}), ...(unkDesc ? { kind: 'unk_desc' } : {}), ...itemF, choice, ...(char ? { char } : {}), ...(alt ? { alt } : {}), ...(unk ? { unk } : {}), ...(noGlyphLib ? { no_glyph_lib: true } : {}), ...(approx ? { approx: true } : {}), ...(fmtv.value ? { fmt: fmtv.value } : {}), note, shown, ...(tClient !== undefined ? { t_client: tClient } : {}), ...(candsShown ? { cands_shown: candsShown } : {}), ...(webVer ? { web_ver: webVer } : {}), ...(via ? { via } : {}), ...grp, ...pick, aid: body.aid } };
+  return { value: { book, vol: normalizeVol(vol), ...(a ? { a } : {}), ...(uv.value ? { u: uv.value } : {}), ...(unkDesc ? { kind: 'unk_desc' } : {}), ...itemF, choice, ...(char ? { char } : {}), ...(alt ? { alt } : {}), ...(unk ? { unk } : {}), ...(noGlyphLib ? { no_glyph_lib: true } : {}), ...(approx ? { approx: true } : {}), ...(fmtv.value ? { fmt: fmtv.value } : {}), ...(segv.value ? { seg: segv.value } : {}), note, shown, ...(tClient !== undefined ? { t_client: tClient } : {}), ...(candsShown ? { cands_shown: candsShown } : {}), ...(webVer ? { web_ver: webVer } : {}), ...(via ? { via } : {}), ...grp, ...pick, aid: body.aid } };
 }
 
 /** 按 IP 的固定窗口限速；max／prefix 缺省是精校的口径，charfix 传自己的（互不占名额） */
@@ -355,6 +359,7 @@ async function handleBatch(context, headers, body, rid, t0) {
   const checked = votes.map((raw) => {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { error: '票须为 JSON 对象' };
     if (raw.kind) return { error: '批量不收补描述等特殊票' };
+    if (raw.seg !== undefined && raw.seg !== null) return { error: '批量不收切分调整（seg），请逐格提交' };
     return validateReview({ ...raw, aid: raw.aid ?? body.aid });
   });
   // 一批只属于一个人：各票 aid 须相同（投票人由 aid＋IP 或会员号定，不按票各算）
