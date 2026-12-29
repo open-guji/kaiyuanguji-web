@@ -31,10 +31,18 @@ def canvas_tail(c):
 
 
 def leaf_part(c):
-    """从图片 URL 的页序段取叶号与半叶后缀：…/0006a/full/… → (6, 'a')"""
-    first = c['items'][0]['items'][0]['body']['items'][0]['id']
+    """取叶号与半叶后缀：…/0006a/full/… → (6, 'a')。
+    主图是 SpecificResource（cos_tier 的 COS 整页图）时图 id 在 source.id 里，且路径是 srcbw/s1-…-tif，
+    取不到页序段就退回 canvas 自带的 bim:leaf（生成端已写）。"""
+    it = c['items'][0]['items'][0]['body']['items'][0]
+    first = it.get('id') or (it.get('source') or {}).get('id') or ''
     m = re.search(r'/(\d{4})([a-z]?)/full/', first)
-    return (int(m.group(1)), m.group(2)) if m else (None, '')
+    if m:
+        return int(m.group(1)), m.group(2)
+    bl = c.get('bim:leaf') or {}
+    if isinstance(bl.get('leaf'), int):
+        return bl['leaf'], bl.get('part', '')
+    return None, ''
 
 
 def renumber(manifest, pages):
