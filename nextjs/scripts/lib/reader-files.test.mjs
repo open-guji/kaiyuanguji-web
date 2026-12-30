@@ -84,6 +84,17 @@ test('cord 副本：保留框几何表与格上的 fr 下标（校对页擦框�
     assert.ok(!('fr' in slim.pages[0].cells[1]));
 });
 
+test('cord 副本：保留校对页要的格 u、切缝 cut 与页 cells_sha（12-29：原来被删，校对页判不出过期、画不出折线）', () => {
+    const cut = { t: [[1, 2], [3, 2.5]], b: [[1, 6], [3, 6]] };
+    const cord = { pages: [{ page: 1, cells_sha: 'abc+def@alt1', canvas: { seq: '0001', width: 10, height: 10 },
+        cells: [{ a: '1:1:1', box: [1, 2, 3, 4], u: 7, cut }, { a: '1:1:2', box: [1, 2, 3, 4], u: 'x', cut: null }] }] };
+    const slim = slimCord(cord);
+    assert.equal(slim.pages[0].cells_sha, 'abc+def@alt1');
+    assert.deepEqual(slim.pages[0].cells[0], { a: '1:1:1', box: [1, 2, 3, 4], u: 7, cut });
+    assert.deepEqual(slim.pages[0].cells[1], { a: '1:1:2', box: [1, 2, 3, 4] });
+    assert.ok(!('cells_sha' in slimCord({ pages: [{ page: 2, cells: [] }] }).pages[0]));
+});
+
 test('punct 副本：adaptPunctJson 结果相同；source／char_offset／metadata／stats 去掉', () => {
     const slim = slimPunct(PUNCT);
     assert.deepEqual(adaptPunctJson(slim), adaptPunctJson(PUNCT));

@@ -9,7 +9,7 @@
  *
  * 留哪些字段，以 book-index-ui 的读法为准（改那边的读法时同步这里，测试里有往返一致性检查）：
  *   cord：adaptCharCord 读 pages[].page、canvas{seq,width,height}、image{width,height}（canvas 缺尺寸时兜底）、
- *         cells[].a＋box；iiifVolumeOf 读 canvas.id；marks 里只读 kind=figure 的 fig＋box（插图块的书影框，char v0.3）。producers／regions／columns、其余 marks、cell.id、image.sha256 不要。
+ *         cells[].a＋box；iiifVolumeOf 读 canvas.id；校对页另读 cells[].fr／u／cut 与页 cells_sha、frames（都留）；marks 里只读 kind=figure 的 fig＋box（插图块的书影框，char v0.3）。producers／regions／columns、其余 marks、cell.id、image.sha256 不要。
  *   punct：adaptPunctJson 读 anchor、mark、kind、pos、pre_char、label、toc、id；source、char_offset、顶层 metadata／stats／default_source 不要（格式 v0.3 起 source 提到文件头 default_source，char_offset／span 可缺，读端两种都认）。
  *   entity（P2-A）：adaptEntityJson 读 id、type、text、anchor、span、confidence、group、ambiguous、target 的
  *         status／entity_id／confidence／canonical_name／level／note（href 只在没有 entity_id 时兜底）；网站的
@@ -40,6 +40,8 @@ export function slimCord(cord) {
     for (const [k, v] of Object.entries(cord ?? {})) if (k !== 'pages' && (v === null || typeof v !== 'object')) top[k] = v;
     const pages = (Array.isArray(cord?.pages) ? cord.pages : []).map((p) => {
         const out = pick(p, ['page']);
+        // 页级切分指纹（cord 页 cells_sha）：校对页据此判条目的框是否过期（12-23 条目带框）；不留就永远判不出过期
+        if (typeof p?.cells_sha === 'string' && p.cells_sha) out.cells_sha = p.cells_sha;
         if (p?.canvas && typeof p.canvas === 'object') out.canvas = pick(p.canvas, ['id', 'seq', 'width', 'height']);
         if (p?.image && typeof p.image === 'object') {
             const image = pick(p.image, ['width', 'height']);
@@ -47,7 +49,14 @@ export function slimCord(cord) {
         }
         out.cells = (Array.isArray(p?.cells) ? p.cells : [])
             .filter((c) => typeof c?.a === 'string' && Array.isArray(c.box))
-            .map((c) => ({ a: c.a, box: c.box, ...(c.fr !== undefined && c.fr !== null ? { fr: c.fr } : {}) }));
+            .map((c) => ({
+                a: c.a, box: c.box,
+                ...(c.fr !== undefined && c.fr !== null ? { fr: c.fr } : {}),
+                // 字格永久编号 u（@alt 页才写）：校对页按 u 取框，格号错开时不取错格（12-23）
+                ...(Number.isInteger(c.u) ? { u: c.u } : {}),
+                // 上下切缝折线（cord v0.5 cells[].cut，12-29）：审阅卡画蓝色切缝、调整切分的起点
+                ...(c.cut && typeof c.cut === 'object' ? { cut: c.cut } : {}),
+            }));
         // 框几何表（校对页擦框线用，cord 页 frames＋格 fr 下标）：阅读器用不到，但校对页优先读这份副本，不留就擦不了框
         if (Array.isArray(p?.frames) && p.frames.length > 0) out.frames = p.frames;
         // 插图块的框（cord v0.2 marks.figure）：adaptCharCord 据此给图列带 figBox，书影栏画虚线框；别的 marks（blank／excluded／seal）不要
