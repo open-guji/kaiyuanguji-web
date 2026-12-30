@@ -26,6 +26,7 @@ import { tmpdir } from 'os';
 import { createRequire } from 'module';
 import { createHash } from 'crypto';
 import { md5Files } from './md5-pool.mjs';
+import { META_MD5 } from './mp-verify.mjs';
 import { planOrphans, serializeOrphansTable, parseOrphansTable } from './h1-orphans.mjs';
 import {
     planLiveCommits, planShardRetention, planRootsFileRetention,
@@ -371,6 +372,8 @@ export function createCosOps({ cos, bucket, region, retryBaseMs = 500 }) {
                         ChunkSize: 1024 * 1024,
                         ChunkRetryTimes: 4,
                         onProgress: () => {},
+                        // 分块对象的 ETag 不是 MD5：带上本地 MD5，全量发布重建 state 时只要 HEAD，不必整个下载来比（lib/mp-verify.mjs）
+                        Headers: { [META_MD5]: createHash('md5').update(body).digest('hex') },
                     }, (err) => err ? rejectP(err) : resolveP());
                 });
             }
