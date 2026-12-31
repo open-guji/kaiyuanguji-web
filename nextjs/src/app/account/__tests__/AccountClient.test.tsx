@@ -77,10 +77,10 @@ describe('/account 我的贡献', () => {
     expect(card.textContent).toContain('12');
     expect(card.textContent).toContain('第 3 名');
     expect(calls.filter((c) => c.url.startsWith('/api/contrib-me'))).toHaveLength(1);
-    const box = screen.getByLabelText('在貢獻榜顯示我') as HTMLInputElement;
+    const box = screen.getByLabelText('在贡献榜显示我') as HTMLInputElement;
     expect(box.checked).toBe(true);
     fireEvent.click(box);
     await waitFor(() => expect(calls.some((c) => c.body === '{"hidden":true}')).toBe(true));
-    await waitFor(() => expect((screen.getByLabelText('在貢獻榜顯示我') as HTMLInputElement).checked).toBe(false));
+    await waitFor(() => expect((screen.getByLabelText('在贡献榜显示我') as HTMLInputElement).checked).toBe(false));
   });
 });
