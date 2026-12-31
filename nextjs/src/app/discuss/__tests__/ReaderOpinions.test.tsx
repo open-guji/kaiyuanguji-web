@@ -2,7 +2,7 @@
  * 讨论区书内页的「读者提出的意见」（原整册意见页 /feedback/text 并入，12-19）。
  */
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { AllReaderOpinions, ReaderOpinions } from '../ReaderOpinions';
+import { ReaderOpinions } from '../ReaderOpinions';
 import { DATA_ORIGIN } from '@/lib/hosts';
 
 jest.mock('../ReaderCellImage', () => ({ ReaderCellImage: ({ at, end }: { at: string; end?: string }) => <i data-testid="cell-img" data-at={at} data-end={end ?? ''} /> }));
@@ -16,7 +16,7 @@ const LIST = {
     book: '96mid1ogzk',
     volumes: {
         '002': [
-            { kind: 'span', at: '3:1:5', end: '3:1:6', sub: 'missing', old: '全總', new: '全書總', tv: '1.0.0', who: 'aaaaaa', ts: Date.UTC(2026, 9, 18) },
+            { kind: 'span', at: '3:1:5', end: '3:1:6', sub: 'missing', old: '全總', new: '全書總', tv: '1.0.0', who: 'KPMPK8', by: 'KPMPK8HK', ts: Date.UTC(2026, 9, 18) },
             { kind: 'span', at: '3:1:5', end: '3:1:6', sub: 'missing', old: '全總', note: '漏「書」', tv: '1.0.0', who: 'bbbbbb', ts: Date.UTC(2026, 9, 19) },
             { kind: 'char', at: '10:2:1', old: '日', new: '曰', who: 'aaaaaa', ts: 1 },
             { kind: 'entity', at: '4:4:5', end: '4:4:6', old: '王弼', note: '不是人名', who: 'cccccc' },
@@ -58,7 +58,8 @@ describe('ReaderOpinions', () => {
         const first = within(cards[0]);
         expect(first.getByRole('link', { name: '在閱讀頁看' })).toHaveAttribute('href', '/read/96mid1ogzk/002#3:1:5');
         expect(first.getByText('缺字')).toBeInTheDocument();
-        expect(first.getByText('讀者提出 · 2 人')).toBeInTheDocument();
+        expect(first.getByText('KPMP-K8HK 等 2 人提出')).toBeInTheDocument();     // 一位是會員（顯示會員號），一位匿名
+        expect(within(cards[2]).getByText('匿名讀者提出')).toBeInTheDocument();
         expect(cards[0]).toHaveTextContent('原文「全總」');
         expect(cards[0]).toHaveTextContent('建議「全書總」');
         expect(first.getByText('漏「書」')).toBeInTheDocument();
@@ -69,6 +70,26 @@ describe('ReaderOpinions', () => {
         expect(screen.getAllByTestId('discuss-span-card')).toHaveLength(1);
         fireEvent.click(screen.getByRole('tab', { name: '全部' }));
         expect(screen.getAllByTestId('discuss-span-card')).toHaveLength(3);
+    });
+
+    it('機器批注 [batch=… | source=… | level=…] 不進正文，收在右下角「顯示詳細信息」裏', async () => {
+        route({ book: '96mid1ogzk', volumes: { '002': [
+            { kind: 'char', at: '22:3:21', old: '刺', new: '刺', note: '[batch=siku-qc4e-typos-20261231 | source=ai_ref_consensus_check | level=确凿] 原文「晉揚州刺史顧夷」→「晉揚州刺史顧夷」', who: 'aaaaaa', by: 'KPMPK8HK' },
+            { kind: 'char', at: '22:3:22', old: '甲', new: '乙', note: '普通備註', who: 'bbbbbb' },
+        ] } });
+        await mount();
+        const [a, b] = screen.getAllByTestId('discuss-span-card');
+        expect(a).toHaveTextContent('原文「晉揚州刺史顧夷」→「晉揚州刺史顧夷」');
+        expect(a).not.toHaveTextContent('batch=');
+        expect(within(a).queryByTestId('opinion-detail')).toBeNull();
+        fireEvent.click(within(a).getByRole('button', { name: '顯示詳細信息' }));
+        expect(within(a).getByTestId('opinion-detail')).toHaveTextContent('batch：siku-qc4e-typos-20261231');
+        expect(within(a).getByTestId('opinion-detail')).toHaveTextContent('source：ai_ref_consensus_check');
+        expect(within(a).getByTestId('opinion-detail')).toHaveTextContent('level：确凿');
+        fireEvent.click(within(a).getByRole('button', { name: '收起詳細信息' }));
+        expect(within(a).queryByTestId('opinion-detail')).toBeNull();
+        expect(b).toHaveTextContent('普通備註');
+        expect(within(b).queryByRole('button', { name: '顯示詳細信息' })).toBeNull();
     });
 
     it('GUJI-737：读者说「是图形」的改字显示「建议「图形（说明）」」，不显示 □', async () => {
@@ -194,24 +215,5 @@ describe('ReaderOpinions', () => {
             expect(screen.getByRole('alert')).toHaveTextContent('提交太頻繁');
             expect(a.getByRole('button', { name: '保持原文 1' })).toBeInTheDocument();
         });
-    });
-});
-
-describe('AllReaderOpinions（整书页）', () => {
-    it('按册分节，只列有意见的册；意见少的默认展开，卡片左边带原页图，多的收起点开才出', async () => {
-        const many = Array.from({ length: 6 }, (_, i) => ({ kind: 'char', at: `1:1:${i + 1}`, old: '日', new: '曰', who: `w${i}aaaa` }));
-        const list = { book: '96mid1ogzk', volumes: { ...LIST.volumes, '010': many, '011': [], '2': [{ kind: 'char', at: '5:1:1', old: '甲', new: '乙', who: 'zzzzzz' }] }, threads: {} };
-        route(null, list);
-        await act(async () => { render(<AllReaderOpinions book="96mid1ogzk" />); });
-        const heads = screen.getAllByRole('button').map((b) => b.textContent);
-        expect(heads.join('|')).toContain('第 2 冊 · 4 處');
-        expect(heads.join('|')).toContain('第 3 冊 · 1 處');
-        expect(heads.join('|')).toContain('第 10 冊 · 6 處');
-        expect(heads.join('|')).not.toContain('第 11 冊');
-        // 第 2（'002' 与 '2' 并成一册）、3 册展开：5 张卡，每张带页图
-        expect(screen.getAllByTestId('discuss-span-card')).toHaveLength(5);
-        expect(screen.getAllByTestId('cell-img')).toHaveLength(5);
-        await act(async () => { fireEvent.click(screen.getByRole('button', { name: /第 10 冊/ })); });
-        expect(screen.getAllByTestId('discuss-span-card')).toHaveLength(11);
     });
 });

@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createTextApi } from 'book-index-ui';
 import CellCrop from '@/components/proof/CellCrop';
+import type { FacsPage } from '@/components/proof/PagePanel';
 import { useSource } from '@/components/common/SourceContext';
 import { getTransport } from '@/lib/transport';
 import { getJson } from '@/lib/text-file';
@@ -11,10 +12,10 @@ import { alignFacsToCord, loadCord, type CordIndex } from '@/lib/proofing';
 import { opinionCrop } from './readerCrop';
 
 /** 一册的 cord 与书影页（seq → 图地址）：同一册的几十张卡共用一份，失败不缓存 */
-interface VolImages { cord: CordIndex; hires: Map<string, string> }
+export interface VolImages { cord: CordIndex; hires: Map<string, string>; /** 整页书影（seq → 阅读档／原图档地址与宽高），左边整页图用 */ pages: Map<string, FacsPage> }
 const cache = new Map<string, Promise<VolImages | null>>();
 
-function loadVolImages(source: Parameters<typeof getTransport>[0], book: string, vol: string): Promise<VolImages | null> {
+export function loadVolImages(source: Parameters<typeof getTransport>[0], book: string, vol: string): Promise<VolImages | null> {
     const key = `${String(source)}|${book}|${vol}`;
     let p = cache.get(key);
     if (!p) {
@@ -27,8 +28,12 @@ function loadVolImages(source: Parameters<typeof getTransport>[0], book: string,
             const facs = await loadFacsimile(book, cord.iiifVol ?? vol);
             if (!facs) return null;
             const hires = new Map<string, string>();
-            for (const [seq, f] of alignFacsToCord(facs, cord)) hires.set(seq, f.hiresUrl ?? f.url);
-            return { cord, hires };
+            const pages = new Map<string, FacsPage>();
+            for (const [seq, f] of alignFacsToCord(facs, cord)) {
+                hires.set(seq, f.hiresUrl ?? f.url);
+                pages.set(seq, { url: f.url, hires: f.hiresUrl ?? f.url, width: f.width ?? 0, height: f.height ?? 0 });
+            }
+            return { cord, hires, pages };
         })().catch(() => null);
         cache.set(key, p);
         p.then((v) => { if (!v) cache.delete(key); });

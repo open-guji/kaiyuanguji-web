@@ -112,14 +112,16 @@ export function parseBooks(raw: unknown): BookRow[] {
 /** 去掉前導 0 的冊號，與 Worker 分面裏的寫法對齊（`004` → `4`） */
 export const volKey = (vol: string) => vol.toLowerCase().replace(/^vol/, '').replace(/^0+(?=.)/, '');
 
-export interface DiscussQuery { book: string; vol: string; src: DiscussSrc; cat: string; q: string; state: DiscussState; tab: 'text' | 'meta'; board: string }
+export type DiscussTab = 'char' | 'text' | 'meta';
+export const DISCUSS_TABS: { id: DiscussTab; label: string }[] = [{ id: 'char', label: '判字' }, { id: 'text', label: '文本討論' }, { id: 'meta', label: '元數據討論' }];
+export interface DiscussQuery { book: string; vol: string; src: DiscussSrc; cat: string; q: string; state: DiscussState; /** 書內三個類別：判字（待審的字）、文本討論（讀者意見）、元數據討論；缺省判字 */ tab: DiscussTab; board: string }
 export function queryFromParams(p: URLSearchParams | null): DiscussQuery {
     const g = (k: string) => p?.get(k) ?? '';
     const src = g('src'); const st = g('state');
     return {
         book: /^[0-9a-z]{4,24}$/.test(g('book')) ? g('book') : '', vol: /^[A-Za-z0-9._-]{1,16}$/.test(g('vol')) ? g('vol') : '',
         src: (['machine', 'ai', 'reader'] as string[]).includes(src) ? src as DiscussSrc : 'all',
-        cat: /^[a-z_]{1,40}$/.test(g('cat')) ? g('cat') : '', q: g('q').slice(0, 40), state: st === 'done' || st === 'all' ? st : 'open', tab: g('tab') === 'meta' ? 'meta' : 'text',
+        cat: /^[a-z_]{1,40}$/.test(g('cat')) ? g('cat') : '', q: g('q').slice(0, 40), state: st === 'done' || st === 'all' ? st : 'open', tab: g('tab') === 'meta' ? 'meta' : g('tab') === 'text' ? 'text' : 'char',
         // 板塊 id 見 lib/discuss-boards；舊的 board=all／board=1（全部板塊）已取消，落到討論區首頁
         board: ['suggestion', 'bug', 'resource', 'other', 'history', 'rank'].includes(g('board')) ? g('board') : '',
     };
@@ -132,7 +134,7 @@ export function queryToSearch(q: DiscussQuery): string {
     if (q.cat) p.set('cat', q.cat);
     if (q.q) p.set('q', q.q);
     if (q.state !== 'open') p.set('state', q.state);
-    if (q.tab === 'meta') p.set('tab', 'meta');
+    if (q.tab !== 'char') p.set('tab', q.tab);
     if (q.board) p.set('board', q.board);
     return p.toString();
 }

@@ -265,3 +265,11 @@ test('公开清单并进状态（与 /api/fixes 同形）：open 不出、没有
     // 没有 status.jsonl 时与旧清单逐字节相同
     assert.equal(buildPublicFixes(fx, BOOK, '', new Set(), ''), buildPublicFixes(fx, BOOK));
 });
+
+test('toPublicFix：会员（voter 是 8 位会员号）带 by＝会员号；匿名（16 位哈希）不带，只有 6 位 who', () => {
+    const m = toPublicFix(char('3:2:1', 'KPMPK8HK'));
+    assert.equal(m.by, 'KPMPK8HK');
+    const a = toPublicFix(char('3:2:1', 'abcdef0123456789'));
+    assert.equal('by' in a, false);
+    assert.equal(a.who, 'abcdef');
+});

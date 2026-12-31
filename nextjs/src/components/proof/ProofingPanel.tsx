@@ -7,6 +7,9 @@ import Link from '@/components/common/SiteLink';
 import { useRouter } from 'next/navigation';
 import { createTextApi } from 'book-index-ui';
 import ProofToc from '@/components/proof/ProofToc';
+import { BTN_CLASS, btnStyle } from '@/components/proof/proofStyle';
+import { PagePanel, cellPlace, type FacsPage } from '@/components/proof/PagePanel';
+import { ProofFrame, ProofSplit, usePagePanelOpen } from '@/components/proof/ProofLayout';
 import { readerPath } from '@/lib/reader-route';
 import { getTransport } from '@/lib/transport';
 import { useSource } from '@/components/common/SourceContext';
@@ -27,9 +30,6 @@ import {
     sameCharGroups, pairGroups, viewGroups, cellNoteHint, groupPick, submitReviewBatch, REVIEW_BATCH_MAX, type ReviewDraft, type SameCharGroup, type PairGroup,
   type FrameGeom, type CellFmt, type CellCrop as CellCropInfo,
 } from '@/lib/proofing';
-
-/** 书影一页：阅读档、原图档地址与像素宽高 */
-interface FacsPage { url: string; hires: string; width: number; height: number }
 
 const PAGE_SIZE = 20;
 const EMPTY_SET: Set<string> = new Set();
@@ -102,19 +102,6 @@ export function hotkeyTarget(key: string): string | null {
     return KIND_OPTS.some(o => o.key === key) ? key : null;
 }
 
-/** 按钮外观：都有边框和底色，一眼看得出能点；选中的绿框绿底 */
-type BtnKind = 'cand' | 'act' | 'primary' | 'small';
-function btnStyle(kind: BtnKind, on = false, disabled = false): React.CSSProperties {
-    const base: React.CSSProperties = {
-        border: '1px solid #b8ad9a', borderRadius: 6, background: '#fff', color: '#333', cursor: disabled ? 'default' : 'pointer',
-        padding: '3px 10px', fontSize: 14, lineHeight: 1.4, boxShadow: '0 1px 0 rgba(0,0,0,0.06)', opacity: disabled ? 0.45 : 1,
-    };
-    if (kind === 'cand') Object.assign(base, { fontSize: 22, padding: '2px 10px', minWidth: 52, background: '#fffdf7' });
-    if (kind === 'primary') Object.assign(base, { background: '#7a3b1d', borderColor: '#7a3b1d', color: '#fff' });
-    if (kind === 'small') Object.assign(base, { fontSize: 12, padding: '1px 8px' });
-    if (on) Object.assign(base, { border: '2px solid #2a7', background: '#e6f5ec', color: '#1b6b44' });
-    return base;
-}
 /** 卡上「字」的字体（上下文、候选、现字） */
 const ZI_FONT = "'KygZi', 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', serif";
 const CHIP: React.CSSProperties = { fontSize: 12, lineHeight: '20px', padding: '0 8px', borderRadius: 10, fontWeight: 500 };
@@ -124,7 +111,6 @@ function pillStyle(on: boolean, busy: boolean): React.CSSProperties {
     return { position: 'relative', display: 'inline-flex', alignItems: 'center', height: 28, boxSizing: 'border-box', padding: '0 10px', borderRadius: 14, fontSize: 12, whiteSpace: 'nowrap',
         border: `1px solid ${on ? '#44403c' : '#ddd0b9'}`, background: on ? '#44403c' : '#fff', color: on ? '#fff' : '#57534e', cursor: busy ? 'default' : 'pointer' };
 }
-const BTN_CLASS = 'hover:brightness-95 active:brightness-90 disabled:hover:brightness-100';
 
 interface CellRowProps {
     cell: PendingCell;
@@ -1067,104 +1053,6 @@ function StackRow({ members, onSubmit, selected, onSelect, onSplit }: {
     );
 }
 
-/** 「第 9 页 第 7 列第 17 字」；夹注半格带「（夹注右/左）」 */
-function cellPlace(key: string): string {
-    const a = rawA(key);
-    const m = /^(\d+):(\d+):(-?\d+)([a-z]?)(?:\.([1-9]))?$/.exec(a);
-    if (!m) return `格 ${a}`;
-    const half = (m[4] === 'a' ? '（夹注右行）' : m[4] === 'b' ? '（夹注左行）' : '') + (m[5] ? `（叠格第 ${m[5]} 字，自上而下）` : '');
-    if (Number(m[3]) < 0) return `第 ${Number(m[1])} 页 第 ${Number(m[2])} 列抬头${half}`;
-    return `第 ${Number(m[1])} 页 第 ${Number(m[2])} 列第 ${Number(m[3])} 字${half}`;
-}
-
-const ZOOMS = [1, 2, 4] as const;
-
-/** 左栏：选中格所在的整页影印，红框框出正在审的字；同页其他待审格虚线框，点一下切过去 */
-function PagePanel({ page, pageNo, canvasW, canvasH, boxes, selected, onSelect, fitHeight, estimatedSel, selPlace }: {
-    page: FacsPage | null;
-    pageNo: number | null;
-    canvasW: number;
-    canvasH: number;
-    boxes: { a: string; box: Box }[];
-    selected: string | null;
-    onSelect: (a: string) => void;
-    fitHeight: string;
-    /** 选中格的框是推算的，画虚线并注明 */
-    estimatedSel?: boolean;
-    /** 选中格没有框时，提示它在第几列 */
-    selPlace?: string;
-}) {
-    const [zoom, setZoom] = useState<(typeof ZOOMS)[number]>(1);
-    const [loaded, setLoaded] = useState<string | null>(null);
-    const [failed, setFailed] = useState<string | null>(null);
-    const scroller = useRef<HTMLDivElement>(null);
-    const W = canvasW || page?.width || 0;
-    const H = canvasH || page?.height || 0;
-    const rawSrc = page ? (zoom === 1 ? page.url : page.hires) : null;
-    // Commons 书影要先摆正（displayImageUrl）；本站图原样。摆正完成前显示「书影加载中」，不画未摆正的大页
-    const [resolved, setResolved] = useState<{ raw: string; url: string } | null>(null);
-    useEffect(() => {
-        if (!rawSrc) return;
-        let cancelled = false;
-        displayImageUrl(rawSrc).then(url => { if (!cancelled) setResolved({ raw: rawSrc, url }); });
-        return () => { cancelled = true; };
-    }, [rawSrc]);
-    const src = rawSrc && resolved?.raw === rawSrc ? resolved.url : null;
-    const sel = boxes.find(b => b.a === selected) ?? null;
-    // 放大时把选中的字滚到视口中间
-    useEffect(() => {
-        const el = scroller.current;
-        if (!el || !sel || !W || !H) return;
-        const [x, y, w, h] = sel.box;
-        const cw = el.scrollWidth;
-        const ch = el.scrollHeight;
-        el.scrollLeft = Math.max(0, ((x + w / 2) / W) * cw - el.clientWidth / 2);
-        el.scrollTop = Math.max(0, ((y + h / 2) / H) * ch - el.clientHeight / 2);
-    }, [sel, zoom, W, H, loaded]);
-    if (pageNo === null) return <div style={{ color: '#999', fontSize: 13, padding: 12 }}>这一格没有整页坐标，只能看卡片上的裁图。</div>;
-    const pad = 0.12;
-    const pct = (b: Box) => {
-        const [x, y, w, h] = b;
-        return { left: `${((x - w * pad) / W) * 100}%`, top: `${((y - h * pad) / H) * 100}%`, width: `${((w * (1 + 2 * pad)) / W) * 100}%`, height: `${((h * (1 + 2 * pad)) / H) * 100}%` };
-    };
-    return (
-        <div data-testid="page-panel">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: '#555', marginBottom: 6, flexWrap: 'wrap' }}>
-                <b>第 {pageNo} 页</b>
-                {sel && <span>{estimatedSel ? '橙色虚线（推算位置）：' : '红框：'}{cellPlace(sel.a)}</span>}
-                {!sel && selPlace && <span data-testid="page-no-box" style={{ color: '#a60' }}>这一格没有坐标：{selPlace}</span>}
-                <span style={{ marginLeft: 'auto', display: 'flex', gap: 4 }}>
-                    {ZOOMS.map(z => (
-                        <button key={z} type="button" aria-pressed={zoom === z} onClick={() => setZoom(z)} className={BTN_CLASS} style={btnStyle('small', zoom === z)}>
-                            {z === 1 ? '整页' : `放大 ${z} 倍`}
-                        </button>
-                    ))}
-                </span>
-            </div>
-            <div ref={scroller} style={{ overflow: 'auto', height: fitHeight, background: '#f4f1ea', border: '1px solid #ddd', borderRadius: 4 }}>
-                {!page || !W || !H || (rawSrc && !src) ? (
-                    <div style={{ color: '#999', fontSize: 13, padding: 12 }}>{page && (!W || !H) ? '这一页缺尺寸，画不了框。' : '书影加载中…'}</div>
-                ) : (
-                    <div style={{ position: 'relative', margin: '0 auto', width: zoom === 1 ? `min(100%, calc(${fitHeight} * ${W / H}))` : `${zoom * 100}%` }}>
-                        {src && failed !== src
-                            ? <img src={src} alt={`第 ${pageNo} 页书影`} onLoad={() => setLoaded(src)} onError={() => { const r = readingTierOf(src); if (r && rawSrc) setResolved({ raw: rawSrc, url: r }); else setFailed(src); }} style={{ display: 'block', width: '100%', height: 'auto' }} />
-                            : <div style={{ paddingTop: `${(H / W) * 100}%`, color: '#999', fontSize: 13 }}>书影加载失败</div>}
-                        {boxes.map(b => {
-                            const on = b.a === selected;
-                            return (
-                                <button key={b.a} type="button" data-testid="page-box" data-selected={on ? '1' : undefined}
-                                    aria-label={`${cellPlace(b.a)}${on ? '（正在审）' : ''}`} title={cellPlace(b.a)} onClick={() => onSelect(b.a)}
-                                    style={{ position: 'absolute', ...pct(b.box), padding: 0, background: 'transparent', cursor: 'pointer',
-                                        border: on ? (estimatedSel ? '3px dashed #e80' : '3px solid #e00') : '2px dashed rgba(230,140,0,0.8)', boxShadow: on ? '0 0 0 2px rgba(255,255,255,0.8)' : undefined, zIndex: on ? 2 : 1 }} />
-                            );
-                        })}
-                    </div>
-                )}
-            </div>
-        </div>
-    );
-}
-
 /** 已提交的记法（存 localStorage）：「字」、项名、或「字」＋项名（字和单选组里的非正常字符项可以同时交，用户 10-21） */
 const doneLabel = (choice: ReviewChoice, char?: string) => {
     // 「非字」存 choice 名而不是「非字」：旧版 none 票存的是「非字」，读出时要能和现在的 ai_confirm_none 分开（见 isRetiredNoneDone）
@@ -1257,12 +1145,7 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
     const [hiddenDone, setHiddenDone] = useState<Set<string>>(new Set());
     // 快速确认里标了存疑、挪去逐格细看的格
     const [deferred, setDeferred] = useState<string[]>([]);
-    // 整页图开关（桌面也可关：不看原图的快速校对）；记在本机，下次进来沿用
-    const [panelOpen, setPanelOpenRaw] = useState(true);
-    useEffect(() => { try { if (localStorage.getItem('kyg-proof-nopage') === '1') setPanelOpenRaw(false); } catch { /* 无存储就默认开 */ } }, []);
-    const setPanelOpen = useCallback((f: (v: boolean) => boolean) => {
-        setPanelOpenRaw((v) => { const n = f(v); try { localStorage.setItem('kyg-proof-nopage', n ? '0' : '1'); } catch { /* 存不了就算了 */ } return n; });
-    }, []);
+    const [panelOpen, setPanelOpen] = usePagePanelOpen();
     const keyOf = useCallback((v: string, a: string) => (merged ? mergedKey(v, a) : a), [merged]);
     // 打开页面时就已回应过的格（合审用）：排到后面，免得前 MERGED_CELL_LIMIT 格全是点过的（11-25 用户实测）。只在载入时定一次，之后点掉的格不会跳位
     const initDone = useRef<Set<string>>(new Set());
@@ -1880,10 +1763,9 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
     return (
         <>
         {header}
-        <div className="mx-auto max-w-[1400px] px-4 py-6">
-            <div className="xl:flex xl:items-start xl:gap-5">
+        <ProofFrame toc={
             <ProofToc book={book} vol={vol} toc={toc} live={liveLeft} onPickVol={merged ? jumpToVol : undefined} hrefOf={hrefOf} />
-            <div className="min-w-0 flex-1">
+        }>
             {toast && (
                 <div role="alert" data-testid="sync-failed" className="fixed bottom-4 right-4 z-50 flex max-w-[min(22rem,calc(100vw-2rem))] items-start gap-2 rounded-md px-3 py-2 text-[13px] shadow-lg"
                     style={{ border: '1px solid #e0b4b4', background: '#fdf3f3', color: '#a33' }}>
@@ -1911,18 +1793,12 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
             )}
             {cells.length === 0 && heldCount === 0 && <p>这一章的字都已校完，谢谢！</p>}
             {cells.length > 0 && (
-                <div className="lg:flex lg:items-start lg:gap-6">
-                    <aside className={`sticky top-[var(--nav-h)] z-10 mb-4 bg-[var(--color-paper)] py-2 [--proof-page-h:38vh] lg:top-[calc(var(--nav-h)+1rem)] lg:[--proof-page-h:calc(100vh-var(--nav-h)-6rem)] lg:mb-0 ${panelOpen ? 'lg:w-[46%]' : 'lg:w-auto'} lg:shrink-0 lg:py-0`}>
-                        <button type="button" className={BTN_CLASS} data-testid="toggle-page-panel" onClick={() => setPanelOpen(v => !v)} aria-expanded={panelOpen} style={{ ...btnStyle('small'), marginBottom: 4 }}>
-                            {panelOpen ? '不看原图（快速）' : '显示整页图'}
-                        </button>
-                        <div className={panelOpen ? '' : 'hidden'}>
+                <ProofSplit open={panelOpen} setOpen={setPanelOpen} page={
                             <PagePanel page={panelPage} pageNo={selCrop || selPageInfo ? selPageNo : null} canvasW={selCrop?.canvasWidth ?? selPageInfo?.width ?? 0} canvasH={selCrop?.canvasHeight ?? selPageInfo?.height ?? 0}
                                 estimatedSel={!!selCrop?.estimated} selPlace={!selCrop && selCell ? cellPlace(selCell.a) : undefined}
                                 boxes={pageBoxes} selected={selected} onSelect={selectFromPage} fitHeight="var(--proof-page-h)" />
-                        </div>
-                    </aside>
-                    <div className="min-w-0 lg:flex-1">
+                }>
+                    <>
                         <QuickReview groups={quickGroups} cropOf={cropOf} onConfirm={onQuickConfirm} />
                         {pairLog.some(x => Date.now() - x.ts < PAIR_NOTE_H * 3600000) && (
                             <div data-testid="pair-log" style={{ border: '1px solid #d9c7a6', borderRadius: 8, padding: '8px 12px', marginBottom: 12, background: '#fffdf4', fontSize: 13 }}>
@@ -1995,12 +1871,10 @@ export function ProofingPanel({ book, vol, hrefOf, renderExtra }: { book: string
                                 <button type="button" disabled={cur >= pages - 1} onClick={() => setPage(cur + 1)} className={BTN_CLASS} style={btnStyle('act', false, cur >= pages - 1)}>下一页</button>
                             </nav>
                         )}
-                    </div>
-                </div>
+                    </>
+                </ProofSplit>
             )}
-            </div>
-            </div>
-        </div>
+        </ProofFrame>
         </>
     );
 }

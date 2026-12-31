@@ -35,7 +35,7 @@ const _OLD = {
     items: [{ id: 'pi_0123456789ab', ver: 2, vol: '2', cell: '1:1:2', u: 7, state: 'open', src: 'pipeline', reason: 'hard_pair', doc: { cands: { v: 'cands/1', top: 2, list: [{ c: '已' }, { c: '己' }] } }, th: { agree: 2, disagree: 0, replies: [{ name: '甲', text: '我看是己', ts: 1 }] } }],
     facets: { src: { machine: 1 }, cat: { hard_pair: 1 }, vol: { '2': 1 } },
 };
-const FIXES = { success: true, volumes: { '002': [{ kind: 'span', at: '3:1:5', end: '3:1:6', sub: 'punct', old: '士林', new: '士，林', who: 'aaaaaa', ts: 1 }] }, threads: { '002': { 'span~3:1:5~3:1:6~punct': { agree: 1, disagree: 0, replies: [] } } } };
+const FIXES = { success: true, volumes: { '002': [{ kind: 'span', at: '3:1:5', end: '3:1:6', sub: 'punct', old: '士林', new: '士，林', who: 'KPMPK8', by: 'KPMPK8HK', ts: 1 }] }, threads: { '002': { 'span~3:1:5~3:1:6~punct': { agree: 1, disagree: 0, replies: [] } } } };
 
 const posts: { url: string; body: Record<string, unknown> }[] = [];
 beforeEach(() => {
@@ -100,14 +100,24 @@ describe('討論區書內頁', () => {
         await waitFor(() => expect(screen.queryByTestId('discuss-reply')).toBeNull());
         expect(screen.getByText(/我看是己/)).toBeInTheDocument();      // 舊存儲裏的回覆仍顯示，沒有改刪按鈕
     });
-    it('選了冊時列出讀者在閱讀頁提出的意見，可點同意寫原來的 span 目標', async () => {
+    it('三個類別頁籤：判字、文本討論、元數據討論；缺省是判字', async () => {
+        render(<DiscussContent />);
+        const tabs = await screen.findAllByRole('tab');
+        expect(tabs.map((t) => t.textContent)).toEqual(['判字', '文本討論', '元數據討論']);
+        expect(tabs[0]).toHaveAttribute('aria-selected', 'true');
+        expect(screen.queryByTestId('discuss-span-card')).toBeNull();   // 讀者意見在「文本討論」裏，不再掛在判字下面
+    });
+    it('文本討論頁籤：讀者提出的意見，可點同意寫原來的 span 目標；作者行寫會員號', async () => {
+        search = 'book=96mid1ogzk&vol=002&tab=text';
         render(<DiscussContent />);
         const card = await screen.findByTestId('discuss-span-card');
         expect(card).toHaveTextContent('標點');
         expect(card).toHaveTextContent('士，林');
+        expect(card).toHaveTextContent('KPMP-K8HK 提出');
         const agree = card.querySelector('button[aria-pressed]') as HTMLButtonElement;
         await act(async () => { fireEvent.click(agree); });
         await waitFor(() => expect(posts.some((p) => p.url === '/api/thread' && p.body.target === 'span~3:1:5~3:1:6~punct')).toBe(true));
+        search = 'book=96mid1ogzk&vol=002';
     });
     it('元數據頁籤：按這本書讀公開反饋', async () => {
         search = 'book=96mid1ogzk&tab=meta';
@@ -119,7 +129,7 @@ describe('討論區書內頁', () => {
     });
     it('標籤頁標題帶上書名、冊與討論類別，不再一律叫討論區', async () => {
         render(<DiscussContent />);
-        await waitFor(() => expect(document.title).toBe('欽定四庫全書總目 · 冊 002 · 文本討論 · 討論區 - 开源古籍'));
+        await waitFor(() => expect(document.title).toBe('欽定四庫全書總目 · 冊 002 · 判字 · 討論區 - 开源古籍'));
     });
     it('版塊討論：左邊板塊導航，右邊該板塊的意見；按類型篩', async () => {
         search = 'board=bug';

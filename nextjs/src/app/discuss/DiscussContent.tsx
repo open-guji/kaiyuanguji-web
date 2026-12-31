@@ -15,14 +15,14 @@ import { readerPath } from '@/lib/reader-route';
 import { useSource } from '@/components/common/SourceContext';
 import { getTransport } from '@/lib/transport';
 import { useConvert } from 'book-index-ui';
-import { queryFromParams, queryToSearch, type DiscussQuery } from '@/lib/discuss';
+import { DISCUSS_TABS, queryFromParams, queryToSearch, type DiscussQuery } from '@/lib/discuss';
 import { BOARDS, boardLabel } from '@/lib/discuss-boards';
 import DiscussNav from './DiscussNav';
 import DiscussHome from './DiscussHome';
 import DiscussHistory from './DiscussHistory';
 import ContribRankPage, { BookBoard } from './ContribBoard';
 import { Discussion } from './Discussion';
-import { AllReaderOpinions, ReaderOpinions } from './ReaderOpinions';
+import { TextDiscussion } from './TextDiscussion';
 import { chip, line } from './style';
 import { useDiscussTitle } from './useDiscussTitle';
 
@@ -142,7 +142,7 @@ function BookView({ q }: { q: DiscussQuery }) {
         Promise.resolve(getTransport(source).getEntry?.(q.book)).then((e) => { if (live && e?.title) setTitle(e.title); }).catch(() => { /* 無書名就顯示書號 */ });
         return () => { live = false; };
     }, [q.book, source]);
-    useDiscussTitle([title || q.book, q.vol && !isAllVol(q.vol) ? `冊 ${q.vol}` : undefined, q.tab === 'meta' ? '元數據討論' : '文本討論']);
+    useDiscussTitle([title || q.book, q.vol && !isAllVol(q.vol) ? `冊 ${q.vol}` : undefined, DISCUSS_TABS.find((t) => t.id === q.tab)?.label]);
     const hrefOf = useCallback((v: string) => `/discuss?${queryToSearch({ ...q, vol: v })}`, [q]);
     const renderExtra = useCallback((cell: PendingCell) => cell.item ? (
         <Discussion id={cell.item} vol={cell.vol ?? q.vol} target={`item~${cell.item}`} th={threads?.[cell.item]} rn={rcount[cell.item]?.n ?? 0} book={q.book} />
@@ -152,17 +152,24 @@ function BookView({ q }: { q: DiscussQuery }) {
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2" data-testid="discuss-book-head">
                 <h1 className="m-0 text-[24px]">{convert(title || q.book)}</h1>
                 <div className="flex gap-2" role="tablist" aria-label="討論類別">
-                    <button type="button" role="tab" aria-selected={q.tab !== 'meta'} style={chip(q.tab !== 'meta')} onClick={() => go({ tab: 'text' })}>文本討論</button>
-                    <button type="button" role="tab" aria-selected={q.tab === 'meta'} style={chip(q.tab === 'meta')} onClick={() => go({ tab: 'meta' })}>元數據討論</button>
+                    {DISCUSS_TABS.map((t) => (
+                        <button key={t.id} type="button" role="tab" aria-selected={q.tab === t.id} style={chip(q.tab === t.id)} onClick={() => go({ tab: t.id })}>{t.label}</button>
+                    ))}
                 </div>
                 <Link href="/discuss" className="ml-auto text-[13px] underline" style={{ color: 'var(--color-ink-3)' }}>← 討論區</Link>
             </div>
             {q.tab === 'meta' && <MetaDiscussion book={q.book} title={title} />}
-            {q.tab !== 'meta' && (
+            {q.tab === 'char' && (
                 <>
-                    {/* 文本討論＝原校對頁（目錄｜整頁圖｜卡片），卡片底部掛討論 */}
+                    {/* 判字＝原校對頁（目錄｜整頁圖｜卡片），卡片底部掛討論 */}
                     {threads !== null && <ProofingPanel book={q.book} vol={q.vol || ALL_VOL} hrefOf={hrefOf} renderExtra={renderExtra} />}
-                    {q.vol && !isAllVol(q.vol) ? <ReaderOpinions book={q.book} vol={q.vol} /> : <AllReaderOpinions book={q.book} />}
+                    <BookBoard book={q.book} />
+                </>
+            )}
+            {q.tab === 'text' && (
+                <>
+                    {/* 文本討論＝讀者意見：骨架與判字相同（目錄｜整頁圖｜卡片），卡片是一處意見加自由討論 */}
+                    <TextDiscussion book={q.book} vol={q.vol || ALL_VOL} hrefOf={hrefOf} />
                     <BookBoard book={q.book} />
                 </>
             )}

@@ -25,7 +25,7 @@ export function tocRows(toc: TocEntry[], doneCount: (vol: string) => number, liv
     return toc.map(e => ({ ...e, left: live?.[e.vol] ?? Math.max(0, e.n - doneCount(e.vol)) }));
 }
 
-function List({ vol, rows, showAll, onPick, onPickVol, live, hrefOf }: { vol: string; rows: TocRow[]; showAll: boolean; onPick?: () => void; onPickVol?: (vol: string) => void; live?: Readonly<Record<string, number>>; hrefOf: HrefOf }) {
+function List({ vol, rows, showAll, onPick, onPickVol, live, hrefOf, opinions }: { vol: string; rows: TocRow[]; showAll: boolean; onPick?: () => void; onPickVol?: (vol: string) => void; live?: Readonly<Record<string, number>>; hrefOf: HrefOf; opinions?: boolean }) {
     const [jump, setJump] = useState('');
     const total = tocTotals(rows).total;
     const openRows = rows.filter(r => r.left > 0 || r.vol === vol);
@@ -48,15 +48,17 @@ function List({ vol, rows, showAll, onPick, onPickVol, live, hrefOf }: { vol: st
             <input value={jump} onChange={e => setJump(e.target.value)} placeholder="输入册号或名称查找" aria-label="查找册" data-testid="toc-search"
                 className="mb-2 w-full rounded border px-2 py-1.5 text-[14px]" style={{ borderColor: 'var(--color-tint-2)', backgroundColor: 'var(--color-paper)' }} />
             <ul className="m-0 list-none p-0">
-                {!jump.trim() && item('all', hrefOf(ALL_VOL), '全部（合审）', total, vol === ALL_VOL)}
-                {list.map(r => item(r.vol, hrefOf(r.vol), r.title, r.left > 0 ? r.left : '✓', r.vol === vol, r.vol, isUnreleased(r)))}
+                {!jump.trim() && item('all', hrefOf(ALL_VOL), opinions ? '全部' : '全部（合审）', total, vol === ALL_VOL)}
+                {list.map(r => item(r.vol, hrefOf(r.vol), r.title, r.left > 0 ? r.left : opinions ? 0 : '✓', r.vol === vol, r.vol, isUnreleased(r)))}
                 {list.length === 0 && <li className="px-2 py-2 text-[13px]" style={{ color: 'var(--color-ink-3)' }}>没有匹配的册</li>}
             </ul>
         </>
     );
 }
 
-export default function ProofToc({ book, vol, toc, onPickVol, live, hrefOf }: { book: string; vol: string; toc: TocEntry[]; onPickVol?: (vol: string) => void; live?: Readonly<Record<string, number>>; hrefOf: HrefOf }) {
+/** `variant='opinions'`：文本讨论用——每册的数字是读者意见处数，不是待审格数；不分「已上站／未上站」，没有「显示已清空的册」 */
+export default function ProofToc({ book, vol, toc, onPickVol, live, hrefOf, variant }: { book: string; vol: string; toc: TocEntry[]; onPickVol?: (vol: string) => void; live?: Readonly<Record<string, number>>; hrefOf: HrefOf; variant?: 'opinions' }) {
+    const opinions = variant === 'opinions';
     const [counts, setCounts] = useState<Record<string, number>>({});
     const [showAll, setShowAll] = useState(false);
     const [open, setOpen] = useState(false);
@@ -71,9 +73,9 @@ export default function ProofToc({ book, vol, toc, onPickVol, live, hrefOf }: { 
     if (!toc.length) return null;
     const { total, vols, unTotal, unVols } = tocTotals(rows);
     const cur = vol === ALL_VOL ? null : rows.find(r => r.vol === vol);
-    const label = vol === ALL_VOL ? '全部（合审）' : cur?.title ?? `册 ${vol}`;
+    const label = vol === ALL_VOL ? (opinions ? '全部' : '全部（合审）') : cur?.title ?? `册 ${vol}`;
     const right = vol === ALL_VOL ? total : cur?.left ?? 0;
-    const toggle = (
+    const toggle = opinions ? null : (
         <label className="mt-2 flex cursor-pointer items-center gap-1.5 text-[13px]" style={{ color: 'var(--color-ink-3)' }}>
             <input type="checkbox" checked={showAll} onChange={e => setShowAll(e.target.checked)} data-testid="toc-show-all" /> 显示已清空的册
         </label>
@@ -83,8 +85,8 @@ export default function ProofToc({ book, vol, toc, onPickVol, live, hrefOf }: { 
             {/* 桌面 */}
             <div className="relative hidden shrink-0 self-start xl:flex" style={{ width: rz.width }}>
             <nav aria-label="册目录" data-testid="proof-toc" className="sticky top-[calc(var(--nav-h)+1rem)] max-h-[calc(100vh-var(--nav-h)-3rem)] min-w-0 flex-1 self-start overflow-y-auto border-r pr-3" style={{ borderColor: 'var(--color-tint-2)' }}>
-                <div className="mb-2 text-[12px]" style={{ color: 'var(--color-ink-3)' }}>目录 · 待审约 {total} 格 / {vols} 册{unTotal > 0 && <span data-testid="toc-unreleased-total"><br />另有未上站 {unTotal} 格 / {unVols} 册（书文未发，不并入合审）</span>}</div>
-                <List vol={vol} rows={rows} showAll={showAll} onPickVol={onPickVol} live={live} hrefOf={hrefOf} />
+                <div className="mb-2 text-[12px]" style={{ color: 'var(--color-ink-3)' }}>{opinions ? <>目录 · 读者意见 {total} 处 / {vols} 册</> : <>目录 · 待审约 {total} 格 / {vols} 册</>}{!opinions && unTotal > 0 && <span data-testid="toc-unreleased-total"><br />另有未上站 {unTotal} 格 / {unVols} 册（书文未发，不并入合审）</span>}</div>
+                <List vol={vol} rows={rows} showAll={showAll} onPickVol={onPickVol} live={live} hrefOf={hrefOf} opinions={opinions} />
                 {toggle}
             </nav>
             <div role="separator" aria-orientation="vertical" aria-label="拖动调整目录宽度" tabIndex={0} data-testid="toc-resize" title="拖动调整目录宽度（双击还原）"
@@ -95,14 +97,14 @@ export default function ProofToc({ book, vol, toc, onPickVol, live, hrefOf }: { 
             <div className="mb-3 xl:hidden">
                 <button type="button" data-testid="toc-open" onClick={() => setOpen(true)} aria-expanded={open}
                     className="flex w-full items-center justify-between rounded-lg border px-3 py-2 text-[15px]" style={{ borderColor: 'var(--color-tint-2)', backgroundColor: 'var(--color-raise)', color: 'var(--color-ink)' }}>
-                    <span>▾ <b>{label}</b></span><span style={{ color: 'var(--color-ink-3)' }}>剩约 {right} 格</span>
+                    <span>▾ <b>{label}</b></span><span style={{ color: 'var(--color-ink-3)' }}>{opinions ? `${right} 處` : `剩约 ${right} 格`}</span>
                 </button>
                 {open && (
                     <div className="fixed inset-0 z-50" role="dialog" aria-label="选择册">
                         <div className="absolute inset-0 bg-black/40" onClick={() => setOpen(false)} />
                         <div className="absolute inset-x-0 bottom-0 top-24 overflow-y-auto rounded-t-2xl p-4" style={{ backgroundColor: 'var(--color-paper)' }}>
                             <div className="mb-2 flex items-center justify-between"><b>选择册</b><button type="button" onClick={() => setOpen(false)} aria-label="关闭" className="px-2 text-[20px]">×</button></div>
-                            <List vol={vol} rows={rows} showAll={showAll} onPick={() => setOpen(false)} onPickVol={onPickVol} live={live} hrefOf={hrefOf} />
+                            <List vol={vol} rows={rows} showAll={showAll} onPick={() => setOpen(false)} onPickVol={onPickVol} live={live} hrefOf={hrefOf} opinions={opinions} />
                             {toggle}
                         </div>
                     </div>
