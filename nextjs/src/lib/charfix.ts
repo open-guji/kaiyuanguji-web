@@ -7,6 +7,7 @@ import { getAid } from '@/lib/proofing';
 import { getSiteT, type SiteT } from '@/i18n/translate';
 import { isU, uField, uPairFields } from '@/lib/cell-u';
 import type { EditItem } from '@/lib/text-edit';
+import { announceAward, awardPoints } from './contrib-award';
 
 export const CHARFIX_API = '/api/charfix';
 
@@ -156,9 +157,9 @@ const HANT = getSiteT('zh-Hant');
 async function post(body: Record<string, unknown>, fetchImpl: typeof fetch, t: SiteT): Promise<string | null> {
     try {
         const res = await fetchImpl(CHARFIX_API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-        let out: { success?: boolean; error?: string } | null = null;
+        let out: { success?: boolean; error?: string; award?: unknown } | null = null;
         try { out = await res.json(); } catch { /* 非 JSON：按状态码给文案 */ }
-        if (res.ok && out?.success !== false) return null;
+        if (res.ok && out?.success !== false) { announceAward(awardPoints(out)); return null; }
         if (res.status === 429) return t('charfix.error.rate');
         return out?.error || t('charfix.error.failed', { status: res.status });
     } catch {

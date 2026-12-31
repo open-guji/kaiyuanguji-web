@@ -20,6 +20,7 @@ import { BOARDS, boardLabel } from '@/lib/discuss-boards';
 import DiscussNav from './DiscussNav';
 import DiscussHome from './DiscussHome';
 import DiscussHistory from './DiscussHistory';
+import ContribRankPage, { BookBoard } from './ContribBoard';
 import { Discussion } from './Discussion';
 import { AllReaderOpinions, ReaderOpinions } from './ReaderOpinions';
 import { chip, line } from './style';
@@ -162,6 +163,7 @@ function BookView({ q }: { q: DiscussQuery }) {
                     {/* 文本討論＝原校對頁（目錄｜整頁圖｜卡片），卡片底部掛討論 */}
                     {threads !== null && <ProofingPanel book={q.book} vol={q.vol || ALL_VOL} hrefOf={hrefOf} renderExtra={renderExtra} />}
                     {q.vol && !isAllVol(q.vol) ? <ReaderOpinions book={q.book} vol={q.vol} /> : <AllReaderOpinions book={q.book} />}
+                    <BookBoard book={q.book} />
                 </>
             )}
         </div>
@@ -171,6 +173,7 @@ function BookView({ q }: { q: DiscussQuery }) {
 export default function DiscussContent() {
     const q = queryFromParams(useSearchParams());
     if (q.board === 'history') return <DiscussShell board="history"><DiscussHistory /></DiscussShell>;
+    if (q.board === 'rank') return <DiscussShell board="rank"><ContribRankPage /></DiscussShell>;
     if (q.board) return <BoardView board={q.board} />;
     return q.book ? <BookView q={q} /> : <DiscussShell board=""><DiscussHome /></DiscussShell>;
 }

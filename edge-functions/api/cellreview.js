@@ -390,7 +390,7 @@ async function handleBatch(context, headers, body, rid, t0) {
         // ts＝票 id 的一部分：有可信的点选时刻就用它（同一张票重发＝同一个 id，不多出行）；
         // 没有（老前端、t 太旧、t 晚于收到时刻被压）才用收到时刻＋下标，各票错开 1ms
         const record = { v: 1, ...rest, voter, role, ...(iph ? { iph } : {}), ts: ct && !ct.clamped ? ct.t : now + k, ...(ct ? { t: ct.t, ...(ct.clamped ? { t_clamped: true } : {}) } : {}) };
-        try { await writeBallotStrict(context, record); results[i] = { ok: true }; } catch (e) {
+        try { const pts = await writeBallotStrict(context, record); results[i] = pts > 0 ? { ok: true, award: pts } : { ok: true }; } catch (e) {
           logLine('error', { rid, res: 500, stage: 'write', ...cellInfo(rest), err: String((e && e.message) || e).slice(0, 200) });
           results[i] = { ok: false, error: '服务器错误' };
         }
@@ -452,13 +452,12 @@ export async function onRequestPost(context) {
     const tw = Date.now();
     // 12-13 Sheldon：普通精校票直接存 text_decision（Worker POST /v1/web/vote，一票一行未确定的读者意见，整张票在 extra._vote）；
     // 补描述（unk_desc）没迁，仍写 web_inbox（放行错判、参校复核、字形簇三类已下线）
-    if (!rest.kind) await writeBallotStrict(context, record);
-    else await writeInboxStrict(context, 'cellreview', key, record, record.ts);
+    const award = !rest.kind ? await writeBallotStrict(context, record) : await writeInboxStrict(context, 'cellreview', key, record, record.ts);
     const total = Date.now() - t0;
     // 成功只记慢的（>2s）或写第一次没成功的，免得刷日志
     const diag = getLastWriteDiag();
     if (total > SLOW_MS || diag.length > 1) logLine('log', { rid, res: 200, ...info, voter: String(voter).slice(0, 12), write_ms: Date.now() - tw, ms: total, attempts: diag });
-    return json(headers, 200, { success: true });
+    return json(headers, 200, { success: true, ...(award > 0 ? { award: { points: award } } : {}) });
   } catch (e) {
     const attempts = (e && e.attempts) || getLastWriteDiag();
     logLine('error', { rid, res: 500, stage, ...info, err: String((e && e.message) || e).slice(0, 200), attempts: stage === 'write' ? attempts : undefined, ms: Date.now() - t0 });

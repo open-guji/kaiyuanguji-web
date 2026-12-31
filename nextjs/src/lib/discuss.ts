@@ -121,7 +121,7 @@ export function queryFromParams(p: URLSearchParams | null): DiscussQuery {
         src: (['machine', 'ai', 'reader'] as string[]).includes(src) ? src as DiscussSrc : 'all',
         cat: /^[a-z_]{1,40}$/.test(g('cat')) ? g('cat') : '', q: g('q').slice(0, 40), state: st === 'done' || st === 'all' ? st : 'open', tab: g('tab') === 'meta' ? 'meta' : 'text',
         // 板塊 id 見 lib/discuss-boards；舊的 board=all／board=1（全部板塊）已取消，落到討論區首頁
-        board: ['suggestion', 'bug', 'resource', 'other', 'history'].includes(g('board')) ? g('board') : '',
+        board: ['suggestion', 'bug', 'resource', 'other', 'history', 'rank'].includes(g('board')) ? g('board') : '',
     };
 }
 export function queryToSearch(q: DiscussQuery): string {

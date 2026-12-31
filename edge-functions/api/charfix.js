@@ -265,8 +265,8 @@ async function postEdit(context, headers, body) {
     const record = { v: 1, ...rest, via: 'edit', edit, voter, ts };
     byKey.set(fixKey(rest, voter), record);
   }
-  await writeInboxStrictMany(context, 'charfix', [...byKey].map(([key, value]) => ({ key, value, ts })));
-  return json(headers, 200, { success: true, edit, count: byKey.size });
+  const award = await writeInboxStrictMany(context, 'charfix', [...byKey].map(([key, value]) => ({ key, value, ts })));
+  return json(headers, 200, { success: true, edit, count: byKey.size, ...(award > 0 ? { award: { points: award } } : {}) });
 }
 
 export async function onRequestPost(context) {
@@ -293,8 +293,8 @@ export async function onRequestPost(context) {
     const { voter } = await submitterVoter(context.request, context, aid, ip);
     const key = fixKey(rest, voter);
     const record = { v: 1, ...rest, voter, ts: Date.now() };
-    await writeInboxStrict(context, 'charfix', key, record, record.ts);   // D1 为真源（11-22 起不写 KV）
-    return json(headers, 200, { success: true });
+    const award = await writeInboxStrict(context, 'charfix', key, record, record.ts);   // D1 为真源（11-22 起不写 KV）
+    return json(headers, 200, { success: true, ...(award > 0 ? { award: { points: award } } : {}) });
   } catch (e) {
     console.error('Charfix POST error:', e);
     return json(headers, 500, { success: false, error: '服务器错误' });
