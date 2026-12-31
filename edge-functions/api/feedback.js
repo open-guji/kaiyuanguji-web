@@ -146,9 +146,9 @@ export function inboxBaseToken(context) {
   };
 }
 
-/** 必须写成：等 Worker 回 2xx，失败重试 1 次再抛错（要么成要么 500）。 */
+/** 必须写成：等 Worker 回 2xx，失败重试 1 次再抛错（要么成要么 500）。成功返回贡献分（0＝没有）。 */
 export async function writeInboxStrict(context, kind, key, value, ts) {
-  await writeInboxStrictMany(context, kind, [{ key, value, ts }]);
+  return writeInboxStrictMany(context, kind, [{ key, value, ts }]);
 }
 
 /** Worker 一次最多收 100 条（manager doc/数据库/网站收件箱.md） */
@@ -162,6 +162,7 @@ export async function writeInboxStrictMany(context, kind, entries) {
     if (!INBOX_KINDS.includes(kind) || !INBOX_KEY_RE.test(key) || key.length > 200 || !value || typeof value !== 'object') throw new Error(`D1 收件箱键或类型不合法：${kind} ${String(key).slice(0, 80)}`);
     return { kind, key, value, ...(ts ? { ts } : {}) };
   });
+  let awarded = 0; // 贡献分：Worker 回包里的 award.points（没有＝不计分），只用来给读者弹「+N」，不影响写入成败
   for (let i = 0; i < items.length; i += INBOX_WRITE_BATCH) {
     const body = JSON.stringify({ items: items.slice(i, i + INBOX_WRITE_BATCH) });
     let lastErr;
@@ -179,7 +180,7 @@ export async function writeInboxStrictMany(context, kind, entries) {
           signal: ctl.signal,
         });
         attempts.push({ n: attempt, ms: Date.now() - t0, status: res.status });
-        if (res.ok) { ok = true; break; }
+        if (res.ok) { ok = true; awarded += await awardOf(res); break; }
         lastErr = new Error(`D1 收件箱写入 HTTP ${res.status}`);
         if (res.status >= 400 && res.status < 500 && res.status !== 429) break;
       } catch (e) {
@@ -191,9 +192,18 @@ export async function writeInboxStrictMany(context, kind, entries) {
     lastWriteDiag = attempts;
     if (!ok) { if (lastErr && typeof lastErr === 'object') lastErr.attempts = attempts; throw lastErr; }
   }
+  return awarded;
 }
 
-/** 精校票（普通单格票）直接存 text_decision：POST Worker /v1/web/vote {vote}，失败重试 1 次再抛错（同票同 ts 幂等）。 */
+/** Worker 写入回包里的贡献分（award.points）；读不出来按 0。只读回包，不多发请求。 */
+async function awardOf(res) {
+  try {
+    const p = (await res.json())?.award?.points;
+    return Number.isInteger(p) && p > 0 && p < 1000 ? p : 0;
+  } catch { return 0; }
+}
+
+/** 精校票（普通单格票）直接存 text_decision：POST Worker /v1/web/vote {vote}，失败重试 1 次再抛错（同票同 ts 幂等）。成功返回这票得的贡献分（0＝没有）。 */
 export async function writeBallotStrict(context, vote) {
   const { base, token } = inboxBaseToken(context);
   if (!token) throw new Error('Worker 没有令牌（WEB_INBOX_TOKEN／FEEDBACK_ADMIN_TOKEN）');
@@ -207,7 +217,7 @@ export async function writeBallotStrict(context, vote) {
     try {
       const res = await fetch(`${base}/v1/web/vote`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body, signal: ctl.signal });
       attempts.push({ n: attempt, ms: Date.now() - t0, status: res.status });
-      if (res.ok) { lastWriteDiag = attempts; return; }
+      if (res.ok) { lastWriteDiag = attempts; return awardOf(res); }
       lastErr = new Error(`Worker 投票写入 HTTP ${res.status}`);
       if (res.status >= 400 && res.status < 500 && res.status !== 429) break;
     } catch (e) {

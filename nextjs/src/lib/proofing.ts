@@ -10,6 +10,7 @@
  * 本模块只读、不抛：缺失、坏 JSON、字段未知都返回空/null，页面照常。
  */
 import type { SegVote } from '@/components/proof/segedit/shape';
+import { announceAward, awardOfBatch, awardPoints } from './contrib-award';
 import { parseReason, reasonSpec, type PendingReason } from './pendingReasons';
 import { adaptCharCord } from 'book-index-ui';
 import { parseProof, type ProofCandidate } from '@/lib/proof';
@@ -1481,9 +1482,9 @@ export async function submitReview(draft: ReviewDraft, aid: string, fetchImpl: t
                 body: JSON.stringify(payload),
                 ...(ctl ? { signal: ctl.signal } : {}),
             });
-            let body: { success?: boolean; error?: string } | null = null;
+            let body: { success?: boolean; error?: string; award?: unknown } | null = null;
             try { body = await res.json(); } catch { /* 非 JSON：按状态码给文案 */ }
-            if (res.ok && body?.success !== false) return { err: null, retry: false };
+            if (res.ok && body?.success !== false) { announceAward(awardPoints(body)); return { err: null, retry: false }; }
             if (res.status === 429) return { err: '提交太频繁，请稍后再试', retry: false };
             return { err: body?.error || `提交失败（${res.status}）`, retry: res.status >= 500 };
         } catch {
@@ -1521,10 +1522,10 @@ export async function submitReviewBatch(drafts: ReviewDraft[], aid: string, fetc
         const timer = setTimeout(() => ctl.abort(), timeoutMs);
         try {
             const res = await fetchImpl(CELLREVIEW_API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal: ctl.signal });
-            let j: { error?: string; results?: { ok?: boolean; error?: string }[] } | null = null;
+            let j: { error?: string; results?: { ok?: boolean; error?: string; award?: number }[] } | null = null;
             try { j = await res.json(); } catch { /* 非 JSON：按状态码给文案 */ }
             if (res.status === 429) return { errs: all('提交太频繁，请稍后再试'), retry: false };
-            if (Array.isArray(j?.results) && j!.results!.length === drafts.length) return { errs: j!.results!.map(r => (r?.ok ? null : r?.error || '提交失败')), retry: false };
+            if (Array.isArray(j?.results) && j!.results!.length === drafts.length) { announceAward(awardOfBatch(j!.results)); return { errs: j!.results!.map(r => (r?.ok ? null : r?.error || '提交失败')), retry: false }; }
             return { errs: all(j?.error || `提交失败（${res.status}）`), retry: res.status >= 500 };
         } catch {
             return { errs: all(ctl.signal.aborted ? '超时（没有回应）' : '网络出错，请稍后再试'), retry: true };

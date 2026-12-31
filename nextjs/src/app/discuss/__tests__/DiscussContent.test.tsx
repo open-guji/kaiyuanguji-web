@@ -128,7 +128,7 @@ describe('討論區書內頁', () => {
         expect(screen.getByRole('link', { name: '問題反饋' })).toHaveAttribute('aria-current', 'page');
         expect(screen.getByRole('link', { name: '功能建議' })).toHaveAttribute('href', '/discuss?board=suggestion');
         // 四個板塊，順序固定，沒有「全部板塊」
-        const boardLinks = within(screen.getByTestId('discuss-nav')).getAllByRole('link').filter((a) => (a.getAttribute('href') ?? '').startsWith('/discuss?board=') && a.getAttribute('href') !== '/discuss?board=history');
+        const boardLinks = within(screen.getByTestId('discuss-nav')).getAllByRole('link').filter((a) => (a.getAttribute('href') ?? '').startsWith('/discuss?board=') && a.getAttribute('href') !== '/discuss?board=history' && a.getAttribute('href') !== '/discuss?board=rank');
         expect(boardLinks.map((a) => a.textContent)).toEqual(['功能建議', '資源信息', '問題反饋', '其他']);
         expect(screen.queryByText('全部板塊')).toBeNull();
         expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('問題反饋');

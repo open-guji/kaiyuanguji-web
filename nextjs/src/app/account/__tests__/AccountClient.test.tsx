@@ -52,3 +52,35 @@ describe('/account 会员号', () => {
     expect(writeText).toHaveBeenCalledWith('K7QM-2XR9');
   });
 });
+
+describe('/account 我的贡献', () => {
+  const ME = {
+    success: true, hidden: false, kinds: [{ id: 'vote_cell', label: '判字', points: 1 }], all: { points: 12, rank: 3, by_kind: { vote_cell: 12 } },
+    month: { period: '2026-12', points: 5, rank: 2, by_kind: {} }, recent: [{ kind: 'vote_cell', points: 1, book: null, vol: null, ts: 1798716000 }],
+  };
+  const authMe = { success: true, email: 'a@b.c', role: 'reader', joinedAt: 1700000000, nickname: '旧名', code: 'K7QM-2XR9' };
+  function mock(hiddenAfter = true) {
+    calls.length = 0; sessionStorage.clear();
+    (global as any).fetch = jest.fn(async (url: string, init?: { body?: string; method?: string }) => {
+      calls.push({ url, body: init?.body });
+      if (url.startsWith('/api/contrib-me')) {
+        if (init?.method === 'POST') return { ok: true, status: 200, json: async () => ({ success: true, hidden: hiddenAfter }) };
+        return { ok: true, status: 200, json: async () => ({ ...ME, hidden: calls.some((c) => c.body === '{"hidden":true}') }) };
+      }
+      return { ok: true, status: 200, json: async () => authMe };
+    });
+  }
+  it('打开账号页自动取一次，显示累计与本月分数；取消勾选「在贡献榜显示我」会提交 hidden', async () => {
+    mock();
+    render(<AccountClient />);
+    const card = await screen.findByTestId('account-contrib');
+    expect(card.textContent).toContain('12');
+    expect(card.textContent).toContain('第 3 名');
+    expect(calls.filter((c) => c.url.startsWith('/api/contrib-me'))).toHaveLength(1);
+    const box = screen.getByLabelText('在贡献榜显示我') as HTMLInputElement;
+    expect(box.checked).toBe(true);
+    fireEvent.click(box);
+    await waitFor(() => expect(calls.some((c) => c.body === '{"hidden":true}')).toBe(true));
+    await waitFor(() => expect((screen.getByLabelText('在贡献榜显示我') as HTMLInputElement).checked).toBe(false));
+  });
+});

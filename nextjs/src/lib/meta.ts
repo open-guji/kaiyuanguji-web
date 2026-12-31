@@ -1,4 +1,5 @@
 /** 目錄修改（元數據糾錯）的前端庫：字段表、記錄類型解碼、/api/meta 的調用與本機憑據。設計：項目文件 web/目錄修改的討論與裁決-設計-v2.md。 */
+import { announceAward, awardPoints } from './contrib-award';
 export const META_API = '/api/meta';
 
 export type MetaRecordType = 'work' | 'book' | 'collection' | 'entity' | 'other';
@@ -74,7 +75,9 @@ async function post(body: unknown): Promise<{ ok: boolean; status: number; error
         const res = await fetch(META_API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
         let out: { success?: boolean; error?: string; item?: { id: string; status: string }; proposal?: { id: string } } | null = null;
         try { out = await res.json(); } catch { /* 非 JSON */ }
-        return { ok: res.ok && out?.success !== false, status: res.status, error: out?.error, data: out ?? undefined };
+        const ok = res.ok && out?.success !== false;
+        if (ok) announceAward(awardPoints(out));
+        return { ok, status: res.status, error: out?.error, data: out ?? undefined };
     } catch { return { ok: false, status: 0 }; }
 }
 const msg = (r: { status: number; error?: string }) => (r.status === 429 ? '提交太頻繁，請稍後再試' : r.status === 0 ? '網絡出錯，請稍後再試' : r.error || `提交失敗（${r.status}）`);

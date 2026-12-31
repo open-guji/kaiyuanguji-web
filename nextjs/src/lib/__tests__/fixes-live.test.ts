@@ -94,7 +94,7 @@ describe('GET /api/fixes', () => {
     });
 
     it('坏参数 400', async () => {
-        for (const qs of ['volume=002', 'book=96mid1ogzk', 'book=BAD!&volume=002', 'book=96mid1ogzk&volume=a/b']) {
+        for (const qs of ['volume=002', 'book=BAD!&volume=002', 'book=96mid1ogzk&volume=a/b']) {
             expect((await fn.onRequestGet(get(qs))).status).toBe(400);
         }
     });

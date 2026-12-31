@@ -164,7 +164,7 @@ export async function onRequestPost(context) {
     if (r.status < 200 || r.status >= 300) return json(headers, 503, { success: false, error: '提交失败，请稍后再试' });
     const d = r.data || {};
     const staffView = !!(member && STAFF.includes(member.role) && onTeam(context, member));
-    return json(headers, 200, { success: true, ...(d.item ? { item: { id: d.item.id, status: d.item.status } } : {}), ...(d.proposal ? { proposal: { id: d.proposal.id } } : {}), ...(d.decision && staffView ? { decision: { id: d.decision.id, kind: d.decision.kind } } : {}) });
+    return json(headers, 200, { success: true, ...(d.item ? { item: { id: d.item.id, status: d.item.status } } : {}), ...(d.proposal ? { proposal: { id: d.proposal.id } } : {}), ...(d.decision && staffView ? { decision: { id: d.decision.id, kind: d.decision.kind } } : {}), ...(d.award && d.award.points > 0 ? { award: { points: d.award.points } } : {}) });
   } catch (e) {
     console.error('meta POST error:', e);
     return json(headers, 500, { success: false, error: '服务器错误' });

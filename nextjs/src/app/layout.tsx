@@ -8,6 +8,7 @@ import { SITE_NAME, SITE_DESCRIPTION, SITE_URL, IS_STAGING } from "@/lib/constan
 import { SourceProvider } from "@/components/common/SourceContext";
 import ErrorMonitor from "@/components/common/ErrorMonitor";
 import NavRetryWorker from "@/components/common/NavRetryWorker";
+import AwardToast from "@/components/common/AwardToast";
 import Analytics from "@/components/common/Analytics";
 import StagingBadge from "@/components/layout/StagingBadge";
 import MovedBanner from "@/components/layout/MovedBanner";
@@ -98,6 +99,7 @@ export default function RootLayout({
         <StagingBadge />
         <ErrorMonitor />
         <NavRetryWorker />
+        <AwardToast />
         <Suspense fallback={null}>
           <Analytics />
         </Suspense>

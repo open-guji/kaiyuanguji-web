@@ -29,6 +29,7 @@ export default function DiscussNav({ board, book }: { board: string; book?: stri
         <nav aria-label="討論區導航" data-testid="discuss-nav" className="w-full shrink-0 lg:sticky lg:top-[calc(var(--nav-h)+1rem)] lg:w-[230px] lg:self-start lg:border-r lg:pr-3" style={line}>
             <Link href="/discuss" aria-current={!board && !book ? 'page' : undefined} style={item(!board && !book)}>最近討論</Link>
             <Link href="/discuss?board=history" aria-current={board === 'history' ? 'page' : undefined} style={item(board === 'history')} title="你提交過的判字、改字、討論和反饋">討論歷史</Link>
+            <Link href="/discuss?board=rank" aria-current={board === 'rank' ? 'page' : undefined} style={item(board === 'rank')} title="判字、改字、提反饋得分的排行榜">貢獻榜</Link>
             <div style={head}>版塊</div>
             <ul className="m-0 list-none p-0">
                 {BOARDS.map((b) => (

@@ -1,11 +1,13 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from '@/components/common/SiteLink';
 import { useRouter } from 'next/navigation';
 import { useMember } from '@/lib/use-member';
 import LoginForm from '@/components/auth/LoginForm';
 import { useSiteT } from '@/i18n/use-site-t';
+import { useConvert } from 'book-index-ui';
+import { fetchMe, setHidden, type MyContrib } from '@/lib/contrib';
 
 
 /** 会员号：等宽显示，一点就全选；旁边「复制」按钮，复制失败时退回选中文字让用户自己按复制。 */
@@ -66,6 +68,52 @@ function NicknameForm({ current, save }: { current: string; save: (n: string) =>
   );
 }
 
+/** 我的貢獻：賬號頁打開時自動取一次（5 分鐘內有緩存）；這是除「看我的名次」按鈕外唯一調「我的貢獻」邊緣接口的地方 */
+function MyContribCard() {
+  const t = useSiteT();
+  const { convert } = useConvert(); // 事件類型名（判字、文字…）是 Worker 給的數據，繁簡偏好另轉
+  const [me, setMe] = useState<MyContrib | null | undefined>(undefined);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void fetchMe().then((r) => { if (live) setMe(r.ok ? r.me : null); });
+    return () => { live = false; };
+  }, []);
+  if (me === undefined) return <p className="og-login-note">{t('nav.account.contribLoading')}</p>;
+  if (me === null) return null;
+  const label = (id: string) => convert(me.kinds.find((k) => k.id === id)?.label ?? id);
+  const toggle = async (show: boolean) => {
+    setSaving(true);
+    if (await setHidden(!show)) { const r = await fetchMe('', { force: true }); if (r.ok) setMe(r.me); }
+    setSaving(false);
+  };
+  const rank = (n: number | null) => (n ? `，${t('nav.account.contribRank', { rank: n })}` : '');
+  return (
+    <section className="og-account-contrib" data-testid="account-contrib" style={{ margin: '16px 0 20px' }}>
+      <h2 style={{ fontSize: 16, margin: '0 0 6px' }}>{t('nav.account.contribTitle')}</h2>
+      <p style={{ margin: '0 0 4px' }}>
+        {t('nav.account.contribTotal', { points: me.all.points })}{me.hidden ? `（${t('nav.account.contribHiddenNote')}）` : rank(me.all.rank)}；
+        {t('nav.account.contribMonth', { points: me.month.points })}{me.hidden ? '' : rank(me.month.rank)}
+      </p>
+      {Object.keys(me.all.byKind).length > 0 && (
+        <p style={{ margin: '0 0 4px', fontSize: 13 }}>{Object.entries(me.all.byKind).map(([k, n]) => t('nav.account.contribCount', { label: label(k), n })).join('　')}</p>
+      )}
+      <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: 14 }}>
+        <input type="checkbox" checked={!me.hidden} disabled={saving} onChange={(e) => void toggle(e.target.checked)} />
+        {t('nav.account.contribShow')}
+      </label>
+      {me.recent.length > 0 && (
+        <details style={{ marginTop: 8, fontSize: 13 }}>
+          <summary>{t('nav.account.contribRecent')}</summary>
+          <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>
+            {me.recent.slice(0, 10).map((r, i) => <li key={i}>{new Date(r.ts * (r.ts < 1e12 ? 1000 : 1)).toISOString().slice(0, 16).replace('T', ' ')}　{label(r.kind)}　{r.points > 0 ? `+${r.points}` : r.points}</li>)}
+          </ul>
+        </details>
+      )}
+    </section>
+  );
+}
+
 export default function AccountClient() {
   const t = useSiteT();
   const router = useRouter();
@@ -101,6 +149,7 @@ export default function AccountClient() {
         <dt>{t('nav.account.joined')}</dt>
         <dd>{joined}</dd>
       </dl>
+      <MyContribCard />
       <div className="og-account-actions">
         {m.role === 'admin' && <a href="https://open-guji.com/admin" className="og-account-link">{t('nav.account.admin')}</a>}
         <button type="button" className="og-login-btn" onClick={async () => { await logout(); router.push('/'); }}>
