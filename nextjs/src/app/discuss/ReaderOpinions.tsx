@@ -25,9 +25,10 @@ function labelOf(g: FixGroup): string {
  * 原獨立的整冊意見頁 /feedback/text 並入這裏（12-19）。單格改字若已被 `guji pending readers` 併進待審條目，也會在上面的卡片裏出現；
  * 這裏仍全列，是因為沒有字格編號的老意見進不了條目、且處理結果只在這裏顯示。
  */
-export function ReaderOpinions({ book, vol, preloaded, bare, selected, onSelect }: { book: string; vol: string; /** 整书页已取好的清单（本册那份），不再单取 */ preloaded?: unknown; /** 不带「读者提出的意见 · 第 N 冊」标题（整书页已有册标题） */ bare?: boolean; /** 左边整页图正在标出的那处（FixGroup.key）；点卡片就选中它 */ selected?: string; onSelect?: (g: FixGroup) => void }) {
+export function ReaderOpinions({ book, vol, preloaded, bare, selected, onSelect, kindFilter }: { book: string; vol: string; /** 整书页已取好的清单（本册那份），不再单取 */ preloaded?: unknown; /** 不带「读者提出的意见 · 第 N 冊」标题（整书页已有册标题） */ bare?: boolean; /** 左边整页图正在标出的那处（FixGroup.key）；点卡片就选中它 */ selected?: string; onSelect?: (g: FixGroup) => void; /** 由外面统一筛类别（整书页各册共用一组按钮）；给了就不再显示本册自己的类别按钮 */ kindFilter?: FixKind | '' }) {
     const [raw, setRaw] = useState<unknown | null | undefined>(preloaded);
-    const [kind, setKind] = useState<FixKind | ''>('');
+    const [ownKind, setKind] = useState<FixKind | ''>('');
+    const kind = kindFilter ?? ownKind;
     const [tallies, setTallies] = useState<Record<string, SpanTally>>({});
     useEffect(() => {
         if (preloaded !== undefined) { setRaw(preloaded); return; }
@@ -65,12 +66,8 @@ export function ReaderOpinions({ book, vol, preloaded, bare, selected, onSelect 
         <section className="mt-6" data-testid="discuss-spans" aria-label="讀者提出的意見">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                 {!bare && <h2 className="m-0 text-[16px]">讀者提出的意見 · 第 {volKey(vol)} 冊</h2>}
-                {groups.length > 0 && (
-                    <div className="flex gap-2" role="tablist" aria-label="意見類別">
-                        {(['', ...KINDS] as const).map((k) => (
-                            <button key={k || 'all'} type="button" role="tab" aria-selected={kind === k} style={chip(kind === k)} onClick={() => setKind(k)}>{k ? KIND_LABEL[k] : '全部'}</button>
-                        ))}
-                    </div>
+                {groups.length > 0 && kindFilter === undefined && (
+                    <KindTabs kind={kind} onChange={setKind} />
                 )}
             </div>
             {raw === null && <p className="text-[13px]" style={{ color: 'var(--color-ink-3)' }}>暫時讀不到。</p>}
@@ -88,6 +85,17 @@ export function ReaderOpinions({ book, vol, preloaded, bare, selected, onSelect 
                 })}
             </ul>
         </section>
+    );
+}
+
+/** 意见类别按钮（全部／改字／一段／专名）；整书页由外面放一组统一筛 */
+export function KindTabs({ kind, onChange }: { kind: FixKind | ''; onChange: (k: FixKind | '') => void }) {
+    return (
+        <div className="flex gap-2" role="tablist" aria-label="意見類別">
+            {(['', ...KINDS] as const).map((k) => (
+                <button key={k || 'all'} type="button" role="tab" aria-selected={kind === k} style={chip(kind === k)} onClick={() => onChange(k)}>{k ? KIND_LABEL[k] : '全部'}</button>
+            ))}
+        </div>
     );
 }
 
