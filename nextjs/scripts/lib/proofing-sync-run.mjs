@@ -157,6 +157,11 @@ export async function publishPendings({ cos, entries, proofPrefix, dryRun = fals
 }
 
 
+function isArchivedWriteError(e) {
+    const msg = String(e?.message || e || '');
+    return /HTTP\s*409/i.test(msg) && /"error"\s*:\s*"archived"/i.test(msg);
+}
+
 /**
  * opinions 段之二：读者改字／一段有问题／专名意见（/api/charfix）→ 中心库 feedback/lists/web/<书>/fixes.jsonl（GUJI-597）。
  * @param kv {listFixes(book, kind) → items[]}
@@ -172,8 +177,16 @@ export async function syncFixes({ worker, kv, ws, books, dryRun = false }) {
             const old = await worker.getFile(ws, path);
             const m = mergeFixes(old?.text ?? '', items, book);
             const changed = m.text !== (old?.text ?? '') && m.total > 0;
-            if (changed && !dryRun) await worker.putFile(ws, path, m.text, old?.sha256 ?? null);
-            rows.push({ book, kv: items.length, total: m.total, added: m.added, updated: m.updated, kept: m.kept, dropped: m.dropped, written: changed && !dryRun, changed });
+            let written = false;
+            if (changed && !dryRun) {
+                try {
+                    await worker.putFile(ws, path, m.text, old?.sha256 ?? null);
+                    written = true;
+                } catch (e) {
+                    if (!isArchivedWriteError(e)) throw e;
+                }
+            }
+            rows.push({ book, kv: items.length, total: m.total, added: m.added, updated: m.updated, kept: m.kept, dropped: m.dropped, written, changed });
         } catch (e) {
             problems.push(`${book} 意见：${e?.message || e}`);
         }
@@ -186,8 +199,16 @@ export async function syncFixes({ worker, kv, ws, books, dryRun = false }) {
             const old = await worker.getFile(ws, path);
             const m = mergeFixes(old?.text ?? '', items, book, threadId);
             const changed = m.text !== (old?.text ?? '') && m.total > 0;
-            if (changed && !dryRun) await worker.putFile(ws, path, m.text, old?.sha256 ?? null);
-            rows.push({ book: `${book}（讨论）`, kv: items.length, total: m.total, added: m.added, updated: m.updated, kept: m.kept, dropped: m.dropped, written: changed && !dryRun, changed });
+            let written = false;
+            if (changed && !dryRun) {
+                try {
+                    await worker.putFile(ws, path, m.text, old?.sha256 ?? null);
+                    written = true;
+                } catch (e) {
+                    if (!isArchivedWriteError(e)) throw e;
+                }
+            }
+            rows.push({ book: `${book}（讨论）`, kv: items.length, total: m.total, added: m.added, updated: m.updated, kept: m.kept, dropped: m.dropped, written, changed });
         } catch (e) {
             problems.push(`${book} 讨论：${e?.message || e}`);
         }
