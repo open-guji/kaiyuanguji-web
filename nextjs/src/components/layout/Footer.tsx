@@ -57,7 +57,8 @@ export default function Footer() {
             </nav>
 
             <div className="og-footer-bottom">
-              <span>{t('footer.copyright', { year: currentYear })}</span>
+              {/* 跨年时预渲染的页面还是旧年份，浏览器（按读者时区）已是新年份：不加这个会水合失败、整页重建，外观设置也丢（2027 元旦出过） */}
+              <span suppressHydrationWarning>{t('footer.copyright', { year: currentYear })}</span>
               <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.zh-hans" target="_blank" rel="noopener noreferrer">{t('footer.license')}</a>
               <Link href="/privacy" prefetch={false}>{t('footer.privacy')}</Link>
               <Link href="/beta" prefetch={false}>{t('footer.beta')}</Link>
