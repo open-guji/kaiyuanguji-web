@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from '@/components/common/SiteLink';
-import { EMPTY_THREAD, groupFixes, loadFixes, loadPublicFixes, parsePublicFixes, parsePublicThreads, type FixGroup, type FixKind, type FixState, type FixThread } from '@/lib/fixes';
+import { EMPTY_THREAD, groupFixes, loadBookFixes, loadFixes, parsePublicFixes, parsePublicThreads, type FixGroup, type FixKind, type FixState, type FixThread } from '@/lib/fixes';
 import { volKey, whereOf } from '@/lib/discuss';
 import { cellHref } from '@/lib/cell-u';
 import { loadSpanVotes, spanVoteKey, EMPTY_TALLY, type SpanTally } from '@/lib/spanVote';
@@ -124,7 +124,7 @@ export function AllReaderOpinions({ book }: { book: string }) {
     useEffect(() => {
         let live = true;
         setRaw(undefined);
-        loadPublicFixes(book).then((r) => { if (live) setRaw(r); });
+        loadBookFixes(book).then((r) => { if (live) setRaw(r); });
         return () => { live = false; };
     }, [book]);
     // 清单里同一册可能有几种写法（'1'、'01'）：按册号并成一份，取条目多的那种写法作代表

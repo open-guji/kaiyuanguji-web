@@ -89,8 +89,26 @@ export function buildLive(book, volume, fixRecs, voteRecs, replyRecs, stateRecs 
   return out;
 }
 
-async function listAll(context, kind, prefix) {
-  const rows = await readInboxAll(context, { kind, prefix, max: MAX_KEYS });
+/** 收件箱记录 → 公开清单形状（整书，省略 volume 或传 _all 时使用） */
+export function buildLiveBook(book, fixRecs, voteRecs, replyRecs, stateRecs = []) {
+  const vols = new Set();
+  for (const r of [...fixRecs, ...voteRecs, ...replyRecs, ...stateRecs]) {
+    if (r && r.book_id === book && typeof r.volume === 'string' && RE_VOL.test(r.volume)) vols.add(r.volume);
+  }
+  const volumes = {};
+  const threads = {};
+  for (const v of [...vols].sort()) {
+    const part = buildLive(book, v, fixRecs, voteRecs, replyRecs, stateRecs);
+    if (part.volumes[v]?.length) volumes[v] = part.volumes[v];
+    if (part.threads?.[v]) threads[v] = part.threads[v];
+  }
+  const out = { book, volumes };
+  if (Object.keys(threads).length) out.threads = threads;
+  return out;
+}
+
+async function listAll(context, kind, prefix, max = MAX_KEYS) {
+  const rows = await readInboxAll(context, { kind, prefix, max });
   return rows.map((r) => r.value).filter(Boolean);
 }
 
@@ -101,16 +119,22 @@ export async function onRequestGet(context) {
     const book = url.searchParams.get('book') || '';
     const volume = url.searchParams.get('volume') || '';
     if (!RE_BOOK.test(book)) return json(headers, 400, { success: false, error: 'book 无效' });
-    if (!RE_VOL.test(volume)) return json(headers, 400, { success: false, error: 'volume 无效' });
+    const allVols = !volume || volume === '_all';
+    if (!allVols && !RE_VOL.test(volume)) return json(headers, 400, { success: false, error: 'volume 无效' });
+    const pfx = allVols ? `${book}:` : `${book}:${volume}:`;
+    const max = allVols ? MAX_KEYS * 2 : MAX_KEYS;
     const [cf, cs, ce, tv, tm, fs] = await Promise.all([
-      listAll(context, 'charfix', `cf:${book}:${volume}:`),
-      listAll(context, 'charfix', `cs:${book}:${volume}:`),
-      listAll(context, 'charfix', `ce:${book}:${volume}:`),
-      listAll(context, 'thread', `tv:${book}:${volume}:`),
-      listAll(context, 'thread', `tm:${book}:${volume}:`),
-      listAll(context, 'fixstate', `fs:${book}:${volume}:`),
+      listAll(context, 'charfix', `cf:${pfx}`, max),
+      listAll(context, 'charfix', `cs:${pfx}`, max),
+      listAll(context, 'charfix', `ce:${pfx}`, max),
+      listAll(context, 'thread', `tv:${pfx}`, max),
+      listAll(context, 'thread', `tm:${pfx}`, max),
+      listAll(context, 'fixstate', `fs:${pfx}`, max),
     ]);
-    return json(headers, 200, { success: true, ...buildLive(book, volume, [...cf, ...cs, ...ce], tv, tm, fs) });
+    const body = allVols
+      ? buildLiveBook(book, [...cf, ...cs, ...ce], tv, tm, fs)
+      : buildLive(book, volume, [...cf, ...cs, ...ce], tv, tm, fs);
+    return json(headers, 200, { success: true, ...body });
   } catch (e) {
     console.error('Fixes GET error:', e);
     return json(headers, 500, { success: false, error: '服务器错误' });
