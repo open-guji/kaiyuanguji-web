@@ -9,10 +9,10 @@ import ProofToc from '@/components/proof/ProofToc';
 import { ProofFrame, ProofSplit, usePagePanelOpen } from '@/components/proof/ProofLayout';
 import { useSource } from '@/components/common/SourceContext';
 import { getTransport } from '@/lib/transport';
-import { loadBookFixes, type FixGroup } from '@/lib/fixes';
+import { loadBookFixes, type FixGroup, type FixKind } from '@/lib/fixes';
 import { ALL_VOL, chapterTitles, isAllVol, rawA, versionKeys, volTitle, type TocEntry } from '@/lib/proofing';
 import { volKey } from '@/lib/discuss';
-import { ReaderOpinions } from './ReaderOpinions';
+import { KindTabs, ReaderOpinions } from './ReaderOpinions';
 import { loadVolImages, type VolImages } from './ReaderCellImage';
 import { opinionCrop } from './readerCrop';
 import { splitByVol, type VolOpinions } from './volOpinions';
@@ -57,6 +57,7 @@ export function TextDiscussion({ book, vol, hrefOf }: { book: string; vol: strin
     const [raw, setRaw] = useState<unknown | null | undefined>(undefined);
     const [titles, setTitles] = useState<Map<string, string> | undefined>(undefined);
     const [sel, setSel] = useState<Sel | null>(null);
+    const [kind, setKind] = useState<FixKind | ''>('');
     const [panelOpen, setPanelOpen] = usePagePanelOpen();
     useEffect(() => {
         let live = true;
@@ -77,15 +78,17 @@ export function TextDiscussion({ book, vol, hrefOf }: { book: string; vol: strin
     const { vols, merged } = useMemo(() => (raw ? splitByVol(raw) : { vols: [] as VolOpinions[], merged: null }), [raw]);
     const all = isAllVol(vol) || !vol;
     const shown = useMemo(() => (all ? vols : vols.filter((x) => volKey(x.vol) === volKey(vol))), [all, vols, vol]);
+    // 按类别筛过之后还有意见的册
+    const visible = useMemo(() => shown.map((x) => ({ ...x, groups: kind ? x.groups.filter((g) => g.kind === kind) : x.groups })).filter((x) => x.groups.length > 0), [shown, kind]);
     const toc: TocEntry[] = useMemo(() => vols.map((x) => ({ vol: x.vol, title: volTitle(x.vol, titles?.get(x.vol) ?? titles?.get(x.vol.padStart(3, '0'))), n: x.groups.length })), [vols, titles]);
     const live = useMemo(() => Object.fromEntries(vols.map((x) => [x.vol, x.groups.length])), [vols]);
     const tocVol = all ? ALL_VOL : shown[0]?.vol ?? vol;
     // 當前選中的意見：沒點過就是第一處
     const cur = useMemo(() => {
-        const v = shown.find((x) => x.vol === sel?.vol) ?? shown[0];
+        const v = visible.find((x) => x.vol === sel?.vol) ?? visible[0];
         if (!v) return null;
         return { vol: v.vol, groups: v.groups, g: v.groups.find((g) => g.key === sel?.key) ?? v.groups[0] };
-    }, [shown, sel]);
+    }, [visible, sel]);
     const select = useCallback((v: string, g: FixGroup, scroll = false) => {
         setSel({ vol: v, key: g.key });
         if (scroll) requestAnimationFrame(() => document.getElementById(`op-${v}-${g.key}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }));
@@ -96,11 +99,13 @@ export function TextDiscussion({ book, vol, hrefOf }: { book: string; vol: strin
     if (vols.length === 0) return <div className="mx-auto max-w-[1400px] px-4 py-8" data-testid="discuss-spans-all" style={muted}>這部書還沒有讀者在閱讀頁提出的意見。</div>;
     return (
         <ProofFrame toc={<ProofToc book={book} vol={tocVol} toc={toc} live={live} hrefOf={hrefOf} variant="opinions" />}>
+            <div className="mb-3"><KindTabs kind={kind} onChange={setKind} /></div>
+            {shown.length > 0 && !cur && <p className="text-[14px]" style={muted}>沒有這一類的意見。</p>}
             {shown.length === 0 && <p className="text-[14px]" style={muted}>這一冊還沒有讀者在閱讀頁提出的意見。</p>}
             {cur && (
                 <ProofSplit open={panelOpen} setOpen={setPanelOpen} page={<OpinionPage book={book} vol={cur.vol} groups={cur.groups} sel={cur.g} onSelect={(g) => select(cur.vol, g, true)} />}>
                     <div data-testid="discuss-spans-all">
-                        {shown.map(({ vol: v, groups }) => (
+                        {visible.map(({ vol: v, groups }) => (
                             <div key={v} data-testid="discuss-spans-vol">
                                 {all && (
                                     <div data-testid="vol-head" className="sticky top-[var(--nav-h)] z-10 -mx-1 mb-2 mt-3 flex items-baseline justify-between border-b px-1 py-1.5 text-[15px]"
@@ -109,7 +114,7 @@ export function TextDiscussion({ book, vol, hrefOf }: { book: string; vol: strin
                                         <span className="text-[13px]" style={muted}>{groups.length} 處</span>
                                     </div>
                                 )}
-                                <ReaderOpinions book={book} vol={v} preloaded={merged} bare selected={cur?.vol === v ? cur.g?.key : undefined} onSelect={(g) => select(v, g)} />
+                                <ReaderOpinions book={book} vol={v} preloaded={merged} bare kindFilter={kind} selected={cur?.vol === v ? cur.g?.key : undefined} onSelect={(g) => select(v, g)} />
                             </div>
                         ))}
                     </div>
