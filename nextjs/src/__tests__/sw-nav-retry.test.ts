@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * public/sw-nav-retry.js：/read/、/item/ 整页导航失败自动重试一次（overview#322）。
+ * public/sw-nav-retry.js：/read/、/item/、目录类页面整页导航失败自动重试一次（overview#322）。
  */
 import { describe, it, expect, jest, beforeAll } from '@jest/globals';
 
@@ -26,14 +26,14 @@ const ORIGIN = 'https://www.kaiyuanguji.com';
 const nav = (path: string, over: Partial<Req> = {}): Req => ({ mode: 'navigate', method: 'GET', url: `${ORIGIN}${path}`, ...over });
 const noSleep = async () => {};
 
-describe('shouldHandle：只管本站 /read/、/item/ 的整页 GET 导航', () => {
-    it.each(['/read/d59f2nkglgcj', '/read/d59f2nkglgcj/002', '/item/988g1iz6dg'])('管：%s', (p) => {
+describe('shouldHandle：只管本站 /read/、/item/、目录类页面的整页 GET 导航', () => {
+    it.each(['/read/d59f2nkglgcj', '/read/d59f2nkglgcj/002', '/item/988g1iz6dg', '/read', '/catalog', '/catalog?type=work', '/book-index?id=x'])('管：%s', (p) => {
         expect(sw.shouldHandle(nav(p), ORIGIN)).toBe(true);
     });
     it.each<[string, Req]>([
         ['首页', nav('/')],
-        ['阅读首页', nav('/read')],
-        ['元数据页', nav('/book-index?id=x')],
+        ['名字相近的路径', nav('/catalogue')],
+        ['目录下的子路径', nav('/book-index/x.json')],
         ['非整页（fetch／RSC）', nav('/read/x', { mode: 'cors' })],
         ['POST', nav('/item/x', { method: 'POST' })],
         ['别的站', { mode: 'navigate', method: 'GET', url: 'https://example.com/read/x' }],
