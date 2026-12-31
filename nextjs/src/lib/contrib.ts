@@ -103,7 +103,7 @@ export function parseMe(raw: unknown): MyContrib | null {
 export type MeResult = { ok: true; me: MyContrib } | { ok: false; reason: 'anon' | 'busy' | 'error' };
 
 /**
- * 取我的貢獻。沒有登錄提示（kyg_in）直接返回 anon，**不發請求**；5 分鐘內同一份不重取（force 例外：切換顯示後要刷新）。
+ * 取我的貢獻。沒有登錄提示（kyg_in）直接返回 anon，**不發請求**（頁眉核實身份得 401 時會清掉 kyg_in，之後點按鈕也不再發請求）；5 分鐘內同一份不重取（force 例外：切換顯示後要刷新）。
  * 只許在賬號頁（自動一次）和「看我的名次」按鈕的點擊裏調用。
  */
 export async function fetchMe(book = '', opts: { force?: boolean; fetchImpl?: typeof fetch } = {}): Promise<MeResult> {
