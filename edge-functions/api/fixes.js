@@ -46,7 +46,8 @@ export function fixAt(r) {
 
 /** 公开形（每日发 COS 的清单 nextjs/scripts/lib/fixes-sync.mjs 也用这一份） */
 export function toPublicFix(r) {
-  const o = { kind: r.kind, at: fixAt(r), who: voterTag(r.voter).slice(0, 6), ts: typeof r.ts === 'number' ? r.ts : undefined };
+  // by：会员的会员号（voter 是 8 位会员号时才有；匿名是 16 位哈希，不出）。2026-12-31 起「xx 提出」显示它
+  const o = { kind: r.kind, at: fixAt(r), who: voterTag(r.voter).slice(0, 6), by: /^[0-9A-HJKMNP-TV-Z]{8}$/.test(String(r.voter)) ? String(r.voter) : undefined, ts: typeof r.ts === 'number' ? r.ts : undefined };
   if (r.kind === 'char') Object.assign(o, { tv: r.text_version, old: r.old_char || undefined, new: r.new_char, note: clean(r.basis), fig: r.figure ? 1 : undefined, alt: r.figure ? clean(r.alt) : undefined });
   else if (r.kind === 'span') Object.assign(o, { tv: r.text_version, pv: r.punct_version, end: r.end, sub: r.sub, old: r.old_text || undefined, new: r.new_text || undefined, note: clean(r.note) });
   else Object.assign(o, { end: r.anchor && r.anchor.end, ev: r.entity_version, eid: r.entity_id, old: r.text, note: clean(r.note) });

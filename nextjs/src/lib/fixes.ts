@@ -39,6 +39,8 @@ export interface PublicFix {
     pv?: string;
     /** 来源的 6 位指纹：只用来数「几个人提的」 */
     who: string;
+    /** 提出者的会员号（紧凑 8 位）；匿名读者没有。2026-12-31 起 /api/fixes 与每日清单带 */
+    by?: string;
     ts?: number;
     /** 字格永久编号（guji-char v0.6）：首格 u、末格 ue（一段、专名）；老意见没有 */
     u?: number;
@@ -56,6 +58,10 @@ export interface FixGroup {
     items: PublicFix[];
     /** 提的人数（按 who 去重） */
     people: number;
+    /** 提出者的会员号（去重，按先后）；匿名读者不在其中，计入 anon */
+    members: string[];
+    /** 匿名读者人数（按 who 去重，不含已列出会员号的） */
+    anon: number;
     /** 最近一条的时间 */
     latest: number;
     /** 讨论用的 target：`<kind>~<首格>~<末格>~<类别>`（与 /api/thread、proofing-sync 同口径） */
@@ -117,10 +123,35 @@ function parseFix(raw: unknown): PublicFix | null {
         ...(kind === 'span' && str(o.pv) ? { pv: str(o.pv) } : {}),
         ...(kind === 'char' && o.fig ? { fig: true, ...(str(o.alt) ? { alt: str(o.alt) } : {}) } : {}),
         who: str(o.who) ?? '',
+        ...(MEMBER_CODE.test(str(o.by) ?? '') ? { by: str(o.by) } : {}),
         ts: typeof o.ts === 'number' && Number.isFinite(o.ts) ? o.ts : undefined,
         ...(isU(o.u) ? { u: o.u } : {}),
         ...(kind !== 'char' && isU(o.ue) ? { ue: o.ue } : {}),
     };
+}
+
+/** 会员号：8 位 Crockford base32（与边缘 normalizeMemberCode 同字符集） */
+const MEMBER_CODE = /^[0-9A-HJKMNP-TV-Z]{8}$/;
+/** 会员号给人看：KPMP-K8HK */
+export const showMemberCode = (c: string): string => `${c.slice(0, 4)}-${c.slice(4)}`;
+
+/** 「xx 提出」：xx 是会员号；多人写「xx 等 N 人提出」，没有会员号的匿名读者写「匿名讀者提出」 */
+export function proposedBy(g: Pick<FixGroup, 'members' | 'anon'>): string {
+    const total = g.members.length + g.anon;
+    if (!g.members.length) return total > 1 ? `${total} 位匿名讀者提出` : '匿名讀者提出';
+    const first = showMemberCode(g.members[0]);
+    return total === 1 ? `${first} 提出` : `${first} 等 ${total} 人提出`;
+}
+
+/**
+ * 意见备注开头若是机器批注 `[batch=… | source=… | level=…]`，拆成正文与批注：
+ * 批注不进卡片正文，只在「显示详细信息」里看。不是这个形状就原样当正文。
+ */
+export function splitNoteMeta(note: string): { body: string; meta: { key: string; value: string }[] } {
+    const m = /^\s*\[((?:[A-Za-z_][\w-]*=[^\]|]*)(?:\|\s*[A-Za-z_][\w-]*=[^\]|]*)*)\]\s*/.exec(note);
+    if (!m) return { body: note, meta: [] };
+    const meta = m[1].split('|').map((kv) => { const i = kv.indexOf('='); return { key: kv.slice(0, i).trim(), value: kv.slice(i + 1).trim() }; });
+    return { body: note.slice(m[0].length), meta };
 }
 
 /** 公开清单原文 → 本册条目；形状不对的条目丢掉 */
@@ -152,7 +183,7 @@ export function groupFixes(fixes: PublicFix[]): FixGroup[] {
         if (!g) {
             const end = f.kind === 'char' ? '' : f.end ?? '';
             const target = `${f.kind}~${f.at}~${end}~${f.kind === 'span' ? f.sub ?? '' : ''}`;
-            g = { key, kind: f.kind, at: f.at, ...(f.end ? { end: f.end } : {}), ...(f.sub ? { sub: f.sub } : {}), old: f.old, items: [], people: 0, latest: 0, target };
+            g = { key, kind: f.kind, at: f.at, ...(f.end ? { end: f.end } : {}), ...(f.sub ? { sub: f.sub } : {}), old: f.old, items: [], people: 0, members: [], anon: 0, latest: 0, target };
             map.set(key, g);
         }
         g.items.push(f);
@@ -161,6 +192,8 @@ export function groupFixes(fixes: PublicFix[]): FixGroup[] {
     for (const g of groups) {
         g.items.sort((x, y) => (x.ts ?? 0) - (y.ts ?? 0));
         g.people = new Set(g.items.map((x) => x.who)).size;
+        g.members = [...new Set(g.items.flatMap((x) => (x.by ? [x.by] : [])))];
+        g.anon = new Set(g.items.filter((x) => !x.by).map((x) => x.who)).size;
         g.latest = Math.max(0, ...g.items.map((x) => x.ts ?? 0));
         // 链接用最近一条带 u 的意见（同一处的意见格位相同，u 也应相同）
         const withU = [...g.items].reverse().find((x) => x.u !== undefined);
