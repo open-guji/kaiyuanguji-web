@@ -73,7 +73,11 @@ export function Discussion({ id, vol, target, th, book, rn = 0, hideStance = fal
         if (e) { setErr(e); return; }
         setRows((m) => (m ?? []).filter((r) => r.id !== rid));
     };
-    const old = th?.replies ?? [];                                      // 舊存儲（web_inbox thread）裏的回覆，只讀
+    const rawOld = th?.replies ?? [];                                   // 舊存儲（web_inbox thread）裏的回覆，只讀
+    // 新表（discuss-reply）與舊存儲雙寫/鏡像時同一條回覆會兩處都有；已讀到新表時以新表為準（有站方標記與改/刪按鈕），過濾掉重複的舊行
+    const old = rows
+        ? rawOld.filter((o) => !rows.some((r) => r.name === o.name && r.text === o.text))
+        : rawOld;
     const count = old.length + (rows ? rows.length : rn);
     return (
         <div className="mt-2 border-t pt-2 text-[13px]" style={line} data-testid="discuss-thread">
