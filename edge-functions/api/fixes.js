@@ -14,7 +14,8 @@ import { RE_TARGET } from './thread.js';
 const RE_BOOK = /^[0-9a-z]{4,24}$/;
 const RE_VOL = /^[A-Za-z0-9._-]{1,16}$/;
 const MAX_KEYS = 1000; // 一册一类的上限：超过就截断，免得一次读太多
-export const STATES = ['open', 'adopted', 'rejected', 'discussing'];
+export const STATES = ['open', 'confirmed', 'adopted', 'rejected', 'discussing'];
+export const CANONICAL_STATE = (s) => (s === 'adopted' ? 'confirmed' : s);
 const TEAM_NAME = '整理组';
 const REASON_MAX = 200;
 const RE_VERSION = /^[A-Za-z0-9._-]{1,16}$/;
@@ -176,9 +177,17 @@ export async function onRequestPost(context) {
     const { book_id, volume, target, state, version, reason, reply } = v.value;
     const ts = Date.now();
     if (state !== undefined) {
+      const nextState = CANONICAL_STATE(state);
       const key = `fs:${book_id}:${volume}:${target}`;
+      // 状态机硬约束：confirmed（已落书文，含旧名 adopted）是最终状态，不允许退回；rejected 可以退回 discussing
+      const curRows = await readInboxAll(context, { kind: 'fixstate', prefix: key, max: 5 });
+      const cur = curRows.find((r) => r && r.key === key)?.value;
+      const curState = cur ? CANONICAL_STATE(cur.state) : 'open';
+      if (curState === 'confirmed' && nextState !== 'confirmed') {
+        return json(headers, 409, { success: false, error: '已确认（已落书文）是最终状态，不能退回；如需修改请重开新讨论' });
+      }
       // open＝撤回状态：写一条 open 记录顶掉旧的（读取时跳过），不删行
-      await writeInboxStrict(context, 'fixstate', key, { v: 1, book_id, volume, target, state, ...(version ? { version } : {}), ...(reason ? { reason } : {}), ts }, ts);
+      await writeInboxStrict(context, 'fixstate', key, { v: 1, book_id, volume, target, state: nextState, ...(version ? { version } : {}), ...(reason ? { reason } : {}), ts }, ts);
     }
     if (reply) {
       await writeInboxStrict(context, 'thread', `tm:${book_id}:${volume}:${target}:${ts.toString(36)}-team`,

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from '@/components/common/SiteLink';
-import { EMPTY_THREAD, groupFixes, loadFixes, parsePublicFixes, parsePublicThreads, proposedBy, splitNoteMeta, type FixGroup, type FixKind, type PublicFix, type FixState, type FixThread } from '@/lib/fixes';
+import { EMPTY_THREAD, groupFixes, loadFixes, parseNicknames, parsePublicFixes, parsePublicThreads, proposedBy, splitNoteMeta, type FixGroup, type FixKind, type PublicFix, type FixState, type FixThread } from '@/lib/fixes';
 import { volKey, whereOf } from '@/lib/discuss';
 import { cellHref } from '@/lib/cell-u';
 import { loadSpanVotes, spanVoteKey, EMPTY_TALLY, type SpanTally } from '@/lib/spanVote';
@@ -13,8 +13,10 @@ import { chip, line } from './style';
 
 const SUB_LABEL: Record<string, string> = { wrong: '改字', missing: '缺字', extra: '衍字', order: '次序', punct: '標點', para: '分段', heading: '標題', note: '註文', entity: '專名', other: '其他' };
 const KIND_LABEL: Record<FixKind, string> = { char: '改字', span: '一段', entity: '專名' };
-const STATE_LABEL: Record<FixState, string> = { adopted: '已採納', rejected: '未採納', discussing: '討論中' };
+const STATE_LABEL: Record<FixState, string> = { confirmed: '已確認', rejected: '未採納', discussing: '討論中' };
 const KINDS: FixKind[] = ['char', 'span', 'entity'];
+type StatusFilter = 'pending' | 'done' | 'all';
+const STATUS_FILTER_LABEL: Record<StatusFilter, string> = { pending: '待處理', done: '已處理', all: '全部' };
 
 function labelOf(g: FixGroup): string {
     return g.kind === 'entity' ? '專名' : g.kind === 'char' ? '改字' : SUB_LABEL[g.sub ?? 'other'];
@@ -28,6 +30,7 @@ function labelOf(g: FixGroup): string {
 export function ReaderOpinions({ book, vol, preloaded, bare, selected, onSelect, kindFilter }: { book: string; vol: string; /** 整书页已取好的清单（本册那份），不再单取 */ preloaded?: unknown; /** 不带「读者提出的意见 · 第 N 冊」标题（整书页已有册标题） */ bare?: boolean; /** 左边整页图正在标出的那处（FixGroup.key）；点卡片就选中它 */ selected?: string; onSelect?: (g: FixGroup) => void; /** 由外面统一筛类别（整书页各册共用一组按钮）；给了就不再显示本册自己的类别按钮 */ kindFilter?: FixKind | '' }) {
     const [raw, setRaw] = useState<unknown | null | undefined>(preloaded);
     const [ownKind, setKind] = useState<FixKind | ''>('');
+    const [statusFilter, setStatusFilter] = useState<StatusFilter>('pending');
     const kind = kindFilter ?? ownKind;
     const [tallies, setTallies] = useState<Record<string, SpanTally>>({});
     useEffect(() => {
@@ -60,7 +63,15 @@ export function ReaderOpinions({ book, vol, preloaded, bare, selected, onSelect,
     });
     const groups = useMemo(() => (raw ? groupFixes(parsePublicFixes(raw, vol)) : []), [raw, vol]);
     const threads = useMemo(() => parsePublicThreads(raw, vol), [raw, vol]);
-    const shown = kind ? groups.filter((g) => g.kind === kind) : groups;
+    const nicknames = useMemo(() => parseNicknames(raw), [raw]);
+    const byKind = kind ? groups.filter((g) => g.kind === kind) : groups;
+    const isDone = (g: FixGroup) => {
+        const st = threads.get(g.target)?.status?.state;
+        return st === 'confirmed' || st === 'rejected';
+    };
+    const pendingCount = byKind.filter((g) => !isDone(g)).length;
+    const doneCount = byKind.length - pendingCount;
+    const shown = statusFilter === 'all' ? byKind : statusFilter === 'pending' ? byKind.filter((g) => !isDone(g)) : byKind.filter(isDone);
     if (raw === undefined) return null;
     return (
         <section className="mt-6" data-testid="discuss-spans" aria-label="讀者提出的意見">
@@ -69,9 +80,18 @@ export function ReaderOpinions({ book, vol, preloaded, bare, selected, onSelect,
                 {groups.length > 0 && kindFilter === undefined && (
                     <KindTabs kind={kind} onChange={setKind} />
                 )}
+                {byKind.length > 0 && (
+                    <div className="flex gap-2" role="tablist" aria-label="處理狀態">
+                        {(['pending', 'done', 'all'] as const).map((sf) => {
+                            const cnt = sf === 'pending' ? pendingCount : sf === 'done' ? doneCount : byKind.length;
+                            return <button key={sf} type="button" role="tab" aria-selected={statusFilter === sf} style={chip(statusFilter === sf)} onClick={() => setStatusFilter(sf)}>{STATUS_FILTER_LABEL[sf]} {cnt}</button>;
+                        })}
+                    </div>
+                )}
             </div>
             {raw === null && <p className="text-[13px]" style={{ color: 'var(--color-ink-3)' }}>暫時讀不到。</p>}
             {raw !== null && groups.length === 0 && <p className="text-[13px]" style={{ color: 'var(--color-ink-3)' }}>這一冊還沒有讀者在閱讀頁提出的意見。</p>}
+            {raw !== null && byKind.length > 0 && shown.length === 0 && <p className="text-[13px]" style={{ color: 'var(--color-ink-3)' }}>{statusFilter === 'pending' ? '這一冊沒有待處理的意見。' : '這一冊沒有已處理的意見。'}</p>}
             <ul className="m-0 mt-2 flex list-none flex-col gap-3 p-0">
                 {shown.map((g: FixGroup) => {
                     const th: FixThread = threads.get(g.target) ?? EMPTY_THREAD;
@@ -80,7 +100,7 @@ export function ReaderOpinions({ book, vol, preloaded, bare, selected, onSelect,
                     const suggestions = [...new Set(g.items.map((x) => (x.fig ? `圖形${x.alt ? `（${x.alt}）` : ''}` : x.new ?? '')).filter(Boolean))];
                     return (
                         <OpinionCard key={g.key} g={g} book={book} vol={vol} th={th} tally={tallies[voteKey ?? ''] ?? EMPTY_TALLY} voteKey={voteKey} first={first} suggestions={suggestions}
-                            selected={selected === g.key} onSelect={onSelect} onVoted={onVoted} />
+                            nicknames={nicknames} selected={selected === g.key} onSelect={onSelect} onVoted={onVoted} />
                     );
                 })}
             </ul>
@@ -100,8 +120,8 @@ export function KindTabs({ kind, onChange }: { kind: FixKind | ''; onChange: (k:
 }
 
 /** 一处读者意见的卡片：左边小图，右边是意见、整理组处理结果、表态与自由讨论（外框与判字卡一致） */
-function OpinionCard({ g, book, vol, th, tally, voteKey, first, suggestions, selected, onSelect, onVoted }: {
-    g: FixGroup; book: string; vol: string; th: FixThread; tally: SpanTally; voteKey: string | null; first?: PublicFix; suggestions: string[];
+function OpinionCard({ g, book, vol, th, tally, voteKey, first, suggestions, nicknames, selected, onSelect, onVoted }: {
+    g: FixGroup; book: string; vol: string; th: FixThread; tally: SpanTally; voteKey: string | null; first?: PublicFix; suggestions: string[]; nicknames?: Record<string, string>;
     selected: boolean; onSelect?: (g: FixGroup) => void; onVoted: (key: string, prev: Mine | null, next: Mine) => void;
 }) {
     const [detail, setDetail] = useState(false);
@@ -116,7 +136,7 @@ function OpinionCard({ g, book, vol, th, tally, voteKey, first, suggestions, sel
                 <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-[13px]" style={{ color: 'var(--color-ink-3)' }}>
                     <span>{whereOf(g.at)}{g.end && g.end !== g.at ? ` 至 ${whereOf(g.end)}` : ''}</span>
                     <span>{labelOf(g)}</span>
-                    <span data-testid="opinion-by" data-no-convert>{proposedBy(g)}</span>
+                    <span data-testid="opinion-by" data-no-convert>{proposedBy(g, nicknames)}</span>
                     <Link className="ml-auto text-[12px] underline" href={cellHref(book, vol, { a: g.at, u: g.u, ...(g.u && g.ue ? { uEnd: g.ue } : {}) })}>在閱讀頁看</Link>
                 </div>
                 {th.status && (

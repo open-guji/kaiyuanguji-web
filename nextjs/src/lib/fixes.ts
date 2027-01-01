@@ -71,9 +71,10 @@ export interface FixGroup {
     ue?: number;
 }
 
-/** 整理组对一处意见的处理结果：已采纳（可带进了哪一版）、未采纳（可带理由）、讨论中 */
-export type FixState = 'adopted' | 'rejected' | 'discussing';
-export const FIX_STATES: readonly FixState[] = ['adopted', 'rejected', 'discussing'];
+/** 整理组对一处意见的处理结果：已确认（最终状态，已落书文不可退回）、未采纳（可退回讨论中）、讨论中 */
+export type FixState = 'confirmed' | 'rejected' | 'discussing';
+export const FIX_STATES: readonly FixState[] = ['confirmed', 'rejected', 'discussing'];
+const normalizeState = (v: unknown): FixState | undefined => (v === 'adopted' ? 'confirmed' : FIX_STATES.find((x) => x === v));
 
 export interface FixThread {
     agree: number;
@@ -96,7 +97,7 @@ export function parsePublicThreads(raw: unknown, vol: string): Map<string, FixTh
         const replies = Array.isArray(o.replies) ? o.replies.map(asObj).filter((r): r is Record<string, unknown> => !!r && typeof r.text === 'string' && !!r.text)
             .map((r) => ({ name: typeof r.name === 'string' ? r.name : '', text: r.text as string, ...(typeof r.ts === 'number' ? { ts: r.ts } : {}), ...(r.team === true ? { team: true } : {}) })) : [];
         const st = asObj(o.status);
-        const state = FIX_STATES.find((x) => x === st?.state);
+        const state = normalizeState(st?.state);
         const status = st && state ? { state, ...(str(st.version) ? { version: str(st.version) } : {}), ...(str(st.reason) ? { reason: str(st.reason) } : {}), ...(typeof st.ts === 'number' ? { ts: st.ts } : {}) } : undefined;
         out.set(target, { agree: n(o.agree), disagree: n(o.disagree), replies, ...(status ? { status } : {}) });
     }
@@ -124,6 +125,7 @@ function parseFix(raw: unknown): PublicFix | null {
         ...(kind === 'char' && o.fig ? { fig: true, ...(str(o.alt) ? { alt: str(o.alt) } : {}) } : {}),
         who: str(o.who) ?? '',
         ...(MEMBER_CODE.test(str(o.by) ?? '') ? { by: str(o.by) } : {}),
+        ...(str(o.byName) ? { byName: str(o.byName) } : {}),
         ts: typeof o.ts === 'number' && Number.isFinite(o.ts) ? o.ts : undefined,
         ...(isU(o.u) ? { u: o.u } : {}),
         ...(kind !== 'char' && isU(o.ue) ? { ue: o.ue } : {}),
@@ -135,11 +137,24 @@ const MEMBER_CODE = /^[0-9A-HJKMNP-TV-Z]{8}$/;
 /** 会员号给人看：KPMP-K8HK */
 export const showMemberCode = (c: string): string => `${c.slice(0, 4)}-${c.slice(4)}`;
 
-/** 「xx 提出」：xx 是会员号；多人写「xx 等 N 人提出」，没有会员号的匿名读者写「匿名讀者提出」 */
-export function proposedBy(g: Pick<FixGroup, 'members' | 'anon'>): string {
+/** 从接口回包读出可选的昵称表（{ [会员号]: 昵称 }） */
+export function parseNicknames(raw: unknown): Record<string, string> {
+    const o = asObj(asObj(raw)?.nicknames);
+    if (!o) return {};
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(o)) {
+        if (MEMBER_CODE.test(k) && typeof v === 'string' && v.trim()) out[k] = v.trim();
+    }
+    return out;
+}
+
+/** 「xx 提出」：有昵称优先显示昵称，否则显示会员号；多人写「xx 等 N 人提出」，匿名写「匿名讀者提出」 */
+export function proposedBy(g: Pick<FixGroup, 'members' | 'anon'> & { items?: PublicFix[] }, nicknames?: Record<string, string>): string {
     const total = g.members.length + g.anon;
     if (!g.members.length) return total > 1 ? `${total} 位匿名讀者提出` : '匿名讀者提出';
-    const first = showMemberCode(g.members[0]);
+    const code = g.members[0];
+    const fromItem = g.items?.find((x) => x.by === code && x.byName)?.byName;
+    const first = nicknames?.[code] || fromItem || showMemberCode(code);
     return total === 1 ? `${first} 提出` : `${first} 等 ${total} 人提出`;
 }
 
