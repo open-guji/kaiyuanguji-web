@@ -30,6 +30,9 @@ DATA_HOST = hosts.DATA_ORIGIN.split('://', 1)[1]
 HOSTS = [h for h in os.environ.get('HOSTS', hosts.STAGING_ORIGIN.split('://', 1)[1]).split(',') if h]
 # 搜索回源规则的域名单独给（先只开测试站，验过再加 www）；不给就跟 HOSTS 一样
 SEARCH_HOSTS = [h for h in os.environ.get('SEARCH_HOSTS', '').split(',') if h] or HOSTS
+# 搜索回源只对这些国家／地区的访客生效（ISO 两位码，逗号分隔；空＝所有访客）。
+# 12-31 实测：海外节点回源上海约一半 522，大陆节点首字节 75–200ms，所以先只给大陆（CN）
+SEARCH_COUNTRIES = [c for c in os.environ.get('SEARCH_COUNTRIES', '').split(',') if c]
 MODE = os.environ.get('MODE', 'show')
 SEARCH_ORIGIN = os.environ.get('SEARCH_ORIGIN', '').strip()
 SEARCH_PORT = int(os.environ.get('SEARCH_ORIGIN_PORT', '7700') or 7700)
@@ -90,6 +93,8 @@ def search_rules():
         sys.exit('设了 SEARCH_ORIGIN 就必须带 EDGE_PROXY_SECRET')
     print('::add-mask::' + EDGE_SECRET)
     paths = ', '.join("'%s'" % p for p in SEARCH_PATHS)
+    if SEARCH_COUNTRIES:
+        h += " and ${http.request.ip.country} in [%s]" % ', '.join("'%s'" % c for c in SEARCH_COUNTRIES)
     return [{'RuleName': name + ' search', 'Status': 'enable', 'Branches': [{
         'Condition': h + ' and ${http.request.uri.path} in [%s]' % paths,
         'Actions': [
