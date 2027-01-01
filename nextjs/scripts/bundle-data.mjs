@@ -33,6 +33,7 @@ import {
     buildPromotionShardTexts, PROMOTIONS_DIRNAME, PROMOTIONS_FILENAME, readPromotionsSource, serializePromotions,
 } from './lib/promotions-source.mjs';
 import { execSync } from 'child_process';
+import { isModernStudy } from './lib/work-kind.mjs';
 import { bundleCatalog } from './build-catalog-index.mjs';
 import { bundleRead } from './build-read-index.mjs';
 import { bundleMetaHome } from './build-meta-home.mjs';
@@ -382,15 +383,16 @@ function bundleL2() {
 
 function bundleMeta() {
     const index = loadShardedIndex();
+    const ancientWorks = Object.values(index.works ?? {}).filter((w) => !isModernStudy(w)); // 现代研究著作不入古籍统计
     const counts = {
-        works: Object.keys(index.works ?? {}).length,
+        works: ancientWorks.length,
         books: Object.keys(index.books ?? {}).length,
         collections: Object.keys(index.collections ?? {}).length,
         entities: Object.keys(index.entities ?? {}).length,
     };
     let hasText = 0, hasImage = 0;
     const subtypeStats = {};
-    for (const item of Object.values(index.works ?? {})) {
+    for (const item of ancientWorks) {
         // 「有文本」只数 book-text 里收了的（不再数外部资源标志 has_text）
         if (hasPublicText(join(TEXT_DIR, dirname(item.path), item.id))) hasText++;
         if (item.has_image) hasImage++;

@@ -30,7 +30,7 @@
 import { createHash } from 'crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, writeFileSync } from 'fs';
 import { assertDerivedDir, classificationOf, indexDirFor, readEntryDoc, reportEntryReads, taxonomyFileFor } from './lib/derived.mjs';
-import { isBookWork } from './lib/work-kind.mjs';
+import { isBookWork, isModernStudy } from './lib/work-kind.mjs';
 import { dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
 
@@ -311,6 +311,7 @@ export function bundleCatalog({ index, rootDirFor, dataDir, taxonomyFile, log = 
             if (d.merged_into) { merged++; continue; }
             if (!d.id) d.id = item.id;
             if (d.subtype === undefined && item.subtype) d.subtype = item.subtype; // 详情本身不带 subtype，取索引条目的
+            if (isModernStudy(d)) continue; // 现代研究著作不入四部分类目录
             const root = item._root ?? 'official';
             const r = (perRoot[root] ??= { classified: 0, unclassified: 0 });
             if (classificationPath(classificationOf(d)).length) r.classified++; else r.unclassified++;

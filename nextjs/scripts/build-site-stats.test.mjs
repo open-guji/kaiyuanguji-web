@@ -62,3 +62,8 @@ test('buildSiteStats：上游 stats.json 有就以它为准，没有用索引；
     assert.deepEqual([up.editions, up.collections, up.entities], [428776, 3000, 177362]);
     assert.deepEqual(up.text, { books: 7, chars: 5537641 });
 });
+
+test('countIndex：现代研究著作（modern_study）不进作品数、单篇数、subtype 直方图、有文本／有书影', () => {
+    const withModern = { ...index, works: { ...index.works, m: { id: 'm', subtype: 'modern_study', has_text: true, has_image: true } } };
+    assert.deepEqual(countIndex(withModern), countIndex(index));
+});
