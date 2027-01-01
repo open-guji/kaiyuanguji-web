@@ -466,10 +466,26 @@ function bearerToken(request) {
   const h = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '').trim();
   return h || undefined;
 }
+/**
+ * 验 AI 固定 token 用的只读 KV，和 getKV 读的是同一份（`ai_token:` 不是 fb_ 键，getKV 也只是转给 d1Kv）。
+ * 不用 getKV：它会把整套反馈读写代码（feedback-store.js、d1Kv 的写入与限速）打进每个查登录的接口，
+ * 2026-12-31 因此 /api/auth/me 从 11 KB 涨到 34 KB、全部边缘函数从 643 KB 涨到 842 KB。
+ */
+export function aiTokenKv(context) {
+  const stub = testKvStub(context, 'FEEDBACK_KV');
+  if (stub) return stub;
+  return {
+    async get(key, type) {
+      const v = (await readInboxOne(context, 'kv', kvEnc(key)))?.value;
+      if (!v || typeof v.s !== 'string' || (v.exp && v.exp < Date.now())) return null;
+      return type === 'json' ? JSON.parse(v.s) : v.s;
+    },
+  };
+}
 async function checkMemberCookie(request, context, allowedRoles) {
   const aiToken = extractAiToken(request);
   if (aiToken) {
-    const aiMember = await verifyAiToken(resolveAiTokenStore(context, getKV(context)), aiToken, context);
+    const aiMember = await verifyAiToken(resolveAiTokenStore(context, aiTokenKv(context)), aiToken, context);
     if (!aiMember || !aiMember.role) return null;
     if (allowedRoles && !allowedRoles.includes(aiMember.role)) return null;
     return aiMember;

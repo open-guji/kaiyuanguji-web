@@ -1,5 +1,5 @@
 // GET /api/auth/me — 返回当前登录身份，顺带滑动续期
-import { ensureMemberId, formatMemberCode, getKV } from '../feedback.js';
+import { aiTokenKv, ensureMemberId, formatMemberCode } from '../feedback.js';
 import { memberStore } from '../members-store.js';
 import { SITE_ORIGINS } from '../hosts.js';
 import { effectiveCaps } from './caps.js';
@@ -52,7 +52,7 @@ export async function onRequestGet(context){
   try{
     const aiToken=extractAiToken(context.request);
     if(aiToken){
-      const aiMember=await verifyAiToken(resolveAiTokenStore(context, getKV(context)), aiToken, context);
+      const aiMember=await verifyAiToken(resolveAiTokenStore(context, aiTokenKv(context)), aiToken, context);
       if(!aiMember) return new Response(JSON.stringify({success:false,error:'AI token 无效或已吊销'}),{status:401,headers});
       const memberId=ensureMemberId(aiMember);
       return new Response(JSON.stringify({success:true,email:aiMember.email,code:memberId?formatMemberCode(memberId):null,...(aiMember.nickname?{nickname:aiMember.nickname}:{}),role:aiMember.role,caps:effectiveCaps(aiMember),isBot:true,authType:'ai_token'}),{status:200,headers});

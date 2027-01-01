@@ -185,6 +185,32 @@ describe('审阅 API 与 /api/auth/me 鉴权接入', () => {
   });
 });
 
+describe('aiTokenKv：验令牌用的只读 KV', () => {
+  // 走真正的存储路径（D1 收件箱，不用 AI_TOKEN_STORE 替身）：管理接口用 getKV 写，验证用 aiTokenKv 读，两边必须是同一份
+  it('getKV 写进去的令牌，/api/auth/me 读得到；轮换后旧的立刻失效', async () => {
+    delete g.AI_TOKEN_STORE;
+    const store = fb.getKV({ env: {} });
+    const { token } = await aiTok.createAiAccount(store);
+    const ask = (t: string) => me.onRequestGet({ request: new Request('https://x/api/auth/me', { headers: { cookie: `session=${t}` } }), env: {} });
+    expect((await ask(token)).status).toBe(200);
+    const { token: next } = await aiTok.rotateAiToken(store);
+    expect((await ask(token)).status).toBe(401);
+    expect((await ask(next)).status).toBe(200);
+  });
+
+  it('和 getKV 一样：过期的键、没有的键都返回 null', async () => {
+    delete g.AI_TOKEN_STORE;
+    const store = fb.getKV({ env: {} });
+    await store.put('ai_token:old', '{"a":1}', { expirationTtl: -1 });
+    await store.put('ai_token:ok', '{"a":1}');
+    const light = fb.aiTokenKv({ env: {} });
+    expect(await light.get('ai_token:old', 'json')).toBeNull();
+    expect(await light.get('ai_token:none', 'json')).toBeNull();
+    expect(await light.get('ai_token:ok', 'json')).toEqual({ a: 1 });
+    expect(await light.get('ai_token:ok')).toBe('{"a":1}');
+  });
+});
+
 describe('/api/auth/ai-account 管理接口', () => {
   it('未授权返回 401；创建→查询(无明文)→验证→轮换→吊销全流程', async () => {
     const unauth = await aiApi.onRequestGet({ request: new Request('https://x/api/auth/ai-account') });
