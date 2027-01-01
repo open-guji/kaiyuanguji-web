@@ -1,4 +1,4 @@
-// 整册读者意见的公开读（GUJI-597）：直接读中心库 D1 收件箱（web_inbox），刚提的意见、刚发的回复马上能看到。
+// 整册读者意见的公开读（GUJI-597）：直接读中心库（`/v1/web/inbox` 的 charfix／thread／fixstate，Worker 存在 feedback／discuss_reply），刚提的意见、刚发的回复马上能看到。
 //
 //   GET /api/fixes?book=<书>&volume=<册>
 //   → { success, book, volumes: {<册>: [条目]}, threads?: {<册>: {<target>: {agree, disagree, replies}}} }
@@ -6,7 +6,7 @@
 // 形状与每日 proofing-sync 发到 COS 的 proof/fixes/<书>.json 一致（nextjs/scripts/lib/fixes-sync.mjs 的 toPublicFix／buildPublicFixes），
 // 网站同一套解析、同一个页面；这条是实时的，COS 清单是兜底（本接口取不到时页面退回它）。
 // 公开口径与清单相同：voter 只给 6 位、正文脱敏、不带 aid／IP。写入仍走 /api/charfix、/api/thread，本接口只读。
-// 站方「隐藏单」（hidden.txt）在中心库的文件里，这里不读，所以直读不应用它；真有要藏的条目，先从收件箱里删。
+// 站方「隐藏单」（hidden.txt）在中心库的文件里，这里不读，所以直读不应用它；真有要藏的条目，先在中心库里删。
 
 import { getCorsHeaders, ALLOWED_ORIGINS, checkAdminAuth, checkMemberCookie, bearerToken, desensitizeText, readInboxAll, writeInboxStrict } from './feedback.js';
 import { RE_TARGET } from './thread.js';

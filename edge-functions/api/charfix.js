@@ -6,7 +6,7 @@
 //   GET   **只开管理读**（管理 token 或成员 cookie），按前缀导出；公开读一律 401。
 //
 // 沿用 cellreview.js / feedback.js：CORS、管理员 token／成员 cookie、按 IP 限速、voter 规则。
-// 网站不改正文：记录进中心库收件箱 web_inbox（kind=charfix），guji-manager `guji opinions ingest` 入意见池，整理组核了才落 book-text。
+// 网站不改正文：记录进中心库（`/v1/web/inbox` kind=charfix，2027-01-01 起 Worker 存成 feedback 一行，见 docs/读者反馈.md），guji-manager `guji opinions ingest` 入意见池，整理组核了才落 book-text。
 // 服务端拿不到 char.json，所以不判 old_char 是否与该格原字一致（下游入池时核）。全链路见 docs/读者反馈.md。
 //
 // key：

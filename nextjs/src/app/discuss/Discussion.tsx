@@ -73,12 +73,7 @@ export function Discussion({ id, vol, target, th, book, rn = 0, hideStance = fal
         if (e) { setErr(e); return; }
         setRows((m) => (m ?? []).filter((r) => r.id !== rid));
     };
-    const rawOld = th?.replies ?? [];                                   // 舊存儲（web_inbox thread）裏的回覆，只讀
-    // 新表（discuss-reply）與舊存儲雙寫/鏡像時同一條回覆會兩處都有；已讀到新表時以新表為準（有站方標記與改/刪按鈕），過濾掉重複的舊行
-    const old = rows
-        ? rawOld.filter((o) => !rows.some((r) => r.name === o.name && r.text === o.text))
-        : rawOld;
-    const count = old.length + (rows ? rows.length : rn);
+    const count = rows ? rows.length : rn;                              // 回覆全在 discuss_reply（2027-01-01 起舊 web_inbox thread 的回覆也已搬入）
     return (
         <div className="mt-2 border-t pt-2 text-[13px]" style={line} data-testid="discuss-thread">
             <div className="flex flex-wrap items-center gap-2">
@@ -90,7 +85,6 @@ export function Discussion({ id, vol, target, th, book, rn = 0, hideStance = fal
             </div>
             {open && (
                 <div className="mt-2">
-                    {old.map((r, i) => <p key={`o${i}`} className="my-1"><b data-no-convert>{r.name}</b><span data-no-convert>：{r.text}</span></p>)}
                     {rows === null && <p className="my-1" style={{ color: 'var(--color-ink-3)' }}>讀取中…</p>}
                     {(rows ?? []).map((r) => (
                         <p key={r.id} className="my-1" data-testid="discuss-reply">
