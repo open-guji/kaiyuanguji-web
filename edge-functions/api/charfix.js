@@ -49,7 +49,7 @@ const RE_ENTITY = /^e\d{1,8}$/; // 册内唯一的实体 id，如 e01384
 const RE_BID = /^[0-9a-z]{4,24}$/; // book-index 里的条目 id（hixhd… 形）
 // 组字式 {{…}}：花括号里一段不含空白／控制符／花括号的描述（IDS 串或「虫+斤」之类）
 const RE_COMPOSED = /^\{\{[^{}\s\p{Cc}\p{Cf}]{1,30}\}\}$/u;
-const FIG_BOX = '□';
+const FIG_BOX = '▣'; // 图片格规范占位符 U+25A3（阙字 □ U+25A1、未收/无法识别字 〓 U+3013）
 const ALT_MAX = 60; // 图形说明，与精校票 alt 同上限
 
 // 改字比精校的「点一格」慢得多，限得更紧；前缀独立，不占精校名额
