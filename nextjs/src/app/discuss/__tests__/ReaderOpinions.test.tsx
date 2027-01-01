@@ -104,15 +104,20 @@ describe('ReaderOpinions', () => {
         expect(screen.queryByText(/建議「□」/)).toBeNull();
     });
 
-    it('整理组的处理结果：状态（带版本、理由）；没有结论的不显示', async () => {
+    it('整理组的处理结果：默认待处理隐藏已确认，切到全部可见「已確認」（带版本、理由）', async () => {
         route({ ...LIST, threads: { '002': { 'span~3:1:5~3:1:6~missing': {
             agree: 0, disagree: 0,
             status: { state: 'adopted', version: '1.0.2', reason: '对过原书图' },
             replies: [],
         } } } });
         await mount();
+        // 默认「待處理」不显示已确认的条目
+        expect(screen.getAllByTestId('discuss-span-card')).toHaveLength(1);
+        expect(screen.queryByTestId('fix-status')).toBeNull();
+        // 切到「全部」可见全部条目，旧 adopted 自动显示为「已確認」
+        await act(async () => { fireEvent.click(screen.getByRole('tab', { name: '全部 2' })); });
         const cards = screen.getAllByTestId('discuss-span-card');
-        expect(within(cards[0]).getByTestId('fix-status')).toHaveTextContent('已採納');
+        expect(within(cards[0]).getByTestId('fix-status')).toHaveTextContent('已確認');
         expect(within(cards[0]).getByTestId('fix-status')).toHaveTextContent('1.0.2');
         expect(within(cards[0]).getByTestId('fix-status')).toHaveTextContent('对过原书图');
         expect(within(cards[1]).queryByTestId('fix-status')).toBeNull();
