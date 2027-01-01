@@ -28,6 +28,8 @@ ZONE = 'zone-3wfs8gj6odh7'
 PREFIX = '退函数: '
 DATA_HOST = hosts.DATA_ORIGIN.split('://', 1)[1]
 HOSTS = [h for h in os.environ.get('HOSTS', hosts.STAGING_ORIGIN.split('://', 1)[1]).split(',') if h]
+# 搜索回源规则的域名单独给（先只开测试站，验过再加 www）；不给就跟 HOSTS 一样
+SEARCH_HOSTS = [h for h in os.environ.get('SEARCH_HOSTS', '').split(',') if h] or HOSTS
 MODE = os.environ.get('MODE', 'show')
 SEARCH_ORIGIN = os.environ.get('SEARCH_ORIGIN', '').strip()
 SEARCH_PORT = int(os.environ.get('SEARCH_ORIGIN_PORT', '7700') or 7700)
@@ -76,12 +78,14 @@ def desired(hosts):
                     'Type': 'Path', 'Action': 'regexReplace', 'Regex': '^/sitemap-index[.]xml$',
                     'Value': '/sitemaps/sitemap-index.xml'}},
                 cache_6h()]}]},
-    ] + search_rules(h, name)
+    ] + search_rules()
 
 
-def search_rules(h, name):
+def search_rules():
     if not SEARCH_ORIGIN:
         return []
+    h = "${http.request.host} in [%s]" % ', '.join("'%s'" % x for x in SEARCH_HOSTS)
+    name = PREFIX + ','.join(SEARCH_HOSTS)
     if not EDGE_SECRET:
         sys.exit('设了 SEARCH_ORIGIN 就必须带 EDGE_PROXY_SECRET')
     print('::add-mask::' + EDGE_SECRET)
@@ -108,15 +112,18 @@ def main():
             print(r['RuleId'], r['RuleName'], r.get('Status'))
         return 0
     if MODE == 'delete':
-        names = {r['RuleName'] for r in want} | {PREFIX + ','.join(HOSTS) + ' search'}
+        names = {r['RuleName'] for r in want} | {PREFIX + ','.join(SEARCH_HOSTS) + ' search'}
         for n, rid in mine.items():
             if n in names:
                 print('删除', n, json.dumps(call('DeleteL7AccRules', ZoneId=ZONE, RuleIds=[rid]), ensure_ascii=False)[:200])
         return 0
     bad = 0
     for r in want:
-        if r['RuleName'] in mine:
-            res = call('ModifyL7AccRule', ZoneId=ZONE, Rule=dict(r, RuleId=mine[r['RuleName']]))
+        # 搜索规则换域名组合时原地改名（规则槽已满 20，不能先建后删）
+        same = mine.get(r['RuleName']) or next(
+            (rid for n, rid in mine.items() if r['RuleName'].endswith(' search') and n.endswith(' search')), None)
+        if same:
+            res = call('ModifyL7AccRule', ZoneId=ZONE, Rule=dict(r, RuleId=same))
         else:
             res = call('CreateL7AccRules', ZoneId=ZONE, Rules=[r])
         print('应用', r['RuleName'], json.dumps(res, ensure_ascii=False)[:300])
@@ -126,7 +133,7 @@ def main():
         for n, rid in mine.items():
             if n.endswith(' search') and not SEARCH_ORIGIN:
                 continue  # 没带搜索回源参数的 apply 不碰已有的搜索规则
-            if n not in keep:
+            if n not in keep and not n.endswith(' search'):  # 搜索规则已原地改名，不在这里清
                 print('清理旧版', n, json.dumps(call('DeleteL7AccRules', ZoneId=ZONE, RuleIds=[rid]), ensure_ascii=False)[:120])
     return 1 if bad else 0
 

@@ -15,6 +15,9 @@ on:
       search_origin:
         description: '搜索回源（上海搜索机 IP；空＝不动搜索规则）'
         default: ''
+      search_hosts:
+        description: '搜索回源规则的域名（空＝同 hosts；先只填测试站）'
+        default: ''
 permissions:
   contents: read
 concurrency:
@@ -33,6 +36,7 @@ jobs:
           MODE: ${{ inputs.mode }}
           HOSTS: ${{ inputs.hosts }}
           SEARCH_ORIGIN: ${{ inputs.search_origin }}
+          SEARCH_HOSTS: ${{ inputs.search_hosts }}
           EDGE_PROXY_SECRET: ${{ secrets.EDGE_PROXY_SECRET }}
         run: python3 ops/edgeone-rules/apply.py
       - name: 验证（apply 后）
@@ -46,6 +50,19 @@ jobs:
             for p in /index /sitemap-index.xml /sitemaps/work-001.xml; do
               code=$(curl -s -m 25 -o /tmp/b -w '%{http_code}' "https://$h$p")
               echo "$h$p → $code"; [ "$code" = 200 ] || bad=1
+            done
+          done
+          exit $bad
+      - name: 验证搜索回源（apply 且带 search_origin 时）
+        if: inputs.mode == 'apply' && inputs.search_origin != ''
+        env:
+          HOSTS: ${{ inputs.search_hosts != '' && inputs.search_hosts || inputs.hosts }}
+        run: |
+          bad=0
+          for h in ${HOSTS//,/ }; do
+            for p in '/api/search?q=史記' '/api/fulltext?q=史記'; do
+              code=$(curl -s -m 25 -o /tmp/b -w '%{http_code}' -G "https://$h${p%%\?*}" --data-urlencode "q=史記")
+              echo "$h${p%%\?*} → $code $(head -c 120 /tmp/b)"; [ "$code" = 200 ] || bad=1
             done
           done
           exit $bad
