@@ -15,7 +15,7 @@ const SUB_LABEL: Record<string, string> = { wrong: '改字', missing: '缺字', 
 const KIND_LABEL: Record<FixKind, string> = { char: '改字', span: '一段', entity: '專名' };
 const STATE_LABEL: Record<FixState, string> = { confirmed: '已確認', rejected: '未採納', discussing: '討論中' };
 const KINDS: FixKind[] = ['char', 'span', 'entity'];
-type StatusFilter = 'pending' | 'done' | 'all';
+export type StatusFilter = 'pending' | 'done' | 'all';
 const STATUS_FILTER_LABEL: Record<StatusFilter, string> = { pending: '待處理', done: '已處理', all: '全部' };
 
 function labelOf(g: FixGroup): string {
@@ -27,11 +27,12 @@ function labelOf(g: FixGroup): string {
  * 原獨立的整冊意見頁 /feedback/text 並入這裏（12-19）。單格改字若已被 `guji pending readers` 併進待審條目，也會在上面的卡片裏出現；
  * 這裏仍全列，是因為沒有字格編號的老意見進不了條目、且處理結果只在這裏顯示。
  */
-export function ReaderOpinions({ book, vol, preloaded, bare, selected, onSelect, kindFilter }: { book: string; vol: string; /** 整书页已取好的清单（本册那份），不再单取 */ preloaded?: unknown; /** 不带「读者提出的意见 · 第 N 冊」标题（整书页已有册标题） */ bare?: boolean; /** 左边整页图正在标出的那处（FixGroup.key）；点卡片就选中它 */ selected?: string; onSelect?: (g: FixGroup) => void; /** 由外面统一筛类别（整书页各册共用一组按钮）；给了就不再显示本册自己的类别按钮 */ kindFilter?: FixKind | '' }) {
+export function ReaderOpinions({ book, vol, preloaded, bare, selected, onSelect, kindFilter, statusFilter: extStatusFilter }: { book: string; vol: string; /** 整书页已取好的清单（本册那份），不再单取 */ preloaded?: unknown; /** 不带「读者提出的意见 · 第 N 冊」标题（整书页已有册标题） */ bare?: boolean; /** 左边整页图正在标出的那处（FixGroup.key）；点卡片就选中它 */ selected?: string; onSelect?: (g: FixGroup) => void; /** 由外面统一筛类别（整书页各册共用一组按钮）；给了就不再显示本册自己的类别按钮 */ kindFilter?: FixKind | ''; /** 由外面统一筛处理状态（整书页各册共用一组按钮）；给了就不再显示本册自己的状态按钮 */ statusFilter?: StatusFilter }) {
     const [raw, setRaw] = useState<unknown | null | undefined>(preloaded);
     const [ownKind, setKind] = useState<FixKind | ''>('');
-    const [statusFilter, setStatusFilter] = useState<StatusFilter>('pending');
+    const [ownStatusFilter, setStatusFilter] = useState<StatusFilter>('pending');
     const kind = kindFilter ?? ownKind;
+    const statusFilter = extStatusFilter ?? ownStatusFilter;
     const [tallies, setTallies] = useState<Record<string, SpanTally>>({});
     useEffect(() => {
         if (preloaded !== undefined) { setRaw(preloaded); return; }
@@ -80,13 +81,8 @@ export function ReaderOpinions({ book, vol, preloaded, bare, selected, onSelect,
                 {groups.length > 0 && kindFilter === undefined && (
                     <KindTabs kind={kind} onChange={setKind} />
                 )}
-                {byKind.length > 0 && (
-                    <div className="flex gap-2" role="tablist" aria-label="處理狀態">
-                        {(['pending', 'done', 'all'] as const).map((sf) => {
-                            const cnt = sf === 'pending' ? pendingCount : sf === 'done' ? doneCount : byKind.length;
-                            return <button key={sf} type="button" role="tab" aria-selected={statusFilter === sf} style={chip(statusFilter === sf)} onClick={() => setStatusFilter(sf)}>{STATUS_FILTER_LABEL[sf]} {cnt}</button>;
-                        })}
-                    </div>
+                {byKind.length > 0 && extStatusFilter === undefined && (
+                    <StatusTabs value={statusFilter} onChange={setStatusFilter} pending={pendingCount} done={doneCount} total={byKind.length} />
                 )}
             </div>
             {raw === null && <p className="text-[13px]" style={{ color: 'var(--color-ink-3)' }}>暫時讀不到。</p>}
@@ -115,6 +111,18 @@ export function KindTabs({ kind, onChange }: { kind: FixKind | ''; onChange: (k:
             {(['', ...KINDS] as const).map((k) => (
                 <button key={k || 'all'} type="button" role="tab" aria-selected={kind === k} style={chip(kind === k)} onClick={() => onChange(k)}>{k ? KIND_LABEL[k] : '全部'}</button>
             ))}
+        </div>
+    );
+}
+
+/** 意见处理状态按钮（待處理／已處理／全部）；整书页由外面放一组统一筛 */
+export function StatusTabs({ value, onChange, pending, done, total }: { value: StatusFilter; onChange: (s: StatusFilter) => void; pending: number; done: number; total: number }) {
+    return (
+        <div className="flex gap-2" role="tablist" aria-label="處理狀態">
+            {(['pending', 'done', 'all'] as const).map((sf) => {
+                const cnt = sf === 'pending' ? pending : sf === 'done' ? done : total;
+                return <button key={sf} type="button" role="tab" aria-selected={value === sf} style={chip(value === sf)} onClick={() => onChange(sf)}>{STATUS_FILTER_LABEL[sf]} {cnt}</button>;
+            })}
         </div>
     );
 }
