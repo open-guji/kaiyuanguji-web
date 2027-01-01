@@ -776,7 +776,9 @@ async function listAllKeys(kv) {
  * 现在只有十几条，无所谓；到上千条再给 resourceId 建索引 key。
  */
 async function kvGet(kv, limit, cursor, resourceId, full, stats) {
-  const names = (await listAllKeys(kv)).sort().reverse();
+  // 公开读：存储能直接列出公开可见的 id 就只读这些（隐藏／测试的不必逐条白读，反馈一多列表就超 8 秒预算）；管理读（full）仍列全部
+  const all = (!full && typeof kv.listPublicIds === 'function') ? await kv.listPublicIds() : await listAllKeys(kv);
+  const names = all.sort().reverse();
   let start = 0;
   if (cursor) {
     const idx = names.indexOf(cursor);
