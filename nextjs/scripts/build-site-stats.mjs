@@ -23,7 +23,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
-import { isBookWork } from './lib/work-kind.mjs';
+import { isBookWork, isModernStudy } from './lib/work-kind.mjs';
 
 export const SITE_STATS_FILE = 'site-stats.json';
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -43,7 +43,7 @@ const int = (v) => (Number.isInteger(v) && v >= 0 ? v : null);
 export function countIndex(index, hasTextOf = (w) => !!w.has_text) {
     const bySubtype = {};
     let books = 0, hasText = 0, hasImage = 0;
-    const works = Object.values(index?.works ?? {});
+    const works = Object.values(index?.works ?? {}).filter((w) => !isModernStudy(w)); // 现代研究著作不入古籍统计
     for (const w of works) {
         if (isBookWork(w)) books++;
         else bySubtype[w.subtype.trim()] = (bySubtype[w.subtype.trim()] ?? 0) + 1;

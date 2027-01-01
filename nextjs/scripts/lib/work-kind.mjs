@@ -8,3 +8,12 @@ export function isBookWork(w) {
     const st = typeof w?.subtype === 'string' ? w.subtype.trim() : '';
     return st === '' || st === 'book';
 }
+
+/**
+ * 现代研究著作（subtype=modern_study）：只在库里留一条记录供引用，不是古籍，不进任何古籍统计
+ * （作品数、单篇数、subtype 直方图、有文本／有书影）。判定与 book-index schema/work.md〈subtype〉一致。
+ */
+export const MODERN_SUBTYPE = 'modern_study';
+export function isModernStudy(w) {
+    return typeof w?.subtype === 'string' && w.subtype.trim() === MODERN_SUBTYPE;
+}
