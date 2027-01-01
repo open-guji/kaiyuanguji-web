@@ -111,11 +111,11 @@ describe('ReaderOpinions', () => {
             replies: [],
         } } } });
         await mount();
-        // 默认「待處理」不显示已确认的条目
-        expect(screen.getAllByTestId('discuss-span-card')).toHaveLength(1);
+        // 默认「待處理」不显示已确认的条目（LIST 共 3 条：1 已确认 + 2 待处理）
+        expect(screen.getAllByTestId('discuss-span-card')).toHaveLength(2);
         expect(screen.queryByTestId('fix-status')).toBeNull();
         // 切到「全部」可见全部条目，旧 adopted 自动显示为「已確認」
-        await act(async () => { fireEvent.click(screen.getByRole('tab', { name: '全部 2' })); });
+        await act(async () => { fireEvent.click(screen.getByRole('tab', { name: '全部 3' })); });
         const cards = screen.getAllByTestId('discuss-span-card');
         expect(within(cards[0]).getByTestId('fix-status')).toHaveTextContent('已確認');
         expect(within(cards[0]).getByTestId('fix-status')).toHaveTextContent('1.0.2');
