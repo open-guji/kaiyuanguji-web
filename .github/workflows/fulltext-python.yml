@@ -1,6 +1,6 @@
-name: Fulltext service (Python)
+name: Fulltext charmap check
 
-# 全文搜索后端（fulltext/：建包、检索服务、部署脚本）的 PR 检查。设计见 fulltext/docs/design.md。
+# fulltext/ 只剩归一表源头与全文开关脚本（旧 Tantivy 自建线已删，见 fulltext/README.md）。
 # 只作参考检查，不进发布流程（deploy／data／verify 不挂）。
 
 on:
@@ -16,29 +16,19 @@ on:
       - 'fulltext/**'
 
 jobs:
-  pytest:
-    name: pytest（建包、检索、评测）
+  check:
+    name: 归一表、开关脚本
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Install
-        working-directory: fulltext
-        run: pip install -r requirements.txt -r requirements-dev.txt
-      - name: pytest
-        working-directory: fulltext
-        run: python -m pytest -q
       - name: 归一表是最新（异体表改了要重跑 gen_charmap.py）
         working-directory: fulltext
         run: python build/gen_charmap.py --check
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
-      - name: 上传／开关脚本单测（假 COS）
+      - name: 开关脚本单测（假 COS）
         run: node --test fulltext/build/tests/upload_cos.test.mjs fulltext/build/tests/switch_cos.test.mjs
-      - name: 部署脚本单测（假目录、假服务）
-        run: |
-          bash fulltext/deploy/tests/test_deploy.sh
-          bash fulltext/deploy/tests/test_run_service.sh
