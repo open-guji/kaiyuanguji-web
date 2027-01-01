@@ -49,3 +49,10 @@ test('下载额度用完的跳过并记下', async () => {
     const r = await verifyMpObjects(items, io({ p: { body: 'p' }, q: { body: 'q' } }), { downloadBudget: 10, concurrency: 1 });
     assert.equal(r.skipped.length, 1);
 });
+
+test('repairedDirs：只列内容不同的对象所在目录，补元数据重传的不算', async () => {
+    const { repairedDirs } = await import('./mp-verify.mjs');
+    const r = { upload: ['current/items/b1/x.json', 'current/items/b1/y.json', 'current/items/b2/z.json', 'current/items/b3/w.json'], backfill: ['current/items/b3/w.json'], same: [], skipped: [] };
+    assert.deepEqual(repairedDirs(r), ['current/items/b1/', 'current/items/b2/']);
+    assert.deepEqual(repairedDirs({ upload: [], backfill: [], same: [], skipped: [] }), []);
+});

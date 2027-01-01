@@ -733,6 +733,7 @@ jobs:
           COS_PATH_PREFIX: ${{ steps.gate.outputs.prefix }}
           COS_PLAN_DIR: ${{ runner.temp }}/cos-plan
           COS_TOTAL_BUDGET: '80'
+          SYNC_REPAIRED_FILE: ${{ runner.temp }}/cos-repaired-dirs.txt
           SYNC_REBUILD_STATE: ${{ (github.event_name == 'schedule' || inputs.rebuild_state) && '1' || '' }}
         run: |
           cd nextjs
@@ -761,6 +762,24 @@ jobs:
           ALL_OK=true
           if [ "$R_H1" -ne 0 ]; then echo "::warning::h1 条目同步失败（exit $R_H1），只警告，不拦发布（前端默认不读 h1/）"; ALL_OK=false; fi
           echo "all_ok=$ALL_OK" >> "$GITHUB_OUTPUT"
+
+      # 分块核对发现「同大小不同内容」而重传的对象（12-28 事故）：地址没变，节点按 immutable 缓存着旧内容，按目录清掉。
+      # 正常情况下没有这种对象（上传时已带 MD5 元数据），所以多数发布这一步什么也不做；目录多于 10 个只警告（整层清会把缓存全丢）。
+      - name: Purge CDN dirs of repaired objects
+        if: ${{ steps.cos_sync.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          TENCENT_SECRET_ID: ${{ secrets.TENCENT_SECRET_ID }}
+          TENCENT_SECRET_KEY: ${{ secrets.TENCENT_SECRET_KEY }}
+          EDGEONE_DATA_ZONE_ID: ${{ secrets.EDGEONE_DATA_ZONE_ID }}
+          REPAIRED: ${{ runner.temp }}/cos-repaired-dirs.txt
+        run: |
+          [ -s "$REPAIRED" ] || { echo "没有内容不同的分块对象，不用清缓存"; exit 0; }
+          n=$(wc -l < "$REPAIRED")
+          echo "内容不同的对象分布在 $n 个目录："; cat "$REPAIRED"
+          if [ "$n" -gt 10 ]; then echo "::warning::要清的目录有 $n 个（>10），不自动清；请人手按书清缓存（ops/purge-urls.py --prefix）"; exit 0; fi
+          python3 -m pip install --user tencentcloud-sdk-python-teo -q
+          python3 ops/purge-urls.py --prefix $(sed "s#^#$HOST_DATA/#" "$REPAIRED")
 
       # 同步成功（current/ 那一路成功就会写新的 state）后把它存回缓存；失败或跳过时不存，免得把半截状态传给下一次
       - name: COS sync state — save

@@ -57,3 +57,19 @@ export async function verifyMpObjects(items, io, { downloadBudget = Infinity, ba
     for (const k of Object.keys(out)) out[k].sort();
     return out;
 }
+
+/**
+ * 核对发现「内容不同、已重传」的对象所在的目录（以 / 结尾，去重排序）。
+ * 这些对象的地址没变而内容变了，节点上按 immutable 缓存的旧内容要按目录清掉（data.yml 的「清已修复目录缓存」一步读它）。
+ * 内容相同只是补元数据重传的不算。
+ */
+export function repairedDirs(result) {
+    const back = new Set(result.backfill);
+    const dirs = new Set();
+    for (const key of result.upload) {
+        if (back.has(key)) continue;
+        const i = key.lastIndexOf('/');
+        if (i > 0) dirs.add(key.slice(0, i + 1));
+    }
+    return [...dirs].sort();
+}
