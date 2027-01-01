@@ -60,15 +60,18 @@ function cachePut(key: string, v: unknown, now = Date.now()) {
 const inflight = new Map<string, Promise<Board | null>>();
 
 /** 取榜單；15 分鐘內同一榜不重取。失敗返回 null */
-export function fetchBoard(s: BoardScope, fetchImpl: typeof fetch = fetch): Promise<Board | null> {
+export function fetchBoard(s: BoardScope, fetchImpl: typeof fetch = fetch, retryMs = 1500): Promise<Board | null> {
     const key = `kyg:contrib:board:${s.scope}${s.scope === 'book' ? `:${s.book}` : ''}`;
     const hit = cacheGet<Board>(key, BOARD_TTL_MS);
     if (hit) return Promise.resolve(hit);
     const cur = inflight.get(key);
     if (cur) return cur;
-    const p = fetchImpl(boardUrl(s), { credentials: 'omit' })
+    // 數據庫偶爾繁忙（503）：失敗了隔 1.5 秒再取一次；仍失敗才顯示「暫時讀不到」
+    const once = () => fetchImpl(boardUrl(s), { credentials: 'omit' })
         .then(async (r) => (r.ok ? parseBoard(await r.json().catch(() => null)) : null))
-        .catch(() => null)
+        .catch(() => null);
+    const p = once()
+        .then((b) => b ?? new Promise<Board | null>((resolve) => setTimeout(() => { void once().then(resolve); }, retryMs)))
         .then((b) => { if (b) cachePut(key, b); return b; })
         .finally(() => { inflight.delete(key); });
     inflight.set(key, p);

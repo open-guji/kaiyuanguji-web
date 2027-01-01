@@ -35,11 +35,20 @@ describe('榜單', () => {
         expect(String(f.mock.calls[0][0])).toContain('/v1/web/contrib/board?scope=total');
         expect(String(f.mock.calls[0][0])).not.toContain('/api/');
     });
-    it('書內榜帶書號；失敗返回 null 且不緩存', async () => {
+    it('書內榜帶書號；連續失敗返回 null（每次取兩遍）且不緩存', async () => {
         const f = jest.fn(async () => res({}, 500));
-        expect(await fetchBoard({ scope: 'book', book: 'abc1234567' }, f as unknown as typeof fetch)).toBeNull();
+        expect(await fetchBoard({ scope: 'book', book: 'abc1234567' }, f as unknown as typeof fetch, 0)).toBeNull();
         expect(String(f.mock.calls[0][0])).toContain('scope=book&book=abc1234567');
-        expect(await fetchBoard({ scope: 'book', book: 'abc1234567' }, f as unknown as typeof fetch)).toBeNull();
+        expect(f).toHaveBeenCalledTimes(2);
+        expect(await fetchBoard({ scope: 'book', book: 'abc1234567' }, f as unknown as typeof fetch, 0)).toBeNull();
+        expect(f).toHaveBeenCalledTimes(4);
+    });
+    it('第一次 503（數據庫繁忙）、重試成功：返回榜單並緩存', async () => {
+        const f = jest.fn().mockResolvedValueOnce(res({}, 503)).mockResolvedValue(res(BOARD));
+        const b = await fetchBoard({ scope: 'total' }, f as unknown as typeof fetch, 0);
+        expect(b?.rows).toHaveLength(2);
+        expect(f).toHaveBeenCalledTimes(2);
+        await fetchBoard({ scope: 'total' }, f as unknown as typeof fetch, 0);
         expect(f).toHaveBeenCalledTimes(2);
     });
 });
