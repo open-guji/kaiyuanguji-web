@@ -41,6 +41,8 @@ export interface PublicFix {
     who: string;
     /** 提出者的会员号（紧凑 8 位）；匿名读者没有。2026-12-31 起 /api/fixes 与每日清单带 */
     by?: string;
+    /** 提出者的会员昵称（服务端返回时优先显示） */
+    byName?: string;
     ts?: number;
     /** 字格永久编号（guji-char v0.6）：首格 u、末格 ue（一段、专名）；老意见没有 */
     u?: number;
