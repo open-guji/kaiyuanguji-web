@@ -101,6 +101,13 @@ function fakeWorker() {
         }
         if (u.pathname === '/v1/web/feedback') {
             if (u.searchParams.get('ids') === '1') return j({ ids: [...fb.keys()].sort() });
+            if (u.searchParams.get('public') === '1') {
+                const lim = Number(u.searchParams.get('limit') || 50);
+                const before = u.searchParams.get('before') || '';
+                const all = [...fb.values()].filter((r) => r.visibility !== 'hidden' && !r.test && r.type !== 'contact').sort((x, y) => (x.id < y.id ? 1 : -1)).filter((r) => !before || r.id < before.split(':')[1]);
+                const items = all.slice(0, lim);
+                return j({ items, next: all.length > lim ? `0:${items[items.length - 1].id}` : null });
+            }
             const id = u.searchParams.get('id')!;
             if (!fb.has(id)) return j({ error: 'not_found' }, 404);
             return j({ item: { ...fb.get(id), images: (imgs.get(id) || []).map((x, i) => ({ idx: i, mime: x.mime, size: x.size })) }, replies: replies.filter((r) => r.ref_id === id) });
@@ -145,6 +152,15 @@ describe('withFeedbackD1', () => {
         await s.put(ID, JSON.stringify({ ...first, reply: '' }));
         expect(w.replies).toHaveLength(0);
         expect((await s.get(ID, 'json')).status).toBe('pending');
+    });
+    it('listPublicIds 只列公开可见的 id，分页取全', async () => {
+        const kv = fakeKv(); const w = fakeWorker(); const s = mk(kv, w);
+        w.fb.set('fb_1700000000001_aaaa', { id: 'fb_1700000000001_aaaa', type: 'bug', visibility: 'public' });
+        w.fb.set('fb_1700000000002_bbbb', { id: 'fb_1700000000002_bbbb', type: 'bug', visibility: 'hidden' });
+        w.fb.set('fb_1700000000003_cccc', { id: 'fb_1700000000003_cccc', type: 'contact', visibility: 'public' });
+        w.fb.set('fb_1700000000004_dddd', { id: 'fb_1700000000004_dddd', type: 'bug', visibility: 'public', test: true });
+        w.fb.set('fb_1700000000005_eeee', { id: 'fb_1700000000005_eeee', type: 'bug', visibility: 'public' });
+        expect((await s.listPublicIds()).sort()).toEqual(['fb_1700000000001_aaaa', 'fb_1700000000005_eeee']);
     });
     it('get 不存在回 null；delete 硬删（含回复）且 404 不报错；单张截图 delete 是空操作', async () => {
         const kv = fakeKv(); const w = fakeWorker(); const s = mk(kv, w);

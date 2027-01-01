@@ -210,6 +210,18 @@ export function withFeedbackD1(kv, { base, token, fetchImpl, sha256Hex }) {
       if (!isFb(key)) return kv.delete(key);
       try { await postFeedbackOp(conf, { op: 'delete', id: key }); } catch (e) { if (!(e && e.status === 404)) throw e; }
     },
+    /** 只列公开可见的反馈 id（Worker public=1，分页取全；同 isPubliclyVisible 口径）。公开读用它代替「列全部 id 再逐条读」，隐藏／测试／联系类不再白读。 */
+    async listPublicIds() {
+      const ids = [];
+      let before = '';
+      for (let i = 0; i < 50; i += 1) {
+        const r = await call(conf, 'GET', `/v1/web/feedback?public=1&limit=200${before ? `&before=${encodeURIComponent(before)}` : ''}`);
+        for (const it of r.items || []) ids.push(String(it.id));
+        if (!r.next) return ids;
+        before = r.next;
+      }
+      throw new Error('listPublicIds: 页数过多');
+    },
     async list(opts = {}) {
       const prefix = opts.prefix || '';
       if (!prefix.startsWith('fb_') && !(prefix === '')) return kv.list(opts);
