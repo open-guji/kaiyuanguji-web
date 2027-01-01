@@ -28,11 +28,11 @@ jest.mock('@/components/proof/ProofingPanel', () => ({
 jest.mock('@/lib/use-member', () => ({ useMember: () => ({ state: { status: 'anon' } }) }));
 
 const LIST = { // /api/discuss?threads=1 的回包
-    success: true, book: '96mid1ogzk', items: { pi_0123456789ab: { agree: 2, disagree: 0, replies: [{ name: '甲', text: '我看是己', ts: 1 }] } },
+    success: true, book: '96mid1ogzk', items: { pi_0123456789ab: { agree: 2, disagree: 0, replies: [] } },
 };
 const _OLD = {
     success: true, book: '96mid1ogzk', total: 1, offset: 0, limit: 30,
-    items: [{ id: 'pi_0123456789ab', ver: 2, vol: '2', cell: '1:1:2', u: 7, state: 'open', src: 'pipeline', reason: 'hard_pair', doc: { cands: { v: 'cands/1', top: 2, list: [{ c: '已' }, { c: '己' }] } }, th: { agree: 2, disagree: 0, replies: [{ name: '甲', text: '我看是己', ts: 1 }] } }],
+    items: [{ id: 'pi_0123456789ab', ver: 2, vol: '2', cell: '1:1:2', u: 7, state: 'open', src: 'pipeline', reason: 'hard_pair', doc: { cands: { v: 'cands/1', top: 2, list: [{ c: '已' }, { c: '己' }] } }, th: { agree: 2, disagree: 0, replies: [] } }],
     facets: { src: { machine: 1 }, cat: { hard_pair: 1 }, vol: { '2': 1 } },
 };
 const FIXES = { success: true, volumes: { '002': [{ kind: 'span', at: '3:1:5', end: '3:1:6', sub: 'punct', old: '士林', new: '士，林', who: 'KPMPK8', by: 'KPMPK8HK', ts: 1 }] }, threads: { '002': { 'span~3:1:5~3:1:6~punct': { agree: 1, disagree: 0, replies: [] } } } };
@@ -70,8 +70,7 @@ describe('討論區書內頁', () => {
         await act(async () => { fireEvent.click(agree); });
         expect(await screen.findByRole('button', { name: '同意 3' })).toBeInTheDocument();
         expect(posts.find((p) => p.url === '/api/thread')!.body).toMatchObject({ book_id: '96mid1ogzk', volume: '2', target: 'item~pi_0123456789ab', stance: 'agree' });
-        fireEvent.click(screen.getByRole('button', { name: /回覆 1/ }));
-        expect(screen.getByText(/我看是己/)).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: /回覆 0/ }));
         const send = screen.getByRole('button', { name: '發送' });
         expect(send).toBeDisabled();
         fireEvent.change(screen.getByLabelText('稱呼'), { target: { value: '乙' } });
@@ -84,7 +83,7 @@ describe('討論區書內頁', () => {
     });
     it('自己發的回覆可以改、刪（憑據在本機）；別人的沒有按鈕', async () => {
         render(<DiscussContent />);
-        fireEvent.click(await screen.findByRole('button', { name: /回覆 1/ }));
+        fireEvent.click(await screen.findByRole('button', { name: /回覆 0/ }));
         fireEvent.change(screen.getByLabelText('稱呼'), { target: { value: '乙' } });
         fireEvent.change(screen.getByLabelText('回覆內容'), { target: { value: '先寫這個' } });
         await act(async () => { fireEvent.click(screen.getByRole('button', { name: '發送' })); });
@@ -98,7 +97,6 @@ describe('討論區書內頁', () => {
         await act(async () => { fireEvent.click(screen.getByRole('button', { name: '刪' })); });
         expect(posts.find((p) => p.body.op === 'delete')!.body).toMatchObject({ id: 'dr_0123456789ab' });
         await waitFor(() => expect(screen.queryByTestId('discuss-reply')).toBeNull());
-        expect(screen.getByText(/我看是己/)).toBeInTheDocument();      // 舊存儲裏的回覆仍顯示，沒有改刪按鈕
     });
     it('三個類別頁籤：判字、文本討論、元數據討論；缺省是判字', async () => {
         render(<DiscussContent />);

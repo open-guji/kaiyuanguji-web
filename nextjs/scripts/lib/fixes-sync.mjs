@@ -1,7 +1,7 @@
 /**
  * fixes-sync.mjs — 读者改字／一段有问题／专名意见（/api/charfix 的 cf:／cs:／ce: 记录）每日进中心库、发公开清单（GUJI-597 反馈设计第四节）
  *
- *   opinions 段：网站管理读 /api/charfix?book=&kind=char|span|entity（读的是中心库 D1 收件箱 web_inbox）→ 中心库 feedback/lists/web/<书>/fixes.jsonl
+ *   opinions 段：网站管理读 /api/charfix?book=&kind=char|span|entity（读的是中心库 `/v1/web/inbox` 的 charfix，Worker 存在 feedback 表）→ 中心库 feedback/lists/web/<书>/fixes.jsonl
  *               （旧快照 ∪ 收件箱，同一条以收件箱为准）。manager `guji opinions ingest` 现在缺省直接读收件箱，这份快照主要给下面的公开清单用
  *   publish 段：中心库 fixes.jsonl → COS [前缀/]proof/fixes/<书>.json（公开：去掉 voter 原值、正文脱敏、不带时间戳以外的来源信息）
  *   状态回写（M11 B2，GUJI-714）：cv `guji opinions publish-status` 写的中心库 feedback/lists/web/<书>/status.jsonl
