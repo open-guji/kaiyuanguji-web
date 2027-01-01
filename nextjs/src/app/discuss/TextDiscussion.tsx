@@ -9,10 +9,10 @@ import ProofToc from '@/components/proof/ProofToc';
 import { ProofFrame, ProofSplit, usePagePanelOpen } from '@/components/proof/ProofLayout';
 import { useSource } from '@/components/common/SourceContext';
 import { getTransport } from '@/lib/transport';
-import { loadBookFixes, type FixGroup, type FixKind } from '@/lib/fixes';
+import { loadBookFixes, parsePublicThreads, type FixGroup, type FixKind } from '@/lib/fixes';
 import { ALL_VOL, chapterTitles, isAllVol, rawA, versionKeys, volTitle, type TocEntry } from '@/lib/proofing';
 import { volKey } from '@/lib/discuss';
-import { KindTabs, ReaderOpinions } from './ReaderOpinions';
+import { KindTabs, ReaderOpinions, StatusTabs, type StatusFilter } from './ReaderOpinions';
 import { loadVolImages, type VolImages } from './ReaderCellImage';
 import { opinionCrop } from './readerCrop';
 import { splitByVol, type VolOpinions } from './volOpinions';
@@ -58,6 +58,7 @@ export function TextDiscussion({ book, vol, hrefOf }: { book: string; vol: strin
     const [titles, setTitles] = useState<Map<string, string> | undefined>(undefined);
     const [sel, setSel] = useState<Sel | null>(null);
     const [kind, setKind] = useState<FixKind | ''>('');
+    const [statusFilter, setStatusFilter] = useState<StatusFilter>('pending');
     const [panelOpen, setPanelOpen] = usePagePanelOpen();
     useEffect(() => {
         let live = true;
@@ -78,10 +79,32 @@ export function TextDiscussion({ book, vol, hrefOf }: { book: string; vol: strin
     const { vols, merged } = useMemo(() => (raw ? splitByVol(raw) : { vols: [] as VolOpinions[], merged: null }), [raw]);
     const all = isAllVol(vol) || !vol;
     const shown = useMemo(() => (all ? vols : vols.filter((x) => volKey(x.vol) === volKey(vol))), [all, vols, vol]);
-    // 按类别筛过之后还有意见的册
-    const visible = useMemo(() => shown.map((x) => ({ ...x, groups: kind ? x.groups.filter((g) => g.kind === kind) : x.groups })).filter((x) => x.groups.length > 0), [shown, kind]);
-    const toc: TocEntry[] = useMemo(() => vols.map((x) => ({ vol: x.vol, title: volTitle(x.vol, titles?.get(x.vol) ?? titles?.get(x.vol.padStart(3, '0'))), n: x.groups.length })), [vols, titles]);
-    const live = useMemo(() => Object.fromEntries(vols.map((x) => [x.vol, x.groups.length])), [vols]);
+    const isDone = useCallback((v: string, g: FixGroup) => {
+        if (!merged) return false;
+        const st = parsePublicThreads(merged, v).get(g.target)?.status?.state;
+        return st === 'confirmed' || st === 'rejected';
+    }, [merged]);
+    const byKind = useMemo(() => shown.map((x) => ({ ...x, groups: kind ? x.groups.filter((g) => g.kind === kind) : x.groups })), [shown, kind]);
+    const statusCounts = useMemo(() => {
+        let pending = 0, done = 0;
+        for (const x of byKind) {
+            for (const g of x.groups) {
+                if (isDone(x.vol, g)) done++; else pending++;
+            }
+        }
+        return { pending, done, total: pending + done };
+    }, [byKind, isDone]);
+    // 按类别和状态筛过之后还有意见的册
+    const visible = useMemo(() => byKind.map((x) => ({
+        ...x,
+        groups: statusFilter === 'all' ? x.groups : x.groups.filter((g) => (statusFilter === 'done' ? isDone(x.vol, g) : !isDone(x.vol, g))),
+    })).filter((x) => x.groups.length > 0), [byKind, statusFilter, isDone]);
+    const tocVols = useMemo(() => vols.map((x) => ({
+        ...x,
+        n: (statusFilter === 'all' ? x.groups : x.groups.filter((g) => (statusFilter === 'done' ? isDone(x.vol, g) : !isDone(x.vol, g)))).length,
+    })).filter((x) => x.n > 0), [vols, statusFilter, isDone]);
+    const toc: TocEntry[] = useMemo(() => tocVols.map((x) => ({ vol: x.vol, title: volTitle(x.vol, titles?.get(x.vol) ?? titles?.get(x.vol.padStart(3, '0'))), n: x.n })), [tocVols, titles]);
+    const live = useMemo(() => Object.fromEntries(tocVols.map((x) => [x.vol, x.n])), [tocVols]);
     const tocVol = all ? ALL_VOL : shown[0]?.vol ?? vol;
     // 當前選中的意見：沒點過就是第一處
     const cur = useMemo(() => {
@@ -99,8 +122,11 @@ export function TextDiscussion({ book, vol, hrefOf }: { book: string; vol: strin
     if (vols.length === 0) return <div className="mx-auto max-w-[1400px] px-4 py-8" data-testid="discuss-spans-all" style={muted}>這部書還沒有讀者在閱讀頁提出的意見。</div>;
     return (
         <ProofFrame toc={<ProofToc book={book} vol={tocVol} toc={toc} live={live} hrefOf={hrefOf} variant="opinions" />}>
-            <div className="mb-3"><KindTabs kind={kind} onChange={setKind} /></div>
-            {shown.length > 0 && !cur && <p className="text-[14px]" style={muted}>沒有這一類的意見。</p>}
+            <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+                <KindTabs kind={kind} onChange={setKind} />
+                <StatusTabs value={statusFilter} onChange={setStatusFilter} pending={statusCounts.pending} done={statusCounts.done} total={statusCounts.total} />
+            </div>
+            {shown.length > 0 && !cur && <p className="text-[14px]" style={muted}>{statusFilter === 'pending' ? '沒有待處理的意見。' : statusFilter === 'done' ? '沒有已處理的意見。' : '沒有這一類的意見。'}</p>}
             {shown.length === 0 && <p className="text-[14px]" style={muted}>這一冊還沒有讀者在閱讀頁提出的意見。</p>}
             {cur && (
                 <ProofSplit open={panelOpen} setOpen={setPanelOpen} page={<OpinionPage book={book} vol={cur.vol} groups={cur.groups} sel={cur.g} onSelect={(g) => select(cur.vol, g, true)} />}>
@@ -114,7 +140,7 @@ export function TextDiscussion({ book, vol, hrefOf }: { book: string; vol: strin
                                         <span className="text-[13px]" style={muted}>{groups.length} 處</span>
                                     </div>
                                 )}
-                                <ReaderOpinions book={book} vol={v} preloaded={merged} bare kindFilter={kind} selected={cur?.vol === v ? cur.g?.key : undefined} onSelect={(g) => select(v, g)} />
+                                <ReaderOpinions book={book} vol={v} preloaded={merged} bare kindFilter={kind} statusFilter={statusFilter} selected={cur?.vol === v ? cur.g?.key : undefined} onSelect={(g) => select(v, g)} />
                             </div>
                         ))}
                     </div>
