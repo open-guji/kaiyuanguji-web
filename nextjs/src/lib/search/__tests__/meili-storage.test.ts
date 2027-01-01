@@ -505,19 +505,35 @@ describe('meili-storage 代理模式：超时先重试一次，重试也失败�
         expect(getMeiliBreakerState()).toMatchObject({ open: false, failures: 0 });
     });
 
-    it('单次超时默认 6 秒：6 秒内回来不算超时', async () => {
+    it('单次超时默认 6 秒、主路径 3 秒：3 秒内回来不算超时，也不走备用路径', async () => {
         jest.useFakeTimers();
         let aborted = 0;
         global.fetch = jest.fn((_url: string, init: RequestInit) => new Promise((resolve, reject) => {
             init.signal!.addEventListener('abort', () => { aborted++; reject(timeoutErr()); });
-            setTimeout(() => resolve(okRes()), 5_500);
+            setTimeout(() => resolve(okRes()), 2_500);
         })) as any;
         const { wrapWithMeiliSearch, isSearchDegraded } = freshModule();
         const p = wrapWithMeiliSearch(makeBase(), { proxyUrl: '/api/search' }).searchAll!('史記', 5);
-        await jest.advanceTimersByTimeAsync(5_600);
+        await jest.advanceTimersByTimeAsync(2_600);
         await p;
         expect(aborted).toBe(0);
         expect(global.fetch).toHaveBeenCalledTimes(1);
+        expect(isSearchDegraded()).toBe(false);
+    });
+
+    it('主路径 3 秒没回：改走备用路径 /api/search-fb，拿到结果不算降级（免费站点回源上海的兜底）', async () => {
+        jest.useFakeTimers();
+        const urls: string[] = [];
+        global.fetch = jest.fn((url: string, init: RequestInit) => {
+            urls.push(url);
+            if (url.startsWith('/api/search-fb')) return Promise.resolve(okRes());
+            return new Promise((_resolve, reject) => init.signal!.addEventListener('abort', () => reject(timeoutErr())));
+        }) as any;
+        const { wrapWithMeiliSearch, isSearchDegraded } = freshModule();
+        const p = wrapWithMeiliSearch(makeBase(), { proxyUrl: '/api/search' }).searchAll!('史記', 5);
+        await jest.advanceTimersByTimeAsync(3_100);
+        await p;
+        expect(urls.map((u) => u.split('?')[0])).toEqual(['/api/search', '/api/search-fb']);
         expect(isSearchDegraded()).toBe(false);
     });
 });

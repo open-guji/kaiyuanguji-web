@@ -8,6 +8,7 @@
  * - 运行时开关：`fetchFulltextStatus()` 查 `/api/fulltext?op=status`；搜索时代理回 503 `{error:'disabled'}` 映射成 kind `disabled`。
  */
 import { snippetContextBefore } from './fulltext-locate';
+import { fetchWithEdgeFallback } from '../edge-fallback';
 import { DATA_ORIGIN } from '../hosts';
 
 /** plain＝繁简异体归一（默认）；exact＝只认原字；near＝差一字（多一字、少一字、错一字，四字以上才放宽） */
@@ -84,6 +85,8 @@ export type FulltextResult = { ok: true; data: FulltextResponse } | FulltextErro
 
 export const FULLTEXT_ENDPOINT = '/api/fulltext';
 export const FULLTEXT_TIMEOUT_MS = 13000;
+/** 走上海的主路径最多等多久，超了改走边缘函数路径（lib/edge-fallback.ts）；全文走边缘函数时冷查询可达 3～4 秒，所以比搜索长 */
+const FULLTEXT_PRIMARY_TIMEOUT_MS = 5000;
 /** 上游回 504（引擎复核超预算，多是冷查询）且还剩这么多时间时，悄悄再试一次：第一次已把索引读进缓存，第二次通常很快 */
 const RETRY_504_MIN_LEFT_MS = 6000;
 /** 与代理一致：查询最多 64 个字 */
@@ -165,7 +168,7 @@ export async function fetchFulltext(
     try {
         const started = Date.now();
         const total = opts.timeoutMs ?? FULLTEXT_TIMEOUT_MS;
-        const get = () => f(buildFulltextUrl(p, opts.base), { signal: ctrl.signal, headers: { Accept: 'application/json' } });
+        const get = () => fetchWithEdgeFallback(buildFulltextUrl(p, opts.base), { signal: ctrl.signal, headers: { Accept: 'application/json' } }, { fetchImpl: f, primaryTimeoutMs: FULLTEXT_PRIMARY_TIMEOUT_MS });
         let res = await get();
         if (res.status === 504 && total - (Date.now() - started) >= RETRY_504_MIN_LEFT_MS) res = await get();
         let body: any = null;

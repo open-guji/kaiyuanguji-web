@@ -26,6 +26,7 @@ import type { IndexStorage } from 'book-index-ui/storage';
 import type { IndexEntry, IndexType, PageResult, LoadOptions, GroupedSearchResult } from 'book-index-ui';
 import { SNIPPET_MARK_START, SNIPPET_MARK_END, buildMeiliFilter, hasSearchOptions, sortFor } from 'book-index-ui';
 import type { SearchFilters } from 'book-index-ui';
+import { fetchWithEdgeFallback } from '../edge-fallback';
 // book-index-ui 没单独导出这两个类型，从 IndexStorage 的方法签名推出
 type CatalogPage = Awaited<ReturnType<NonNullable<IndexStorage['searchCatalog']>>>;
 type CatalogGroup = CatalogPage['groups'][number];
@@ -432,10 +433,10 @@ function wrapWithSearchProxy<T extends IndexStorage>(base: T, config: MeiliConfi
         const ctrl = new AbortController();
         const timer = setTimeout(() => ctrl.abort(new DOMException('search proxy timeout', 'TimeoutError')), timeoutMs);
         try {
-            const r = await fetch(`${proxyUrl}?${new URLSearchParams(params)}`, {
+            const r = await fetchWithEdgeFallback(`${proxyUrl}?${new URLSearchParams(params)}`, {
                 method: 'GET',
                 signal: ctrl.signal,
-            });
+            }, { primaryTimeoutMs: Math.min(3000, timeoutMs / 2) });
             if (!r.ok) {
                 const err = new Error(`HTTP ${r.status}`) as Error & { status?: number };
                 err.status = r.status;
@@ -466,12 +467,12 @@ function wrapWithSearchProxy<T extends IndexStorage>(base: T, config: MeiliConfi
         const ctrl = new AbortController();
         const timer = setTimeout(() => ctrl.abort(new DOMException('search proxy timeout', 'TimeoutError')), timeoutMs);
         try {
-            const r = await fetch(proxyUrl, {
+            const r = await fetchWithEdgeFallback(proxyUrl, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ queries }),
                 signal: ctrl.signal,
-            });
+            }, { primaryTimeoutMs: Math.min(3000, timeoutMs / 2) });
             if (!r.ok) {
                 const err = new Error(`HTTP ${r.status}`) as Error & { status?: number };
                 err.status = r.status;

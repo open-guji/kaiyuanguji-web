@@ -13,6 +13,7 @@
  */
 
 import type { SiteLocale } from '@/lib/site-locale';
+import { fetchWithEdgeFallback } from '../edge-fallback';
 
 export type SuggestType = 'work' | 'book' | 'collection' | 'entity';
 
@@ -26,8 +27,9 @@ export interface SuggestEntry {
 
 const SEARCH_PROXY_URL = process.env.NEXT_PUBLIC_SEARCH_PROXY_URL || '/api/search';
 export const SUGGEST_LIMIT = 8;
-/** 代理对上游 2 s 超时，这里多留 1 s（与 transport.ts 一致） */
-const TIMEOUT_MS = 3000;
+/** 主路径（走上海，正常 100～300 毫秒）1.5 秒没回就改走边缘函数路径（lib/edge-fallback.ts），总共最多等 4.5 秒 */
+const PRIMARY_TIMEOUT_MS = 1500;
+const TIMEOUT_MS = 4500;
 const INDEX_ORDER = ['works', 'books', 'collections', 'entities'] as const;
 
 interface ProxyHit {
@@ -74,7 +76,7 @@ export async function fetchSuggestions(query: string, locale: SiteLocale, signal
     signal?.addEventListener('abort', onAbort);
     try {
         const params = new URLSearchParams({ q, limit: String(SUGGEST_LIMIT), locale });
-        const r = await fetch(`${SEARCH_PROXY_URL}?${params}`, { signal: ctrl.signal });
+        const r = await fetchWithEdgeFallback(`${SEARCH_PROXY_URL}?${params}`, { signal: ctrl.signal }, { primaryTimeoutMs: PRIMARY_TIMEOUT_MS });
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         const list = toSuggestions(await r.json());
         if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value!);
