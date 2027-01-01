@@ -15,6 +15,9 @@ on:
       search_origin:
         description: '搜索回源（上海搜索机 IP；空＝不动搜索规则）'
         default: ''
+      search_countries:
+        description: '搜索回源只对这些国家生效（两位码，逗号分隔；空＝所有访客）'
+        default: ''
       search_hosts:
         description: '搜索回源规则的域名（空＝同 hosts；先只填测试站）'
         default: ''
@@ -37,6 +40,7 @@ jobs:
           HOSTS: ${{ inputs.hosts }}
           SEARCH_ORIGIN: ${{ inputs.search_origin }}
           SEARCH_HOSTS: ${{ inputs.search_hosts }}
+          SEARCH_COUNTRIES: ${{ inputs.search_countries }}
           EDGE_PROXY_SECRET: ${{ secrets.EDGE_PROXY_SECRET }}
         run: python3 ops/edgeone-rules/apply.py
       - name: 验证（apply 后）
