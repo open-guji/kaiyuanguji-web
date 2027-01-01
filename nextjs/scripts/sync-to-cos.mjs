@@ -65,7 +65,7 @@ import { createStateGuard } from './lib/state-guard.mjs';
 import { cosUploadClientOptions } from './lib/cos-domain.mjs';
 import { createHash } from 'crypto';
 import { createCos } from './lib/cos-client.mjs';
-import { needsMpVerify, verifyMpObjects, META_MD5 } from './lib/mp-verify.mjs';
+import { needsMpVerify, verifyMpObjects, repairedDirs, META_MD5 } from './lib/mp-verify.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -700,6 +700,12 @@ async function main() {
             },
             { downloadBudget, backfillBudget, concurrency: 24 });
         for (const key of r.upload) sharedToUpload.push(byKey.get(key));
+        // 内容不同而重传的对象所在目录：交给 data.yml 清节点缓存（地址不变、内容变了，节点按 immutable 缓存着旧内容）
+        if (process.env.SYNC_REPAIRED_FILE && !DRY_RUN) {
+            const dirs = repairedDirs(r);
+            writeFileSync(process.env.SYNC_REPAIRED_FILE, dirs.map(d => d + '\n').join(''), 'utf-8');
+            if (dirs.length > 0) console.log(`  内容不同的对象分布在 ${dirs.length} 个目录，同步后清节点缓存`);
+        }
         sharedSkipped += r.same.length + r.skipped.length;
         for (const key of r.skipped) mpUnverified.add(byKey.get(key).relative);
         console.log(`  分块对象核对完成（${((Date.now() - tMp) / 1000).toFixed(0)} 秒）：内容相同 ${r.same.length}、内容不同要重传 ${r.upload.length - r.backfill.length}、`
