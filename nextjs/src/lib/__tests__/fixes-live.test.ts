@@ -114,16 +114,25 @@ describe('POST /api/fixes（整理组回写）', () => {
         expect(store.size).toBe(0);
     });
 
-    it('状态与整理组回复写进去，公开读马上看到；撤回后状态消失', async () => {
+    it('状态与整理组回复写进去，公开读马上看到；confirmed 终态不可退回（409），rejected 可退回 discussing', async () => {
         put(`cs:96mid1ogzk:002:1.0.1:3:1:9-3:1:9:missing:${V}`, span);
         const r = await fn.onRequestPost(postReq({ ...base, state: 'adopted', version: '1.0.2', reason: '对过原书图', reply: '已补「一」，见 1.0.2' }, auth));
         expect(r.status).toBe(200);
         let th = JSON.parse(await (await fn.onRequestGet(get('book=96mid1ogzk&volume=002'))).text()).threads['002'][T];
-        expect(th.status).toMatchObject({ state: 'adopted', version: '1.0.2', reason: '对过原书图' });
+        expect(th.status).toMatchObject({ state: 'confirmed', version: '1.0.2', reason: '对过原书图' });
         expect(th.replies).toEqual([expect.objectContaining({ name: '整理组', text: '已补「一」，见 1.0.2', team: true })]);
-        await fn.onRequestPost(postReq({ ...base, state: 'open' }, auth));
+        const revert = await fn.onRequestPost(postReq({ ...base, state: 'open' }, auth));
+        expect(revert.status).toBe(409);
         th = JSON.parse(await (await fn.onRequestGet(get('book=96mid1ogzk&volume=002'))).text()).threads['002'][T];
-        expect(th.status).toBeUndefined();
+        expect(th.status).toMatchObject({ state: 'confirmed', version: '1.0.2' });
+    });
+
+    it('rejected 可以退回 discussing', async () => {
+        const rejBase = { book_id: '96mid1ogzk', volume: '002', target: 'span~3:2:1~3:2:1~wrong' };
+        expect((await fn.onRequestPost(postReq({ ...rejBase, state: 'rejected', reason: '先驳回' }, auth))).status).toBe(200);
+        expect((await fn.onRequestPost(postReq({ ...rejBase, state: 'discussing', reply: '有新证据重开讨论' }, auth))).status).toBe(200);
+        const th = JSON.parse(await (await fn.onRequestGet(get('book=96mid1ogzk&volume=002'))).text()).threads['002']['span~3:2:1~3:2:1~wrong'];
+        expect(th.status).toMatchObject({ state: 'discussing' });
     });
 
     it('只回复不改状态也行', async () => {
