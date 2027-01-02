@@ -760,8 +760,12 @@ async function listAllKeys(kv) {
  * 现在只有十几条，无所谓；到上千条再给 resourceId 建索引 key。
  */
 async function kvGet(kv, limit, cursor, resourceId, full, stats) {
-  // 公开读：存储能直接列出公开可见的 id 就只读这些（隐藏／测试的不必逐条白读，反馈一多列表就超 8 秒预算）；管理读（full）仍列全部
-  const all = (!full && typeof kv.listPublicIds === 'function') ? await kv.listPublicIds() : await listAllKeys(kv);
+  // 公开读：存储能一次取回全部公开记录就用它（一次请求）；退一步只列公开可见的 id 再逐条读（隐藏／测试的不必白读，
+  // 反馈一多列表就超 8 秒预算）；管理读（full）仍列全部
+  const loaded = (!full && typeof kv.listPublicRecords === 'function') ? await kv.listPublicRecords() : null;
+  let all;
+  if (loaded) all = [...loaded.keys()];
+  else all = (!full && typeof kv.listPublicIds === 'function') ? await kv.listPublicIds() : await listAllKeys(kv);
   const names = all.sort().reverse();
   let start = 0;
   if (cursor) {
@@ -775,7 +779,7 @@ async function kvGet(kv, limit, cursor, resourceId, full, stats) {
   const BATCH = 20;
   while (i < names.length && items.length < limit) {
     const batch = names.slice(i, i + BATCH);
-    const vals = await Promise.all(batch.map((k) => kv.get(k, 'json').catch(() => {
+    const vals = loaded ? batch.map((k) => loaded.get(k)) : await Promise.all(batch.map((k) => kv.get(k, 'json').catch(() => {
       // 单条读失败照旧跳过（一条坏记录不该拖垮整个列表），但记下来：带缓存的公开读不能把残缺列表缓存 30 秒
       if (stats) stats.failed += 1;
       return null;

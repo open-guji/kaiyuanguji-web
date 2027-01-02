@@ -75,7 +75,7 @@ function fakeKv() {
 }
 
 /** 内存版 Worker：feedback、feedback_image、discuss_reply 三张表的最小行为 */
-function fakeWorker() {
+function fakeWorker({ expand = true } = {}) {
     const fb = new Map<string, any>(); // eslint-disable-line @typescript-eslint/no-explicit-any
     const imgs = new Map<string, any[]>(); // eslint-disable-line @typescript-eslint/no-explicit-any
     const replies: any[] = []; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -101,11 +101,14 @@ function fakeWorker() {
         }
         if (u.pathname === '/v1/web/feedback') {
             if (u.searchParams.get('ids') === '1') return j({ ids: [...fb.keys()].sort() });
-            if (u.searchParams.get('public') === '1') {
+            const exp = u.searchParams.get('expand') === '1';
+            if (u.searchParams.get('public') === '1' || exp) {
+                const vis = !exp || (expand && u.searchParams.get('visible') === '1'); // expand=false＝旧版 Worker：两个参数都不认
                 const lim = Number(u.searchParams.get('limit') || 50);
                 const before = u.searchParams.get('before') || '';
-                const all = [...fb.values()].filter((r) => r.visibility !== 'hidden' && !r.test && r.type !== 'contact').sort((x, y) => (x.id < y.id ? 1 : -1)).filter((r) => !before || r.id < before.split(':')[1]);
-                const items = all.slice(0, lim);
+                const all = [...fb.values()].filter((r) => !vis || (r.visibility !== 'hidden' && !r.test && r.type !== 'contact')).sort((x, y) => (x.id < y.id ? 1 : -1)).filter((r) => !before || r.id < before.split(':')[1]);
+                const full = (r: { id: string }) => ({ ...r, images: (imgs.get(r.id) || []).map((x, i) => ({ idx: i, mime: x.mime, size: x.size })), replies: replies.filter((x) => x.ref_id === r.id) });
+                const items = all.slice(0, lim).map((r) => (exp && expand ? full(r) : r));
                 return j({ items, next: all.length > lim ? `0:${items[items.length - 1].id}` : null });
             }
             const id = u.searchParams.get('id')!;
@@ -161,6 +164,31 @@ describe('withFeedbackD1', () => {
         w.fb.set('fb_1700000000004_dddd', { id: 'fb_1700000000004_dddd', type: 'bug', visibility: 'public', test: true });
         w.fb.set('fb_1700000000005_eeee', { id: 'fb_1700000000005_eeee', type: 'bug', visibility: 'public' });
         expect((await s.listPublicIds()).sort()).toEqual(['fb_1700000000001_aaaa', 'fb_1700000000005_eeee']);
+    });
+    it('公开列表：一次请求取回，内容与逐条读完全一样，不带私有字段；旧版 Worker 自动退回逐条读', async () => {
+        const { onRequestGet } = await import('../../../../edge-functions/api/feedback.js');
+        const g = globalThis as unknown as Record<string, unknown>;
+        const read = async (w: ReturnType<typeof fakeWorker>) => {
+            const s = mk(fakeKv(), w);
+            await s.put('fbimg:fb_1700000000001_aaaa:0', JSON.stringify({ type: 'image/png', data: 'AAEC' }));
+            await s.put('fb_1700000000001_aaaa', JSON.stringify(rec({ id: 'fb_1700000000001_aaaa', images: [{ type: 'image/png', size: 3 }], comments: [{ id: 'k1', at: '2026-12-11T08:30:00.000Z', text: '补充，邮箱 x@y.cn' }], authorName: '甲' })));
+            await s.put('fb_1700000000002_bbbb', JSON.stringify(rec({ id: 'fb_1700000000002_bbbb', visibility: 'hidden' })));
+            await s.put('fb_1700000000003_cccc', JSON.stringify(rec({ id: 'fb_1700000000003_cccc', type: 'contact' })));
+            await s.put('fb_1700000000004_dddd', JSON.stringify(rec({ id: 'fb_1700000000004_dddd', reply: '', comments: [] })));
+            w.calls.length = 0;
+            delete g.__kygFeedbackListCache;
+            const res = await onRequestGet({ request: new Request('https://www.openguji.com/api/feedback?limit=50'), env: { FEEDBACK_KV: s } });
+            delete g.__kygFeedbackListCache;
+            return { body: await res.json(), calls: [...w.calls] };
+        };
+        const fresh = await read(fakeWorker());
+        const old = await read(fakeWorker({ expand: false }));
+        expect(fresh.body.items.map((i: { id: string }) => i.id)).toEqual(['fb_1700000000004_dddd', 'fb_1700000000001_aaaa']);
+        expect(fresh.body).toEqual(old.body);
+        expect(fresh.calls).toEqual(['GET /v1/web/feedback']);
+        expect(old.calls.length).toBeGreaterThan(2);
+        for (const i of fresh.body.items) for (const k of ['contact', 'member', 'ownerHash', 'updatedBy', 'authorName', 'revisions']) expect(i).not.toHaveProperty(k);
+        expect(fresh.body.items[1]).toMatchObject({ author: '甲', imageCount: 1, reply: '站方回复', comments: [{ text: '补充，邮箱 ***@***' }] });
     });
     it('get 不存在回 null；delete 硬删（含回复）且 404 不报错；单张截图 delete 是空操作', async () => {
         const kv = fakeKv(); const w = fakeWorker(); const s = mk(kv, w);

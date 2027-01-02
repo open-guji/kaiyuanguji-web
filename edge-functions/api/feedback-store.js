@@ -222,6 +222,25 @@ export function withFeedbackD1(kv, { base, token, fetchImpl, sha256Hex }) {
       }
       throw new Error('listPublicIds: 页数过多');
     },
+    /**
+     * 一次取回全部公开可见的反馈（Worker expand=1：带回复与截图信息，每页 200 条），返回 Map<id, 记录>，记录形状同 get()。
+     * 代替「先列 id 再逐条读」。含私有列，调用方照旧经 toPublic 剔除。Worker 是旧版（不认 expand，行里没有 replies）时返回 null，由调用方退回逐条读。
+     */
+    async listPublicRecords() {
+      const out = new Map();
+      let before = '';
+      for (let i = 0; i < 50; i += 1) {
+        const r = await call(conf, 'GET', `/v1/web/feedback?expand=1&visible=1&limit=200${before ? `&before=${encodeURIComponent(before)}` : ''}`);
+        for (const it of r.items || []) {
+          if (!Array.isArray(it.replies)) return null;
+          const { replies, ...item } = it;
+          out.set(String(item.id), fromFeedbackRow(item, replies));
+        }
+        if (!r.next) return out;
+        before = r.next;
+      }
+      throw new Error('listPublicRecords: 页数过多');
+    },
     async list(opts = {}) {
       const prefix = opts.prefix || '';
       if (!prefix.startsWith('fb_') && !(prefix === '')) return kv.list(opts);
