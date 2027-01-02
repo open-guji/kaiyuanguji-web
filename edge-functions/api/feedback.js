@@ -41,7 +41,6 @@ import { opsMethods, ratePass } from './ops-store.js';
 import { withFeedbackD1 } from './feedback-store.js';
 import { classifyFeedback, legacyCategory, CATEGORIES, ASSIGNEES, SUBTYPES } from './feedback-classify.js';
 import { SITE_ORIGINS } from './hosts.js';
-import { extractAiToken, resolveAiTokenStore, verifyAiToken } from './auth/ai-token.js';
 
 const ALLOWED_ORIGINS = [
   ...SITE_ORIGINS,
@@ -466,30 +465,7 @@ function bearerToken(request) {
   const h = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '').trim();
   return h || undefined;
 }
-/**
- * 验 AI 固定 token 用的只读 KV，和 getKV 读的是同一份（`ai_token:` 不是 fb_ 键，getKV 也只是转给 d1Kv）。
- * 不用 getKV：它会把整套反馈读写代码（feedback-store.js、d1Kv 的写入与限速）打进每个查登录的接口，
- * 2026-12-31 因此 /api/auth/me 从 11 KB 涨到 34 KB、全部边缘函数从 643 KB 涨到 842 KB。
- */
-export function aiTokenKv(context) {
-  const stub = testKvStub(context, 'FEEDBACK_KV');
-  if (stub) return stub;
-  return {
-    async get(key, type) {
-      const v = (await readInboxOne(context, 'kv', kvEnc(key)))?.value;
-      if (!v || typeof v.s !== 'string' || (v.exp && v.exp < Date.now())) return null;
-      return type === 'json' ? JSON.parse(v.s) : v.s;
-    },
-  };
-}
 async function checkMemberCookie(request, context, allowedRoles) {
-  const aiToken = extractAiToken(request);
-  if (aiToken) {
-    const aiMember = await verifyAiToken(resolveAiTokenStore(context, aiTokenKv(context)), aiToken, context);
-    if (!aiMember || !aiMember.role) return null;
-    if (allowedRoles && !allowedRoles.includes(aiMember.role)) return null;
-    return aiMember;
-  }
   const secret = getJwtSecret(context);
   const token = getCookie(request, 'session');
   if (!secret || !token) return null;
@@ -509,7 +485,7 @@ async function checkMemberCookie(request, context, allowedRoles) {
 // 会员号是整站唯一的会员 ID：8 位＝7 位随机＋1 位校验，Crockford Base32 字母表去掉易混的 I L O U，
 // 存储用紧凑形式（K7QM2XR9），给人看写成 K7QM-2XR9。随机、不由邮箱推出，改邮箱也不变；
 // 全站唯一由认证库 member.code 的主键保证（Worker 发号）。校验位只防抄错念错，不是密码，也不防猜号。
-// 身份只从已验签的 session cookie（或经校验的 AI 固定 token）来，永不采信请求体里的任何「我是谁」。
+// 身份只从已验签的 session cookie 来，永不采信请求体里的任何「我是谁」。
 // 老成员记录里若有 uid（11-27 短暂用过 UUIDv7），原样保留当旧别名，供迁移旧票用。
 const CODE_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 const CODE_WEIGHTS = [1, 3, 5, 7, 9, 11, 13]; // 奇数权重：单字符错必被发现
@@ -536,15 +512,7 @@ async function memberFromRequest(request, context) {
   if (!m) return null;
   const id = ensureMemberId(m);
   if (!id) return null;
-  return {
-    id,
-    code: formatMemberCode(id),
-    email: m.email,
-    role: m.role,
-    ...(typeof m.nickname === 'string' && m.nickname ? { nickname: m.nickname } : {}),
-    ...(m.isBot ? { isBot: true } : {}),
-    ...(m.authType ? { authType: m.authType } : {}),
-  };
+  return { id, code: formatMemberCode(id), email: m.email, role: m.role, ...(typeof m.nickname === 'string' && m.nickname ? { nickname: m.nickname } : {}) };
 }
 /** 提交的投票人：登录会员＝会员号（跨设备同一票）；匿名＝sha256(aid|ip) 前 16 位（旧规则）。 */
 async function submitterVoter(request, context, aid, ip) {
