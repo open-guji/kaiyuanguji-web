@@ -49,6 +49,13 @@
 
 成员记录可带 `caps`，`/api/auth/me` 返回生效的权限（`edge-functions/api/auth/caps.js`）：read、img.view、img.hires、img.unlimited、review.submit、review.approve、feedback.manage、member.manage、admin.panel。角色是预设（reader／reviewer／editor／admin），单项可另授（来源 grant／paid／review-score／occupation，可带到期、可撤销）。**目前只有 `/api/auth/me` 返回它，书影分级、审阅准入等还没有按它拦。**
 
+### AI 账号（古籍小助手）怎么登录
+
+- 它是成员库里的一个普通成员（`ai-assistant@system.local`，角色 reviewer），另有一把固定 token（`ogai_…`，库里只存哈希）。
+- 先拿固定 token 换普通登录：`POST /api/auth/ai-account`，头 `Authorization: Bearer <固定 token>`，体 `{"action":"login"}`；返回的 `session` 有效 7 天，之后带 `Cookie: session=<它>` 调其他接口，401 就重新换。
+- **固定 token 直接拿去调别的接口不认，也不要把这项检查加回 `checkMemberCookie` 或 `me.js`**：2027-01 那样做过（#1477），正式站 545 每次发版后几小时内爬到 5%～10%，撤下就停（#1506）。
+- 管理（管理员）：同一接口 `create`／`rotate`／`revoke`／`verify`。轮换和吊销会让已发出的登录一并失效。
+
 ## 6. 排障
 
 | 现象 | 看什么 |
