@@ -1,9 +1,8 @@
 // GET /api/auth/me — 返回当前登录身份，顺带滑动续期
-import { aiTokenKv, ensureMemberId, formatMemberCode } from '../feedback.js';
+import { ensureMemberId, formatMemberCode } from '../feedback.js';
 import { memberStore } from '../members-store.js';
 import { SITE_ORIGINS } from '../hosts.js';
 import { effectiveCaps } from './caps.js';
-import { extractAiToken, resolveAiTokenStore, verifyAiToken } from './ai-token.js';
 const ALLOWED_ORIGINS = [...SITE_ORIGINS,'https://open-guji.github.io','http://localhost:3000','http://localhost:5173'];
 const COOKIE_MAX_AGE = 180 * 24 * 3600;
 const RENEW_THRESHOLD = 30 * 24 * 3600;
@@ -50,13 +49,6 @@ async function signJWT(payload, secret){
 export async function onRequestGet(context){
   const headers=getCorsHeaders(context.request);
   try{
-    const aiToken=extractAiToken(context.request);
-    if(aiToken){
-      const aiMember=await verifyAiToken(resolveAiTokenStore(context, aiTokenKv(context)), aiToken, context);
-      if(!aiMember) return new Response(JSON.stringify({success:false,error:'AI token 无效或已吊销'}),{status:401,headers});
-      const memberId=ensureMemberId(aiMember);
-      return new Response(JSON.stringify({success:true,email:aiMember.email,code:memberId?formatMemberCode(memberId):null,...(aiMember.nickname?{nickname:aiMember.nickname}:{}),role:aiMember.role,caps:effectiveCaps(aiMember),isBot:true,authType:'ai_token'}),{status:200,headers});
-    }
     const secret=getJwtSecret(context);
     if(!secret) return new Response(JSON.stringify({success:false,error:'服务未配置 AUTH_JWT_SECRET'}),{status:503,headers});
     const token=getCookie(context.request,'session');
